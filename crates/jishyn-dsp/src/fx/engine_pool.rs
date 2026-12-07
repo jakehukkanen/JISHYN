@@ -153,7 +153,7 @@ impl ActiveFxEngine {
                 e.process(in_l, in_r, p, slot.clipper_pcm, slot.clipper_dc_block)
             }
             Self::Filter(e) => e.process(in_l, in_r, slot.filter_mode, slot.filter_slope, p, eq[0]),
-            Self::Phaser(e) => e.process(in_l, in_r, p),
+            Self::Phaser(e) => e.process(in_l, in_r, p, eq, slot.phaser_poles as usize),
             Self::Diopser(e) => e.process(in_l, in_r, p, slot.diopser_stages as usize),
             Self::TubeResonator(e) => e.process(
                 in_l,

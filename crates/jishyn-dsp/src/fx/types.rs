@@ -117,7 +117,7 @@ impl FxType {
         match self {
             Self::Chorus => Some("TONE"),
             Self::Delay | Self::Reverb => Some("EQ"),
-            Self::Flanger => Some("MOD"),
+            Self::Flanger | Self::Phaser => Some("MOD"),
             Self::TubeResonator => Some("LFO"),
             Self::Limiter => Some("ADV"),
             _ => None,
@@ -179,6 +179,8 @@ pub struct FxSlotParams {
     pub filter_slope: FxFilterSlope,
     /// `0..=4` index into `DIOPSER_STAGE_COUNTS` (`[8, 16, 32, 64, 128]`).
     pub diopser_stages: u8,
+    /// `0..=5` index into `PHASER_POLE_COUNTS` (`[2, 4, 6, 8, 12, 16]`, default `2` -> `6` poles).
+    pub phaser_poles: u8,
     /// Enable the pre-resonator softening bandpass filter in `TUBE RES.` (default `true`).
     pub tube_res_filter_enabled: bool,
     /// Enable 32-sample stepped ("Dirty") Pitch LFO in `TUBE RES.` (default `true`).
@@ -214,6 +216,7 @@ impl Default for FxSlotParams {
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,
+            phaser_poles: 2,
             tube_res_filter_enabled: true,
             tube_res_dirty_lfo: true,
             utility_inv_l: false,
@@ -256,8 +259,8 @@ impl FxSlotParams {
             FxType::JSatClipper => [0.00, 1.00, 0.00, 1.00],
             // Filter: Cutoff ~2.5 kHz (0.65), Res 25%, Drive/Scream 0%, Mix 100%
             FxType::Filter => [0.65, 0.25, 0.00, 1.00],
-            // Phaser: Rate ~0.21 Hz (0.30), Depth 70%, Feedback 50%, Mix 100%
-            FxType::Phaser => [0.30, 0.70, 0.50, 1.00],
+            // Phaser: Rate ~0.63 Hz (0.25), Depth 65%, Freq ~447 Hz (0.50), Mix 100%
+            FxType::Phaser => [0.25, 0.65, 0.50, 1.00],
             // Diopser: Freq ~405 Hz (0.45), Res 50%, Spread 35%, Mix 100%
             FxType::Diopser => [0.45, 0.50, 0.35, 1.00],
             // Tube Res.: Tune C1 (12/72), Flt Freq 67 Hz (0.2676), Flt Width 2.0 oct (1.5/8.5), Mix 100%
@@ -289,6 +292,8 @@ impl FxSlotParams {
             FxType::Reverb => [0.24, 1.0, 0.0, 0.50],
             // Flanger MOD: Feedbk +50% (0.75), Stereo Phase 90° (0.50), Low Cut 20 Hz (0.0), Tone ~11.5 kHz (0.85)
             FxType::Flanger => [0.75, 0.50, 0.0, 0.85],
+            // Phaser MOD: Feedbk +47.5% (0.75), Stereo Phase 90° (0.50), Low Cut 20 Hz (0.0), High Cut 20 kHz (1.0)
+            FxType::Phaser => [0.75, 0.50, 0.0, 1.00],
             // Tube Res. LFO: LFO Amt 50%, LFO Spd 1.00 Hz (0.42625), Feedbk/Decay 50 ms (0.29922), Mix shared on P4
             FxType::TubeResonator => [0.50, 0.426_25, 0.299_22, 1.00],
             // Limiter ADV: Release ~80 ms (0.53), Knee 0% (0.0), Link 100% (1.0), Punch 100% (1.0)
@@ -311,6 +316,7 @@ impl FxSlotParams {
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,
+            phaser_poles: 2,
             tube_res_filter_enabled: true,
             tube_res_dirty_lfo: true,
             utility_inv_l: false,

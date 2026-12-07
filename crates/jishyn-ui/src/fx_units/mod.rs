@@ -19,6 +19,7 @@ pub mod formatters;
 pub mod limiter;
 pub mod multiband_dist;
 pub mod params;
+pub mod phaser;
 pub mod simple_units;
 pub mod standalone_shell;
 pub mod tube_res;
@@ -35,10 +36,11 @@ pub use multiband_dist::{
     build_multiband_dist_fx_unit_body, MultibandDistUnitParams, MultibandTabHost,
 };
 pub use params::{
-    DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam,
+    DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam, PhaserPolesParam,
     DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES, FX_FILTER_MODE_CATEGORIES,
-    FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, MB_DIST_MODE_ITEMS,
+    FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, MB_DIST_MODE_ITEMS, PHASER_POLE_ITEMS,
 };
+pub use phaser::{build_phaser_fx_unit_body, PhaserUnitParams};
 pub use simple_units::{
     build_clipper_fx_unit_body, build_diopser_fx_unit_body, build_distortion_fx_unit_body,
     build_four_knob_fx_unit_body, build_tabbed_fx_unit_body, ClipperUnitParams,
@@ -114,6 +116,12 @@ pub fn fx_slot_param_label(
                 2 => "LOW CUT",
                 _ => "TONE",
             },
+            FxType::Phaser => match param_idx {
+                0 => "FEEDBK",
+                1 => "PHASE",
+                2 => "LOW CUT",
+                _ => "HIGH CUT",
+            },
             FxType::Filter => match param_idx {
                 0 => "FREQ 2",
                 _ => "--",
@@ -175,7 +183,7 @@ pub fn fx_slot_param_label(
         FxType::Phaser => match param_idx {
             0 => "RATE",
             1 => "DEPTH",
-            2 => "FEEDBK",
+            2 => "FREQ",
             _ => "MIX",
         },
         FxType::Diopser => match param_idx {

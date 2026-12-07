@@ -12,7 +12,43 @@ const MAX_DELAY_SAMPLES: usize = 96_000;
 const REVERB_COMB_LEN: usize = 4096;
 const REVERB_AP_LEN: usize = 1024;
 const REVERB_PREDELAY_LEN: usize = 32_768;
-const PHASER_STAGES: usize = 6;
+pub const MAX_PHASER_STAGES: usize = 16;
+pub const PHASER_POLE_COUNTS: [usize; 6] = [2, 4, 6, 8, 12, 16];
+
+/// Maps a pole selector index (`0..=5`) to `[2, 4, 6, 8, 12, 16]` all-pass stages.
+#[inline]
+pub fn phaser_pole_count(idx: usize) -> usize {
+    PHASER_POLE_COUNTS[idx.min(PHASER_POLE_COUNTS.len() - 1)]
+}
+
+/// Maps normalized `0.0..=1.0` to `0.00 Hz .. 10.0 Hz` Phaser LFO rate (quadratic, exact `0.0 Hz` at `0.0`).
+#[inline]
+pub fn phaser_rate_hz(norm: f32) -> f32 {
+    let n = norm.clamp(0.0, 1.0);
+    if n <= 1e-4 {
+        0.0
+    } else {
+        10.0 * n * n
+    }
+}
+
+/// Maps normalized `0.0..=1.0` to `20 Hz .. 10 kHz` Phaser center frequency (log).
+#[inline]
+pub fn phaser_freq_hz(norm: f32) -> f32 {
+    20.0 * 500.0_f32.powf(norm.clamp(0.0, 1.0))
+}
+
+/// Maps normalized `0.0..=1.0` to bipolar `-95% .. +95%` Phaser feedback (`0.50` = `0%`).
+#[inline]
+pub fn phaser_feedback(norm: f32) -> f32 {
+    (norm.clamp(0.0, 1.0) * 2.0 - 1.0) * 0.95
+}
+
+/// Maps normalized `0.0..=1.0` to `0° .. 180°` Phaser stereo L/R LFO phase offset.
+#[inline]
+pub fn phaser_phase_deg(norm: f32) -> f32 {
+    norm.clamp(0.0, 1.0) * 180.0
+}
 
 pub const DELAY_SYNC_LABELS: [&str; 8] = ["1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1/1"];
 const DELAY_SYNC_BEATS: [f32; 8] = [0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
@@ -374,10 +410,12 @@ impl ChorusStereo {
     }
 }
 
-/// 6-stage stereo all-pass Phaser with quadrature LFO sweep and soft-limited resonant feedback.
+/// Selectable-pole (`2..=16`) stereo all-pass Phaser with manual center `FREQ`, `0.00 Hz` rate stop,
+/// bipolar resonant feedback, stereo LFO phase offset, and wet `LOW CUT` / `HIGH CUT`.
 pub struct PhaserStereo {
-    ap_z: [[f32; PHASER_STAGES]; 2],
+    ap_z: [[f32; MAX_PHASER_STAGES]; 2],
     fb_state: [f32; 2],
+    eq: EqStageStereo,
     lfo_phase: f32,
     sample_rate: f32,
     idle_samples: u32,
@@ -385,74 +423,91 @@ pub struct PhaserStereo {
 
 impl PhaserStereo {
     pub fn new(sample_rate: f32) -> Self {
+        let sr = sample_rate.max(1_000.0);
         Self {
-            ap_z: [[0.0; PHASER_STAGES]; 2],
+            ap_z: [[0.0; MAX_PHASER_STAGES]; 2],
             fb_state: [0.0; 2],
+            eq: EqStageStereo::new(sr),
             lfo_phase: 0.0,
-            sample_rate: sample_rate.max(1_000.0),
+            sample_rate: sr,
             idle_samples: 1024,
         }
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate.max(1_000.0);
+        self.eq.set_sample_rate(self.sample_rate);
     }
 
     pub fn reset(&mut self) {
-        self.ap_z = [[0.0; PHASER_STAGES]; 2];
+        self.ap_z = [[0.0; MAX_PHASER_STAGES]; 2];
         self.fb_state = [0.0; 2];
+        self.eq.reset();
         self.lfo_phase = 0.0;
         self.idle_samples = 1024;
     }
 
     #[inline]
-    fn phase_to_allpass_coeff(&self, norm: f32) -> f32 {
-        let fc = (180.0 * 25.5_f32.powf(norm.clamp(0.0, 1.0))).min(self.sample_rate * 0.42);
-        let t = (std::f32::consts::PI * fc / self.sample_rate).clamp(0.005, 1.4).tan();
-        (t - 1.0) / (t + 1.0)
-    }
-
-    #[inline]
-    pub fn process(&mut self, in_l: f32, in_r: f32, p: [f32; 4]) -> (f32, f32, f32) {
+    pub fn process(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        p: [f32; 4],
+        eq: [f32; 4],
+        poles_idx: usize,
+    ) -> (f32, f32, f32) {
         if track_idle(&mut self.idle_samples, in_l, in_r) && self.idle_samples > 4096 {
-            self.ap_z = [[0.0; PHASER_STAGES]; 2];
+            self.ap_z = [[0.0; MAX_PHASER_STAGES]; 2];
             self.fb_state = [0.0; 2];
             return (0.0, 0.0, 0.0);
         }
 
-        let rate_hz = 0.05 * 120.0_f32.powf(p[0].clamp(0.0, 1.0));
+        let rate_hz = phaser_rate_hz(p[0]);
         let depth = p[1].clamp(0.0, 1.0);
-        let fb_gain = p[2].clamp(0.0, 1.0) * 0.88;
+        let center_hz = phaser_freq_hz(p[2]);
         let mix = p[3].clamp(0.0, 1.0);
+        let fb_gain = phaser_feedback(eq[0]);
+        let phase_rad = phaser_phase_deg(eq[1]).to_radians();
+        let poles = phaser_pole_count(poles_idx);
 
-        self.lfo_phase = (self.lfo_phase + rate_hz / self.sample_rate).fract();
-        let lfo_l = 0.5 + 0.5 * (self.lfo_phase * std::f32::consts::TAU).sin();
-        let lfo_r = 0.5
-            + 0.5 * (self.lfo_phase * std::f32::consts::TAU + std::f32::consts::FRAC_PI_2).sin();
+        let (lfo_l, lfo_r) = if rate_hz == 0.0 {
+            (0.0_f32, phase_rad.sin())
+        } else {
+            self.lfo_phase = (self.lfo_phase + rate_hz / self.sample_rate).fract();
+            let ang = self.lfo_phase * std::f32::consts::TAU;
+            (ang.sin(), (ang + phase_rad).sin())
+        };
 
-        let sweep_l = 0.5 + (lfo_l - 0.5) * depth;
-        let sweep_r = 0.5 + (lfo_r - 0.5) * depth;
-        let coeffs = [
-            self.phase_to_allpass_coeff(sweep_l),
-            self.phase_to_allpass_coeff(sweep_r),
-        ];
+        let sr = self.sample_rate;
+        let fc_to_ap = |lfo_bipolar: f32| -> f32 {
+            let fc = (center_hz * 2.0_f32.powf(lfo_bipolar * depth * 3.5)).clamp(20.0, sr * 0.42);
+            let t = (std::f32::consts::PI * fc / sr).clamp(0.005, 1.4).tan();
+            (t - 1.0) / (t + 1.0)
+        };
+        let coeffs = [fc_to_ap(lfo_l), fc_to_ap(lfo_r)];
 
-        let mut out = [0.0_f32; 2];
+        let mut phased = [0.0_f32; 2];
         for (ch, &x) in [in_l, in_r].iter().enumerate() {
             let a = coeffs[ch];
             let mut u = flush_denormal(x + fb_gain * self.fb_state[ch]);
-            for z in &mut self.ap_z[ch] {
+            for z in self.ap_z[ch].iter_mut().take(poles) {
                 let y = a * u + *z;
                 *z = flush_denormal(u - a * y);
                 u = y;
             }
             self.fb_state[ch] = flush_denormal(fast_tanh(u * 0.85) * 1.15);
-            let phased = 0.5 * (x + u);
-            out[ch] = flush_denormal(x + (phased - x) * mix);
+            phased[ch] = 0.5 * (x + u);
         }
 
-        let activity = (0.5 * (lfo_l + lfo_r) * depth * mix).clamp(0.0, 1.0);
-        (out[0], out[1], activity)
+        let (wet_l, wet_r) = self.eq.process(phased[0], phased[1], eq[2], eq[3]);
+        let out_l = flush_denormal(in_l + (wet_l - in_l) * mix);
+        let out_r = flush_denormal(in_r + (wet_r - in_r) * mix);
+        let activity = if rate_hz == 0.0 {
+            (depth * mix * 0.5).clamp(0.0, 1.0)
+        } else {
+            (0.5 * (lfo_l.abs() + lfo_r.abs()) * depth * mix).clamp(0.0, 1.0)
+        };
+        (out_l, out_r, activity)
     }
 }
 

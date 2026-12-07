@@ -32,14 +32,15 @@ pub use fx::{
     fx_high_cut_hz, fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms,
     limiter_lookahead_samples, limiter_release_ms, mb_band_level_db, mb_band_magnitude_at_hz,
     mb_ordered_xover_hz, mb_out_gain_db, mb_xover_high_hz, mb_xover_high_norm, mb_xover_low_hz,
-    mb_xover_low_norm, sub_cutoff_hz_to_norm, sub_cutoff_norm_to_hz, tube_res_decay_ms,
+    mb_xover_low_norm, phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_pole_count,
+    phaser_rate_hz, sub_cutoff_hz_to_norm, sub_cutoff_norm_to_hz, tube_res_decay_ms,
     tube_res_flt_freq_hz, tube_res_flt_width_oct, tube_res_lfo_rate_hz, tube_res_tune_hz,
     tube_res_tune_midi, utility_gain_db_from_norm, utility_pan_bipolar, utility_width_from_norm,
     ActiveFxEngine, FxBusParams, FxBusTopology, FxEngineSwapQueue, FxFilterSlope, FxRackOrder,
     FxRackParams, FxRackState, FxSlotParams, FxSwapCommand, FxType, MbDistBandParams, SubBusParams,
-    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, DIOPSER_STAGE_COUNTS, MAX_FX_STACK,
+    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, DIOPSER_STAGE_COUNTS, MAX_FX_STACK, MAX_PHASER_STAGES,
     MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, MB_XOVER_LOW_DEFAULT_NORM,
-    NUM_FX_BUSES, NUM_FX_SLOTS, UTILITY_WIDTH_DEFAULT_NORM,
+    NUM_FX_BUSES, NUM_FX_SLOTS, PHASER_POLE_COUNTS, UTILITY_WIDTH_DEFAULT_NORM,
 };
 pub use insert::{
     evaluate_insert_curve, DirectDest, FilterBusDest, FilterRouting, InsertMode, InsertParams,

@@ -6,7 +6,7 @@ use jishyn_dsp::{
     FxBusTopology, MbDistBandParams, SubBusParams, MB_BAND_LEVEL_DEFAULT_NORM, NUM_FX_SLOTS,
 };
 pub use jishyn_ui::fx_units::{
-    DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam,
+    DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam, PhaserPolesParam,
 };
 use nih_plug::prelude::*;
 
@@ -325,6 +325,8 @@ pub struct FxSlotPluginParams {
     pub filter_slope: EnumParam<FxFilterSlopeParam>,
     #[id = "fx_diop_s"]
     pub diopser_stages: EnumParam<DiopserStagesParam>,
+    #[id = "fx_ph_poles"]
+    pub phaser_poles: EnumParam<PhaserPolesParam>,
     #[id = "fx_tr_flt"]
     pub tube_res_filter_enabled: BoolParam,
     #[id = "fx_tr_dirty"]
@@ -374,6 +376,7 @@ impl FxSlotPluginParams {
             filter_mode: EnumParam::new("Filter Mode", FilterModeParam::Lp),
             filter_slope: EnumParam::new("Filter Slope", FxFilterSlopeParam::Db12),
             diopser_stages: EnumParam::new("Dispersion Stages", DiopserStagesParam::S32),
+            phaser_poles: EnumParam::new("Phaser Poles", PhaserPolesParam::P6),
             tube_res_filter_enabled: BoolParam::new("Tube Res. Filter", init.tube_res_filter_enabled),
             tube_res_dirty_lfo: BoolParam::new("Tube Res. Dirty LFO", init.tube_res_dirty_lfo),
             utility_inv_l: BoolParam::new("Utility Inv L", init.utility_inv_l),
@@ -429,6 +432,7 @@ impl FxSlotPluginParams {
             filter_mode: self.filter_mode.value().into(),
             filter_slope: self.filter_slope.value().into(),
             diopser_stages: self.diopser_stages.value().to_index(),
+            phaser_poles: self.phaser_poles.value().to_index(),
             tube_res_filter_enabled: self.tube_res_filter_enabled.value(),
             tube_res_dirty_lfo: self.tube_res_dirty_lfo.value(),
             utility_inv_l: self.utility_inv_l.value(),

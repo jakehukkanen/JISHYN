@@ -151,6 +151,45 @@ pub const DIOPSER_STAGE_ITEMS: &[(&str, DiopserStagesParam)] = &[
 ];
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhaserPolesParam {
+    #[name = "2"]
+    P2,
+    #[name = "4"]
+    P4,
+    #[name = "6"]
+    P6,
+    #[name = "8"]
+    P8,
+    #[name = "12"]
+    P12,
+    #[name = "16"]
+    P16,
+}
+
+impl PhaserPolesParam {
+    #[inline]
+    pub const fn to_index(self) -> u8 {
+        match self {
+            Self::P2 => 0,
+            Self::P4 => 1,
+            Self::P6 => 2,
+            Self::P8 => 3,
+            Self::P12 => 4,
+            Self::P16 => 5,
+        }
+    }
+}
+
+pub const PHASER_POLE_ITEMS: &[(&str, PhaserPolesParam)] = &[
+    ("2", PhaserPolesParam::P2),
+    ("4", PhaserPolesParam::P4),
+    ("6", PhaserPolesParam::P6),
+    ("8", PhaserPolesParam::P8),
+    ("12", PhaserPolesParam::P12),
+    ("16", PhaserPolesParam::P16),
+];
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterModeParam {
     #[name = "LP"]
     Lp,
