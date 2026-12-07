@@ -2444,6 +2444,7 @@ fn fx_phaser_processes_stereo_and_idle_recovery() {
         enabled: true,
         stack: 1,
         params: [0.65, 0.85, 0.65, 1.0],
+        eq_params: FxSlotParams::default_eq_params_for_type(FxType::Phaser),
         ..FxSlotParams::default()
     };
     rack.prepare_for_params(&rack_params);
@@ -2563,6 +2564,24 @@ fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
     assert!(
         (l_neg - l_pos).abs() > 0.01,
         "Negative vs positive feedback should differ: l_neg={l_neg}, l_pos={l_pos}"
+    );
+
+    // High-feedback (16-pole, +95%) tail must not hard-cut at 4096 silent samples.
+    let mut ph_tail = PhaserStereo::new(48_000.0);
+    for i in 0..512 {
+        let x = ((i as f32 * 440.0 / 48_000.0).fract() * 2.0 - 1.0) * 0.4;
+        ph_tail.process(x, x, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+    }
+    let mut tail_at_4100 = 0.0_f32;
+    for s in 0..4200 {
+        let (l, r, _) = ph_tail.process(0.0, 0.0, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+        if s >= 4096 {
+            tail_at_4100 = tail_at_4100.max(l.abs()).max(r.abs());
+        }
+    }
+    assert!(
+        tail_at_4100 > 1e-6,
+        "16-pole +95% feedback tail was hard-cut too early: {tail_at_4100}"
     );
 }
 

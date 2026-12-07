@@ -417,6 +417,7 @@ pub struct PhaserStereo {
     fb_state: [f32; 2],
     eq: EqStageStereo,
     lfo_phase: f32,
+    last_poles: usize,
     sample_rate: f32,
     idle_samples: u32,
 }
@@ -429,6 +430,7 @@ impl PhaserStereo {
             fb_state: [0.0; 2],
             eq: EqStageStereo::new(sr),
             lfo_phase: 0.0,
+            last_poles: MAX_PHASER_STAGES,
             sample_rate: sr,
             idle_samples: 1024,
         }
@@ -456,11 +458,7 @@ impl PhaserStereo {
         eq: [f32; 4],
         poles_idx: usize,
     ) -> (f32, f32, f32) {
-        if track_idle(&mut self.idle_samples, in_l, in_r) && self.idle_samples > 4096 {
-            self.ap_z = [[0.0; MAX_PHASER_STAGES]; 2];
-            self.fb_state = [0.0; 2];
-            return (0.0, 0.0, 0.0);
-        }
+        track_idle(&mut self.idle_samples, in_l, in_r);
 
         let rate_hz = phaser_rate_hz(p[0]);
         let depth = p[1].clamp(0.0, 1.0);
@@ -469,8 +467,14 @@ impl PhaserStereo {
         let fb_gain = phaser_feedback(eq[0]);
         let phase_rad = phaser_phase_deg(eq[1]).to_radians();
         let poles = phaser_pole_count(poles_idx);
+        if poles < self.last_poles {
+            self.ap_z[0][poles..].fill(0.0);
+            self.ap_z[1][poles..].fill(0.0);
+        }
+        self.last_poles = poles;
 
         let (lfo_l, lfo_r) = if rate_hz == 0.0 {
+            self.lfo_phase = 0.0;
             (0.0_f32, phase_rad.sin())
         } else {
             self.lfo_phase = (self.lfo_phase + rate_hz / self.sample_rate).fract();
@@ -500,6 +504,17 @@ impl PhaserStereo {
         }
 
         let (wet_l, wet_r) = self.eq.process(phased[0], phased[1], eq[2], eq[3]);
+        if wet_l.abs() >= 1e-8
+            || wet_r.abs() >= 1e-8
+            || self.fb_state[0].abs() >= 1e-8
+            || self.fb_state[1].abs() >= 1e-8
+        {
+            self.idle_samples = 0;
+        } else if self.idle_samples > 4096 {
+            self.reset();
+            return (0.0, 0.0, 0.0);
+        }
+
         let out_l = flush_denormal(in_l + (wet_l - in_l) * mix);
         let out_r = flush_denormal(in_r + (wet_r - in_r) * mix);
         let activity = if rate_hz == 0.0 {

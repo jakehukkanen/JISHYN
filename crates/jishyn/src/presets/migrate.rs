@@ -318,7 +318,7 @@ fn fx_slot_prefix(bus_idx: usize) -> &'static str {
     }
 }
 
-fn parse_legacy_chorus_param_key(id: &str) -> Option<(usize, &'static str, &str)> {
+fn parse_legacy_fx_param_key(id: &str) -> Option<(usize, &'static str, &str)> {
     let (bus_idx, rest) = if let Some(r) = id.strip_prefix("bus_b_") {
         (1, r)
     } else if let Some(r) = id.strip_prefix("bus_c_") {
@@ -342,19 +342,13 @@ fn is_legacy_fx_slot_of_type(
     type_index: i32,
 ) -> bool {
     let type_id = format!("{}fx_type_{suffix}", fx_slot_prefix(bus_idx));
-    if patch
-        .enum_names
-        .get(&type_id)
-        .is_some_and(|n| n.eq_ignore_ascii_case(name))
-    {
-        return true;
+    if let Some(n) = patch.enum_names.get(&type_id) {
+        return n.eq_ignore_ascii_case(name);
     }
-    if patch
-        .plain_params
-        .get(&type_id)
-        .is_some_and(|v| v.is_finite() && v.round() as i32 == type_index)
-    {
-        return true;
+    if let Some(&v) = patch.plain_params.get(&type_id) {
+        if v.is_finite() {
+            return v.round() as i32 == type_index;
+        }
     }
     if let Some(&raw_norm) = patch.params.get(&type_id) {
         if raw_norm.is_finite() {
@@ -568,7 +562,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
             }
             ParamPtr::FloatParam(_) => {
                 if patch.version < 8 {
-                    if let Some((bus_idx, field, suffix)) = parse_legacy_chorus_param_key(id) {
+                    if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_phaser_slot(patch, bus_idx, suffix) {
                             let pfx = fx_slot_prefix(bus_idx);
                             return match field {
@@ -599,7 +593,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                     }
                 }
                 if patch.version < 7 {
-                    if let Some((bus_idx, field, suffix)) = parse_legacy_chorus_param_key(id) {
+                    if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_chorus_slot(patch, bus_idx, suffix) {
                             let pfx = fx_slot_prefix(bus_idx);
                             return match field {
