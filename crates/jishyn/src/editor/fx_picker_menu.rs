@@ -96,6 +96,8 @@ impl FxOverlayMenuState {
         }
     }
 
+    /// Derives exact overlay height from the shared row/padding/gap constants and item slices
+    /// (paired with `HEIGHT_SAFETY_CUSHION >= 6 px` in `est_height`) rather than hardcoded estimates.
     #[inline]
     fn exact_height(&self) -> f32 {
         match self.kind {

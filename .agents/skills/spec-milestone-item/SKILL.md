@@ -23,7 +23,7 @@ Use this skill when the user asks to plan/spec out an item from a milestone list
    - Surface any ambiguous design decisions (defaults, ranges, category names, standalone FX parity, `v1`/legacy preset migration, or whether a multi-part slot like Chorus/Phaser/Reverb should split into separate sub-issues) and ask the user concisely before creating or editing GitHub issues.
 
 3. **Write a Hydrogen-Ready Issue Spec (Zero Guesswork):**
-   Every child issue must be detailed enough for a faster/cheaper model (e.g. Hydrogen) to implement directly without guessing (per `AGENTS.md` § *Plan-First & Handoff-Ready Specs*):
+   Every child issue must be detailed enough for a faster/cheaper model (e.g. Hydrogen) to implement directly without guessing:
    - **Goal & Behavior:** Exact user-facing behavior, edge cases, and any `v1`/legacy preset migration rules (`presets/migrate.rs`) if defaults, `EnumParam` variants, or `IntParam` ranges change.
    - **Exact File List & Scope:** Every file to create or modify across `jishyn-dsp`, `jishyn-ui`, `jishyn`, `crates/plugins/j-<fx>/`, and tests, plus explicit non-goals and standalone FX parity notes.
    - **DSP, Parameter & Layout Contract:**
@@ -31,8 +31,7 @@ Use this skill when the user asks to plan/spec out an item from a milestone list
      - Exact `#[id = "..."]` parameter IDs, defaults, ranges, `value_to_string`/`string_to_value` formatters, and `ModDestination` mappings.
      - For UI changes: exact Vizia container hierarchy, `tokens::*` constants, `theme.css` classes, and `FX_UNIT_W` (`200 px`) / wing fit math.
    - **Exact Verification & `pluginchamber` Gate:**
-     - On Linux/NixOS: `./scripts/dev-container.sh check` and `./scripts/dev-container.sh bundle --all` (zero project compiler warnings, Ubuntu 22.04 Podman container); on macOS: `cargo test --offline --workspace` and `cargo xtask bundle-all --release --offline` plus CGL headless PNG preview commands (`preview.rs` is macOS-only).
-     - Specific `pluginchamber` scenario/MCP expectations always executed inside its Podman container (`./scripts/dev-container.sh chamber-run` / `chamber-mcp` against `/jishyn-target/bundled/*.clap|.vst3`), scoped per `#46`'s Verification Policy (using native tests/unit assertions for microbenchmarks, offline reference curves for OTT parity, and unit tests for exact scope decay or above-Nyquist aliasing math).
+     - Reference the standard verification gate in `AGENTS.md` (`check` + `bundle --all`, zero warnings) and specify exact `pluginchamber` / visual checks (per `.agents/skills/pluginchamber/SKILL.md` and `#46`'s Verification Policy: native unit assertions for microbenchmarks, offline reference curves for OTT parity, and unit tests for scope decay or above-Nyquist aliasing math).
 
 4. **Create / Update Child Issue & Link in `#46`:**
    - **New item:** Create the issue with `gh issue create`, capture its `#<new_id>`, and edit `#46`'s checklist line (`gh issue edit 46 --body-file ...`) to link `#<new_id>` in-place while preserving item order and all existing checkboxes/links.

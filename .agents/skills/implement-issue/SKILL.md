@@ -21,18 +21,12 @@ Use this skill when implementing a specced JISHYN GitHub issue (e.g., `/implemen
    - Ensure `main` is clean and create a dedicated feature branch (e.g., `git checkout -b feat/<short-slug>-<id>` or `fix/<short-slug>-<id>`). Never commit directly to `main`.
 
 3. **Implement the Spec:**
-   - Follow the issue's file list, DSP/parameter/layout contracts, `AGENTS.md`, and `docs/FX_UNIT_SPEC.md`.
-   - Respect all JISHYN RT-safety (`no alloc`, `no drop` in `process()`), Vizia/femtovg, `tokens::*`, and `v1` preset-migration conventions.
+   - Follow the issue's file list, DSP/parameter/layout contracts, `AGENTS.md`, `.agents/rules/{dsp-rt,vizia-ui}.md`, and `docs/FX_UNIT_SPEC.md` (when touching FX Units).
    - Add or update unit tests specified by the issue.
 
 4. **Run the Full Verification Gate:**
-   - **Formatting (new `.rs` files):** `./scripts/dev-container.sh exec rustfmt --edition 2024 --check <new-files>` (Linux/NixOS) or `rustfmt --edition 2024 --check <new-files>` (macOS).
-   - **Clippy + Workspace Tests:** `./scripts/dev-container.sh check` (Linux/NixOS) or `cargo clippy ... && cargo test --offline --workspace` (macOS).
-   - **Release Bundles:** `./scripts/dev-container.sh bundle --all` (Linux/NixOS) or `cargo xtask bundle-all --release --offline` (macOS) with zero project compiler warnings.
-   - **`pluginchamber` Gate (when UI or plugin runtime behavior changed):**
-     - Build dev inspector bundles: `./scripts/dev-container.sh bundle-inspect --all`
-     - Verify affected plugins via `./scripts/dev-container.sh chamber-mcp` / `chamber-run` (`ui_lint_layout` zero errors/warnings, expected window sizes, finite non-silent audio, and any issue-specific checks).
-     - Remove any temporary capture files before committing.
+   - Run formatting (`rustfmt --edition 2024 --check <new-files>`), clippy + workspace tests (`./scripts/dev-container.sh check`), and release bundles (`./scripts/dev-container.sh bundle --all`) per `AGENTS.md` (zero project compiler warnings).
+   - **`pluginchamber` Gate (when UI or plugin runtime behavior changed):** Follow `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-mcp`/`chamber-run`: `ui_lint_layout` zero errors/warnings, expected window sizes, finite non-silent audio, issue-specific checks, and remove temporary capture files before committing).
 
 5. **Always Commit, Push & Open a Pull Request (Mandatory):**
    - Do **not** stop at local commits or ask whether to open a PR.

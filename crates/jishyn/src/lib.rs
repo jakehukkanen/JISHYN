@@ -16,6 +16,10 @@ pub mod presets;
 
 pub use params::*;
 
+/// Plugin-owned `unpark()`-woken background thread for lazy wait-free FX engine provisioning
+/// and garbage draining (including headless DAW automation / `pluginval` fuzzing).
+/// Prefer this over `context.execute_background(...)` from `process()`, because `nih-plug`'s
+/// shared `WorkerThread::drop` races with `Wrapper::destroy()` under `clap-validator` (`SendError`).
 struct FxProvisionWorker {
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,

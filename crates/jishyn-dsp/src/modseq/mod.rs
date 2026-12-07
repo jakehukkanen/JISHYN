@@ -562,6 +562,7 @@ impl ModSeqState {
                 evaluate_step_shape(step, local_t)
             }
             ModSeqMode::Mseg => {
+                // Evaluate completed OneShot at exact 1.0 so trailing vertical walls at x=1.0 settle on the final node.
                 let eval_phase = if self.completed { 1.0 } else { self.phase };
                 self.display_phase = eval_phase;
                 evaluate_mseg_curve(mseg, eval_phase)

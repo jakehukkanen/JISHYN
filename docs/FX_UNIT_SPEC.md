@@ -65,10 +65,6 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 ---
 
 ## 7. Verification Gate
-1. **Visual Verification (zero clipping, alignment, constant tab height):**
-   - **Linux/NixOS (Podman `pluginchamber`):** Bundle in the Ubuntu 22.04 container (`./scripts/dev-container.sh bundle --all`) and capture/inspect screenshots via `./scripts/dev-container.sh chamber-run` or `chamber-mcp` loading `/jishyn-target/bundled/j-<fx>.clap` and `/jishyn-target/bundled/jishyn.clap`.
-   - **macOS (CGL headless preview — `preview.rs` is macOS-only):**
-     - `cargo run --offline -p j-<fx> --example preview_j_<fx> -- --out target/previews/j-<fx>-100.png`
-     - `cargo run --offline -p jishyn --example preview_jishyn -- --out target/previews/jishyn-<fx>-100.png`
+1. **Visual Verification (zero clipping, alignment, constant tab height):** Follow `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-run`/`chamber-mcp` on Linux/NixOS, or CGL `preview_j_<fx>`/`preview_jishyn` on macOS).
 2. `./scripts/dev-container.sh check` (Linux/NixOS) or `cargo test --offline --workspace` (macOS), zero project warnings.
 3. `./scripts/dev-container.sh bundle --all` (Linux/NixOS) or `cargo xtask bundle-all --release --offline` (macOS), zero project warnings.

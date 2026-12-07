@@ -35,6 +35,9 @@ fn format_inline_value(raw: String) -> String {
 }
 
 /// Clickable / draggable compact pill for discrete Enum/Int or continuous parameters (with optional modulation bar).
+///
+/// Note: `num_steps` is the count of distinct values (`max - min + 1`, not `max - min`),
+/// because each click/scroll increments normalized value by `1.0 / (num_steps - 1)`.
 pub struct ParamStepPill {
     param_base: ParamWidgetBase,
     #[cfg(feature = "ui-inspector")]

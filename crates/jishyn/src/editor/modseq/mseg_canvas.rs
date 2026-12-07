@@ -20,6 +20,8 @@ pub(super) fn mseg_segment_has_handle(a: MsegNode, b: MsegNode) -> bool {
     (b.time_x - a.time_x) > 1e-4 && (b.level_y - a.level_y).abs() >= 1e-3
 }
 
+/// Recursively subdivides one MSEG segment to screen-space flatness tolerance so narrow peaks
+/// and vertical walls hit exact endpoints (never render MSEG curves on a uniform global sample grid).
 #[allow(clippy::too_many_arguments)]
 fn subdivide_mseg_segment(
     a: MsegNode,

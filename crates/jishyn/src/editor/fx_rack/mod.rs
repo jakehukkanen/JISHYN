@@ -871,6 +871,7 @@ pub(crate) fn build_three_lane_fx_rack(
                         .child_right(Pixels(tokens::FX_LANE_SCROLL_GUTTER))
                         .width(Stretch(1.0))
                         .height(Auto)
+                        // Required so the ScrollView inner container doesn't shrink to content height and collapse `FxEmptyLaneZone`.
                         .min_height(Percentage(100.0));
                     })
                     .width(Stretch(1.0))

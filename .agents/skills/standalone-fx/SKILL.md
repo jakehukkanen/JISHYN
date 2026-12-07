@@ -18,7 +18,6 @@ description: >-
 3. **Wire Standalone Plugin (`crates/plugins/j-<fx>/`):**
    - Expose DSP structs/methods from `jishyn-dsp`, wrap `build_standalone_fx_shell` + the shared `jishyn-ui` FX Unit view, and register the crate in root `Cargo.toml`.
 4. **Visual & Build Verification Gate:**
-   - **On Linux/NixOS (standard):** Build/test inside the Ubuntu 22.04 Podman container (`./scripts/dev-container.sh check` and `./scripts/dev-container.sh bundle --all`) and capture/inspect GUI screenshots via `pluginchamber` in Podman (`./scripts/dev-container.sh chamber-run` or `chamber-mcp` loading `/jishyn-target/bundled/j-<fx>.clap` and `jishyn.clap`).
-   - **On macOS:** Render PNG previews via the CGL headless preview harness (`preview_j_<fx>` / `preview_jishyn`) for every tab, and run `cargo test --offline --workspace` and `cargo xtask bundle-all --release --offline` with zero project compiler warnings.
+   - Run the build/test/bundle gate in `AGENTS.md` (zero project compiler warnings) and verify visuals for every tab via `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-run`/`chamber-mcp` on Linux/NixOS, or CGL `preview_j_<fx>`/`preview_jishyn` on macOS).
 5. **Ship:**
    - Update `docs/USER_GUIDE.md` if controls/UX changed, commit, push `feat/standalone-<fx>`, and open a PR targeting `main`.

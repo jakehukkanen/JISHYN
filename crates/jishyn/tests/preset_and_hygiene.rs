@@ -1045,13 +1045,23 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
 
 #[test]
 fn agents_md_and_rule_files_stay_under_truncation_limit() {
-    // Antigravity caps each injected rule file at 24,000 bytes and truncates on line boundaries.
-    // Enforce a 23,500-byte ceiling so critical sections (e.g. git/PR & security rules) are never
-    // silently dropped from agent context.
-    const MAX_RULE_BYTES: usize = 23_500;
+    // Keep always-on instructions lean (avoid context dilution and Antigravity's 24,000-byte per-file
+    // truncation limit) and validate frontmatter on split `.agents/rules/*.md` files.
+    const MAX_AGENTS_MD_BYTES: usize = 4_500;
+    const MAX_RULE_FILE_BYTES: usize = 6_000;
+    const MAX_ALWAYS_ON_TOTAL_BYTES: usize = 6_500;
     let root = workspace_root();
 
-    let mut rule_files = vec![root.join("AGENTS.md")];
+    let agents_path = root.join("AGENTS.md");
+    let agents_len = std::fs::metadata(&agents_path)
+        .unwrap_or_else(|e| panic!("Failed to stat {}: {e}", agents_path.display()))
+        .len() as usize;
+    assert!(
+        agents_len <= MAX_AGENTS_MD_BYTES,
+        "AGENTS.md is {agents_len} bytes (limit {MAX_AGENTS_MD_BYTES} bytes). Move domain rules to .agents/rules/*.md (trigger: glob), skills, or inline doc comments."
+    );
+
+    let mut rule_files = Vec::new();
     let rules_dir = root.join(".agents/rules");
     if let Ok(rd) = std::fs::read_dir(&rules_dir) {
         for entry in rd.filter_map(|e| e.ok()) {
@@ -1062,21 +1072,73 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
         }
     }
 
-    assert!(
-        rule_files.iter().any(|p| p.ends_with(".agents/rules/git-workflow.md")),
-        "Expected .agents/rules/git-workflow.md to exist"
-    );
-
-    for path in rule_files {
-        let len = std::fs::metadata(&path)
-            .unwrap_or_else(|e| panic!("Failed to stat {}: {e}", path.display()))
-            .len() as usize;
+    for expected in ["git-workflow.md", "vizia-ui.md", "dsp-rt.md"] {
         assert!(
-            len <= MAX_RULE_BYTES,
-            "Rule file {} is {} bytes (limit {} bytes; Antigravity truncates at 24,000 bytes). Trim or split into .agents/rules/*.md.",
-            path.display(),
-            len,
-            MAX_RULE_BYTES
+            rule_files.iter().any(|p| p.ends_with(expected)),
+            "Expected .agents/rules/{expected} to exist"
         );
     }
+
+    let mut always_on_total = agents_len;
+    for path in rule_files {
+        let content = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("Failed to read {}: {e}", path.display()));
+        let len = content.len();
+        assert!(
+            len <= MAX_RULE_FILE_BYTES,
+            "Rule file {} is {len} bytes (limit {MAX_RULE_FILE_BYTES} bytes). Trim or move procedural detail to a skill or doc.",
+            path.display()
+        );
+
+        let mut parts = content.splitn(3, "---");
+        let (leading, frontmatter) = (parts.next().unwrap_or(""), parts.next());
+        let fm = frontmatter.unwrap_or_else(|| {
+            panic!("Rule file {} must start with YAML frontmatter", path.display())
+        });
+        assert!(
+            leading.trim().is_empty(),
+            "Rule file {} must start with YAML frontmatter",
+            path.display()
+        );
+
+        let trigger = fm
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("trigger:").map(str::trim))
+            .unwrap_or_else(|| {
+                panic!("Rule file {} frontmatter missing `trigger:`", path.display())
+            });
+        match trigger {
+            "always_on" => always_on_total += len,
+            "glob" => {
+                let has_globs = fm
+                    .lines()
+                    .any(|l| l.trim().starts_with("globs:") && !l.trim()["globs:".len()..].trim().is_empty());
+                assert!(
+                    has_globs,
+                    "Rule file {} has `trigger: glob` without a non-empty `globs:` field",
+                    path.display()
+                );
+            }
+            "model_decision" => {
+                let has_desc = fm
+                    .lines()
+                    .any(|l| l.trim().starts_with("description:") && !l.trim()["description:".len()..].trim().is_empty());
+                assert!(
+                    has_desc,
+                    "Rule file {} has `trigger: model_decision` without a non-empty `description:` field",
+                    path.display()
+                );
+            }
+            "manual" => {}
+            other => panic!(
+                "Rule file {} has unrecognized trigger `{other}`",
+                path.display()
+            ),
+        }
+    }
+
+    assert!(
+        always_on_total <= MAX_ALWAYS_ON_TOTAL_BYTES,
+        "Combined always_on rule payload is {always_on_total} bytes (limit {MAX_ALWAYS_ON_TOTAL_BYTES} bytes). Keep always-on context minimal."
+    );
 }
