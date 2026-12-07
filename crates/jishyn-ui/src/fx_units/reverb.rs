@@ -9,7 +9,6 @@ use nih_plug::prelude::{BoolParam, FloatParam, GuiContext, ParamSetter};
 use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::bold_label;
-use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
@@ -33,10 +32,10 @@ pub trait ReverbTabHost: Send + Sync + 'static {
     fn set_reverb_tab(&self, tab: u8);
 }
 
-/// Shared `Reverb` FX Unit body (`80 px` scope + `18 px` `MAIN | TANK | EQ` tab bar +
+/// Shared `Reverb` FX Unit body (`18 px` `MAIN | TANK | EQ` tab bar +
 /// `20 px` `FREEZE` strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
-pub fn build_reverb_fx_unit_body<L, R, Params, U, FScope>(
+pub fn build_reverb_fx_unit_body<L, R, Params, U>(
     cx: &mut Context,
     params_lens: L,
     ui_rev_lens: R,
@@ -45,16 +44,13 @@ pub fn build_reverb_fx_unit_body<L, R, Params, U, FScope>(
     unit_params: U,
     tab_host: Arc<dyn ReverbTabHost>,
     mod_targets: Option<([ModDestination; 12], Arc<dyn ModUiHost>, u8)>,
-    scope_provider: FScope,
     knob_sz: f32,
 ) where
     L: Lens<Target = Arc<Params>> + Clone,
     R: Lens<Target = u64> + Clone,
     Params: Send + Sync + 'static,
     U: ReverbUnitParams<Params>,
-    FScope: Fn() -> FxSlotScopeSnapshot + Send + Sync + 'static,
 {
-    let scope_h = tokens::fx_unit_scope_height(FxType::Reverb);
     let main_defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::Reverb);
     let eq_defs = jishyn_dsp::FxSlotParams::default_eq_params_for_type(FxType::Reverb);
     let tank_defs = jishyn_dsp::FxSlotParams::default_extra_params_for_type(FxType::Reverb);
@@ -68,13 +64,7 @@ pub fn build_reverb_fx_unit_body<L, R, Params, U, FScope>(
     let p_freeze = params.clone();
 
     VStack::new(cx, move |cx| {
-        // 1. 80 px scope visualizer (zero on-scope controls)
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
-
-        // 2. 18 px MAIN | TANK | EQ tab bar
+        // 1. 18 px MAIN | TANK | EQ tab bar
         HStack::new(cx, move |cx| {
             const TAB_LABELS: [&str; 3] = ["MAIN", "TANK", "EQ"];
             for (idx, label) in TAB_LABELS.iter().enumerate() {

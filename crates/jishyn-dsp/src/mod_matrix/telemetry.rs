@@ -9,6 +9,86 @@ use super::destinations::{
 use crate::modseq::{NUM_ENVS, NUM_MODSEQS};
 
 pub const FX_SCOPE_LEN: usize = 256;
+pub const FX_SCOPE_HZ: f32 = 50.0;
+
+/// Sample-rate-compensated peak-hold accumulator feeding an [`FxScopeRing`] at [`FX_SCOPE_HZ`].
+#[derive(Clone, Copy, Debug)]
+pub struct FxScopeAccum {
+    pre_peak: f32,
+    post_peak: f32,
+    activity: f32,
+    sample_count: usize,
+    samples_per_col: usize,
+}
+
+impl Default for FxScopeAccum {
+    fn default() -> Self {
+        Self::new(44_100.0)
+    }
+}
+
+impl FxScopeAccum {
+    #[inline]
+    pub fn calc_samples_per_col(sample_rate: f32) -> usize {
+        (sample_rate.max(1_000.0) / FX_SCOPE_HZ).round().max(1.0) as usize
+    }
+
+    #[inline]
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            pre_peak: 0.0,
+            post_peak: 0.0,
+            activity: 0.0,
+            sample_count: 0,
+            samples_per_col: Self::calc_samples_per_col(sample_rate),
+        }
+    }
+
+    #[inline]
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.samples_per_col = Self::calc_samples_per_col(sample_rate);
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.pre_peak = 0.0;
+        self.post_peak = 0.0;
+        self.activity = 0.0;
+        self.sample_count = 0;
+    }
+
+    #[inline]
+    pub fn samples_per_col(&self) -> usize {
+        self.samples_per_col
+    }
+
+    #[inline]
+    pub fn push_stereo(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        out_l: f32,
+        out_r: f32,
+        activity: f32,
+        ring: &FxScopeRing,
+    ) {
+        let pre_peak = in_l.abs().max(in_r.abs());
+        let post_peak = out_l.abs().max(out_r.abs());
+        self.push_peaks(pre_peak, post_peak, activity, ring);
+    }
+
+    #[inline]
+    pub fn push_peaks(&mut self, pre_peak: f32, post_peak: f32, activity: f32, ring: &FxScopeRing) {
+        self.pre_peak = self.pre_peak.max(pre_peak);
+        self.post_peak = self.post_peak.max(post_peak);
+        self.activity = self.activity.max(activity);
+        self.sample_count += 1;
+        if self.sample_count >= self.samples_per_col {
+            ring.push(self.pre_peak, self.post_peak, self.activity);
+            self.reset();
+        }
+    }
+}
 
 /// Lock-free atomic ring buffer storing downsampled pre/post peak waveforms & activity for an FX slot.
 pub struct FxScopeRing {

@@ -9,7 +9,6 @@ use nih_plug::prelude::{BoolParam, FloatParam, GuiContext, ParamSetter};
 use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::bold_label;
-use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
@@ -26,10 +25,10 @@ pub trait ChorusUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn param<'a>(&self, p: &'a Params, idx: usize) -> &'a FloatParam;
 }
 
-/// Shared `Chorus` FX Unit body (`58 px` scope + `18 px` `MAIN | TONE` tab bar +
+/// Shared `Chorus` FX Unit body (`18 px` `MAIN | TONE` tab bar +
 /// `20 px` `BPM` sync strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
-pub fn build_chorus_fx_unit_body<L, R, Params, U, FScope>(
+pub fn build_chorus_fx_unit_body<L, R, Params, U>(
     cx: &mut Context,
     params_lens: L,
     ui_rev_lens: R,
@@ -38,16 +37,13 @@ pub fn build_chorus_fx_unit_body<L, R, Params, U, FScope>(
     unit_params: U,
     tab_host: Arc<dyn FxSubTabHost>,
     mod_targets: Option<([ModDestination; 8], Arc<dyn ModUiHost>, u8)>,
-    scope_provider: FScope,
     knob_sz: f32,
 ) where
     L: Lens<Target = Arc<Params>> + Clone,
     R: Lens<Target = u64> + Clone,
     Params: Send + Sync + 'static,
     U: ChorusUnitParams<Params>,
-    FScope: Fn() -> FxSlotScopeSnapshot + Send + Sync + 'static,
 {
-    let scope_h = tokens::fx_unit_scope_height(FxType::Chorus);
     let main_defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::Chorus);
     let sub_defs = jishyn_dsp::FxSlotParams::default_eq_params_for_type(FxType::Chorus);
 
@@ -60,13 +56,7 @@ pub fn build_chorus_fx_unit_body<L, R, Params, U, FScope>(
     let p_sync = params.clone();
 
     VStack::new(cx, move |cx| {
-        // 1. 58 px scope visualizer
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
-
-        // 2. 18 px MAIN | TONE tab bar
+        // 1. 18 px MAIN | TONE tab bar
         HStack::new(cx, move |cx| {
             let h_main_click = host_tabs.clone();
             let h_main_cls = host_tabs.clone();

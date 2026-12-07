@@ -5,7 +5,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use jishyn_dsp::fx::modulation::DelayStereo;
-use jishyn_dsp::mod_matrix::FxScopeRing;
 use jishyn_dsp::{FxSlotParams, FxType, MAX_FX_STACK};
 use jishyn_ui::fx_units::fx_slot_float_param;
 use nih_plug::prelude::*;
@@ -72,8 +71,6 @@ impl Default for JDelayParams {
 pub struct JDelayPlugin {
     pub params: Arc<JDelayParams>,
     dsp: Box<[DelayStereo; MAX_FX_STACK]>,
-    pub scope_ring: Arc<FxScopeRing>,
-    scope_decim: u32,
 }
 
 impl Default for JDelayPlugin {
@@ -81,8 +78,6 @@ impl Default for JDelayPlugin {
         Self {
             params: Arc::new(JDelayParams::default()),
             dsp: Box::new(std::array::from_fn(|_| DelayStereo::new(44_100.0))),
-            scope_ring: Arc::new(FxScopeRing::default()),
-            scope_decim: 0,
         }
     }
 }
@@ -114,7 +109,6 @@ impl Plugin for JDelayPlugin {
         editor::create(
             self.params.clone(),
             self.params.editor_state.clone(),
-            self.scope_ring.clone(),
         )
     }
 
@@ -128,7 +122,6 @@ impl Plugin for JDelayPlugin {
             stage.set_sample_rate(buffer_config.sample_rate);
             stage.reset();
         }
-        self.scope_decim = 0;
         true
     }
 
@@ -136,7 +129,6 @@ impl Plugin for JDelayPlugin {
         for stage in self.dsp.iter_mut() {
             stage.reset();
         }
-        self.scope_decim = 0;
     }
 
     fn process(
@@ -170,29 +162,20 @@ impl Plugin for JDelayPlugin {
                 continue;
             };
             let (in_l, in_r) = (*s_l, *s_r);
-            let (out_l, out_r, act) = if enabled {
+            let (out_l, out_r) = if enabled {
                 let mut cur_l = in_l;
                 let mut cur_r = in_r;
-                let mut max_act = 0.0_f32;
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq, tempo_bpm);
+                    let (nl, nr, _) = stage.process(cur_l, cur_r, p, eq, tempo_bpm);
                     cur_l = nl;
                     cur_r = nr;
-                    max_act = max_act.max(s_act);
                 }
-                (cur_l, cur_r, max_act)
+                (cur_l, cur_r)
             } else {
-                (in_l, in_r, 0.0)
+                (in_l, in_r)
             };
             *s_l = out_l;
             *s_r = out_r;
-
-            self.scope_decim = self.scope_decim.wrapping_add(1);
-            if self.scope_decim & 127 == 0 {
-                let pre_mono = 0.5 * (in_l.abs() + in_r.abs());
-                let post_mono = 0.5 * (out_l.abs() + out_r.abs());
-                self.scope_ring.push(pre_mono, post_mono, act);
-            }
         }
 
         ProcessStatus::Normal

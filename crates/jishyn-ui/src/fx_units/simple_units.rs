@@ -256,10 +256,12 @@ pub fn build_four_knob_fx_unit_body<L, Params, U, FScope>(
     let defs = jishyn_dsp::FxSlotParams::default_params_for_type(fx_type);
 
     VStack::new(cx, move |cx| {
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
+        if scope_h > 0.0 {
+            FxSlotVisualizer::new(cx, scope_provider)
+                .hoverable(false)
+                .width(Stretch(1.0))
+                .height(Pixels(scope_h));
+        }
 
         build_2x2_knob_grid(
             cx,
@@ -308,10 +310,12 @@ pub fn build_distortion_fx_unit_body<L, Params, U, FScope>(
     let defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::Distortion);
 
     VStack::new(cx, move |cx| {
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
+        if scope_h > 0.0 {
+            FxSlotVisualizer::new(cx, scope_provider)
+                .hoverable(false)
+                .width(Stretch(1.0))
+                .height(Pixels(scope_h));
+        }
 
         build_sectioned_enum_dropdown(
             cx,
@@ -373,10 +377,12 @@ pub fn build_diopser_fx_unit_body<L, Params, U, FScope>(
     let defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::Diopser);
 
     VStack::new(cx, move |cx| {
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
+        if scope_h > 0.0 {
+            FxSlotVisualizer::new(cx, scope_provider)
+                .hoverable(false)
+                .width(Stretch(1.0))
+                .height(Pixels(scope_h));
+        }
 
         build_prefixed_enum_dropdown(
             cx,
@@ -455,10 +461,12 @@ pub fn build_tabbed_fx_unit_body<L, R, Params, U, FScope>(
     let host_grid = tab_host;
 
     VStack::new(cx, move |cx| {
-        FxSlotVisualizer::new(cx, scope_provider)
-            .hoverable(false)
-            .width(Stretch(1.0))
-            .height(Pixels(scope_h));
+        if scope_h > 0.0 {
+            FxSlotVisualizer::new(cx, scope_provider)
+                .hoverable(false)
+                .width(Stretch(1.0))
+                .height(Pixels(scope_h));
+        }
 
         // 18 px MAIN | EQ (or MAIN | MOD) tab bar
         HStack::new(cx, move |cx| {

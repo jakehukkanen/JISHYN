@@ -81,8 +81,6 @@ pub(super) fn build_fx_unit_body(
                     }
                     let mod_dests: [ModDestination; 4] =
                         std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
-                    let p_scope = p_unit.clone();
-                    let m_scope = m_unit.clone();
                     build_utility_fx_unit_body(
                         cx,
                         UiData::params,
@@ -90,7 +88,6 @@ pub(super) fn build_fx_unit_body(
                         g_unit,
                         JishynUtilitySlotParams { bus_idx, slot_idx },
                         Some((mod_dests, m_unit, 0)),
-                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,
                     );
                     return;
@@ -296,8 +293,6 @@ pub(super) fn build_fx_unit_body(
                     }
                     let mod_dests: [ModDestination; 8] =
                         std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
-                    let p_scope = p_unit.clone();
-                    let m_scope = m_unit.clone();
                     let tab_host = Arc::new(JishynSubTabHost {
                         bus_idx,
                         slot_idx,
@@ -312,7 +307,6 @@ pub(super) fn build_fx_unit_body(
                         JishynChorusSlotParams { bus_idx, slot_idx },
                         tab_host,
                         Some((mod_dests, m_unit, 0)),
-                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,
                     );
                     return;
@@ -350,8 +344,6 @@ pub(super) fn build_fx_unit_body(
                     let mod_dests: [ModDestination; 12] = std::array::from_fn(|k| {
                         ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k)
                     });
-                    let p_scope = p_unit.clone();
-                    let m_scope = m_unit.clone();
                     let tab_host = Arc::new(JishynReverbTabHost {
                         bus_idx,
                         slot_idx,
@@ -366,7 +358,6 @@ pub(super) fn build_fx_unit_body(
                         JishynReverbSlotParams { bus_idx, slot_idx },
                         tab_host,
                         Some((mod_dests, m_unit, 0)),
-                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,
                     );
                     return;

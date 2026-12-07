@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use j_delay::editor::{build_delay_ui, delay_window_size};
 use j_delay::JDelayPlugin;
-use jishyn_dsp::mod_matrix::FX_SCOPE_LEN;
 use jishyn_ui::preview::render_ui_to_png;
 use jishyn_ui::theme;
 use jishyn_ui::NoopGuiContext;
@@ -42,21 +41,15 @@ fn main() -> Result<(), String> {
     }
 
     let plugin = JDelayPlugin::default();
-    for i in 0..FX_SCOPE_LEN {
-        let phase = (i as f32 / FX_SCOPE_LEN as f32) * std::f32::consts::TAU * 3.0;
-        let tap = (0.7 * (-0.04 * i as f32).exp() * phase.sin().abs()).clamp(0.0, 1.0);
-        plugin.scope_ring.push(tap * 0.85, tap, 0.50);
-    }
 
     let (w, h) = delay_window_size();
     let scale = (scale_pct as f64) / 100.0;
     let pal = theme::find_theme_by_name(&theme_name);
     let params = plugin.params.clone();
-    let ring = plugin.scope_ring.clone();
     let gui_ctx = Arc::new(NoopGuiContext);
 
     render_ui_to_png(w, h, scale, &out_path, move |cx| {
-        build_delay_ui(cx, params, gui_ctx, ring, pal, scale_pct, initial_tab, false);
+        build_delay_ui(cx, params, gui_ctx, pal, scale_pct, initial_tab, false);
     })?;
 
     println!(

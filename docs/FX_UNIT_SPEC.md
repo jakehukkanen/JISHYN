@@ -14,9 +14,9 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
   - Left: `[Brand Pill]` + `bold_label(cx, "J-<FX>", "header-title").font_size(11.5)` (fits full names like `J-DISPERSION` cleanly).
   - Right: `22 × 22 px` cogwheel button (`GearIcon`) toggling an in-card **Settings** view (`THEME` + `UI SCALE` backed by shared `standalone-fx.json`, synced on window reopen).
 - **Scope Height (`fx_unit_scope_height`):**
-  - Compact (`Utility`, `JSatClipper`, `Distortion`): `FX_UNIT_SCOPE_COMPACT_H = 44.0 px`
-  - Medium (`Chorus`, `Flanger`, `Phaser`, `Delay`, `OTT`, `Diopser`): `FX_UNIT_SCOPE_H = 58.0 px`
-  - Tall (`Filter`, `Limiter`, `Reverb`, `TubeResonator`, `MultibandDist`): `FX_UNIT_SCOPE_TALL_H = 80.0 px`
+  - Scopeless (`Utility`, `Chorus`, `Delay`, `Reverb`): `0.0 px`
+  - Medium (`OTT`, `Flanger`, `Phaser`): `FX_UNIT_SCOPE_H = 64.0 px` (`2.94:1`)
+  - Tall (`JSatClipper`, `Limiter`, `Filter`, `MultibandDist`, `Distortion`, `TubeResonator`, `Diopser`): `FX_UNIT_SCOPE_TALL_H = 80.0 px` (`2.35:1`)
 
 ---
 

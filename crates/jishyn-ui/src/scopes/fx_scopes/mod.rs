@@ -47,12 +47,8 @@ pub struct FxSlotScopeSnapshot {
     pub diopser_stages_idx: usize,
     pub phaser_poles_idx: usize,
     pub tube_res_filter_enabled: bool,
-    pub utility_inv_l: bool,
-    pub utility_inv_r: bool,
     pub distortion_mode: DistortionMode,
     pub dirty_lfo: bool,
-    pub chorus_sync: bool,
-    pub reverb_freeze: bool,
     pub mb_xover_p1: f32,
     pub mb_xover_p2: f32,
     pub mb_tab: u8,
@@ -75,12 +71,8 @@ impl Default for FxSlotScopeSnapshot {
             diopser_stages_idx: 2,
             phaser_poles_idx: 2,
             tube_res_filter_enabled: true,
-            utility_inv_l: false,
-            utility_inv_r: false,
             distortion_mode: DistortionMode::ClassicA,
             dirty_lfo: false,
-            chorus_sync: false,
-            reverb_freeze: false,
             mb_xover_p1: MB_XOVER_LOW_DEFAULT_NORM,
             mb_xover_p2: MB_XOVER_HIGH_DEFAULT_NORM,
             mb_tab: 0,
@@ -169,13 +161,14 @@ impl View for FxSlotVisualizer {
             FxType::Filter => paint_filter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Diopser => paint_diopser_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::TubeResonator => paint_tube_res_scope(canvas, bounds, dpx, &snap, &pal),
-            FxType::Utility => paint_utility_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Ott => paint_ott_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Distortion => paint_distortion_scope(canvas, bounds, dpx, &snap, &pal),
-            FxType::Delay | FxType::Chorus | FxType::Reverb | FxType::Phaser => {
-                paint_time_fx_scope(canvas, bounds, dpx, &snap, &pal)
-            }
-            FxType::Off => {}
+            FxType::Phaser => paint_time_fx_scope(canvas, bounds, dpx, &snap, &pal),
+            FxType::Off
+            | FxType::Utility
+            | FxType::Chorus
+            | FxType::Delay
+            | FxType::Reverb => {}
         }
     }
 }

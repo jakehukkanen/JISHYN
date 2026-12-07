@@ -48,9 +48,9 @@ pub use insert::{
     InsertPosition, InsertShaperState, InsertState, RoutingParams, VoiceFeedbackState,
 };
 pub use mod_matrix::{
-    FxScopeRing, ModDestination, ModMatrixSource, ModMatrixState, ModSlot, ModUiTelemetry,
-    BASE_MOD_DESTINATIONS, FX_SCOPE_LEN, NUM_ACTIVE_SOURCES, NUM_FX_MOD_DESTS, NUM_MOD_DESTS,
-    NUM_MOD_SLOTS, NUM_VOICE_MOD_DESTS,
+    FxScopeAccum, FxScopeRing, ModDestination, ModMatrixSource, ModMatrixState, ModSlot,
+    ModUiTelemetry, BASE_MOD_DESTINATIONS, FX_SCOPE_HZ, FX_SCOPE_LEN, NUM_ACTIVE_SOURCES,
+    NUM_FX_MOD_DESTS, NUM_MOD_DESTS, NUM_MOD_SLOTS, NUM_VOICE_MOD_DESTS,
 };
 pub use filter::{cutoff_hz_to_norm, cutoff_norm_to_hz};
 pub use modseq::{
