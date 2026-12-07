@@ -1,13 +1,13 @@
 //! Standalone `J-Reverb` Vizia editor built directly on `jishyn-ui` shared FX Unit views.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
-    build_standalone_fx_shell, build_tabbed_fx_unit_body, create_standalone_fx_editor,
-    standalone_default_state, EightKnobUnitParams, FxSubTabHost, StandaloneFxHeaderSpec,
+    build_reverb_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
+    standalone_default_state, ReverbTabHost, ReverbUnitParams, StandaloneFxHeaderSpec,
     StandaloneFxUiData,
 };
 use jishyn_ui::scopes::FxSlotScopeSnapshot;
@@ -33,36 +33,43 @@ pub fn default_state() -> Arc<ViziaState> {
     standalone_default_state(FxType::Reverb)
 }
 
-struct StandaloneSubTabHost {
-    subtab: AtomicBool,
+struct StandaloneReverbTabHost {
+    tab: AtomicU8,
 }
 
-impl FxSubTabHost for StandaloneSubTabHost {
-    fn is_subtab(&self) -> bool {
-        self.subtab.load(Ordering::Relaxed)
+impl ReverbTabHost for StandaloneReverbTabHost {
+    fn reverb_tab(&self) -> u8 {
+        self.tab.load(Ordering::Relaxed)
     }
-    fn set_subtab(&self, subtab: bool) {
-        self.subtab.store(subtab, Ordering::Relaxed);
+    fn set_reverb_tab(&self, tab: u8) {
+        self.tab.store(tab.min(2), Ordering::Relaxed);
     }
 }
 
 #[derive(Clone, Copy)]
 struct StandaloneReverbParams;
 
-impl EightKnobUnitParams<JReverbParams> for StandaloneReverbParams {
+impl ReverbUnitParams<JReverbParams> for StandaloneReverbParams {
     fn enabled<'a>(&self, p: &'a JReverbParams) -> &'a BoolParam {
         &p.enabled
     }
+    fn freeze<'a>(&self, p: &'a JReverbParams) -> &'a BoolParam {
+        &p.freeze
+    }
     fn param<'a>(&self, p: &'a JReverbParams, idx: usize) -> &'a FloatParam {
         match idx {
-            0 => &p.size,
-            1 => &p.decay,
+            0 => &p.decay,
+            1 => &p.size,
             2 => &p.damp,
             3 => &p.mix,
             4 => &p.low_cut,
             5 => &p.high_cut,
             6 => &p.pre_delay,
-            _ => &p.width,
+            7 => &p.width,
+            8 => &p.diffuse,
+            9 => &p.mod_depth,
+            10 => &p.lo_damp,
+            _ => &p.hi_damp,
         }
     }
 }
@@ -71,7 +78,7 @@ impl EightKnobUnitParams<JReverbParams> for StandaloneReverbParams {
 pub fn build_reverb_ui(
     cx: &mut Context,
     params: Arc<JReverbParams>,
-    _gui_context: Arc<dyn GuiContext>,
+    gui_context: Arc<dyn GuiContext>,
     scope_ring: Arc<FxScopeRing>,
     initial_theme: ThemePalette,
     initial_scale_pct: u32,
@@ -79,8 +86,8 @@ pub fn build_reverb_ui(
     persist_settings: bool,
 ) {
     let p_body = params.clone();
-    let tab_host = Arc::new(StandaloneSubTabHost {
-        subtab: AtomicBool::new(initial_tab > 0),
+    let tab_host = Arc::new(StandaloneReverbTabHost {
+        tab: AtomicU8::new(initial_tab.min(2)),
     });
     build_standalone_fx_shell(
         cx,
@@ -94,14 +101,12 @@ pub fn build_reverb_ui(
         move |cx| {
             let p_scope = p_body.clone();
             let ring = scope_ring.clone();
-            build_tabbed_fx_unit_body(
+            build_reverb_fx_unit_body(
                 cx,
-                FxType::Reverb,
-                "EQ",
-                [false; 4],
                 StandaloneFxUiData::<JReverbParams>::params,
                 StandaloneFxUiData::<JReverbParams>::ui_rev,
                 p_body.clone(),
+                gui_context.clone(),
                 StandaloneReverbParams,
                 tab_host.clone(),
                 None,
@@ -113,8 +118,8 @@ pub fn build_reverb_ui(
                         enabled: p_scope.enabled.value(),
                         fx_type: FxType::Reverb,
                         eff_p: [
-                            p_scope.size.value(),
                             p_scope.decay.value(),
+                            p_scope.size.value(),
                             p_scope.damp.value(),
                             p_scope.mix.value(),
                         ],
@@ -124,6 +129,7 @@ pub fn build_reverb_ui(
                             p_scope.pre_delay.value(),
                             p_scope.width.value(),
                         ],
+                        reverb_freeze: p_scope.freeze.value(),
                         pre,
                         post,
                         activity: act,

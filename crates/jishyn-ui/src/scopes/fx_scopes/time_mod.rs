@@ -62,17 +62,32 @@ pub fn paint_time_fx_scope(
         }
         FxType::Reverb => {
             let predelay_x = p7 * 0.22 * iw;
-            let decay = 1.2 + (1.0 - p2) * 3.5;
-            let mut tail = vg::Path::new();
-            tail.move_to(ix + predelay_x, bottom);
             let span = (iw - predelay_x).max(1.0);
-            for i in 0..32 {
-                let t = i as f32 / 31.0;
-                let env = (-t * decay).exp() * (0.4 + p1 * 0.6);
-                tail.line_to(
-                    ix + predelay_x + t * span,
-                    bottom - env.clamp(0.0, 1.0) * ih,
-                );
+            let mut tail = vg::Path::new();
+            let mut top_line = vg::Path::new();
+            tail.move_to(ix + predelay_x, bottom);
+            if snap.reverb_freeze {
+                let y = bottom - 0.72 * ih;
+                tail.line_to(ix + predelay_x, y);
+                tail.line_to(ix + iw, y);
+                top_line.move_to(ix + predelay_x, y);
+                top_line.line_to(ix + iw, y);
+            } else {
+                let rt60_s = jishyn_dsp::reverb_decay_secs(p1);
+                let decay = (2.5 / rt60_s.sqrt()).clamp(0.15, 8.0);
+                let size_amp = 0.45 + p2 * 0.50;
+                for i in 0..32 {
+                    let t = i as f32 / 31.0;
+                    let env = (-t * decay).exp() * size_amp;
+                    let x = ix + predelay_x + t * span;
+                    let y = bottom - env.clamp(0.0, 1.0) * ih;
+                    tail.line_to(x, y);
+                    if i == 0 {
+                        top_line.move_to(x, y);
+                    } else {
+                        top_line.line_to(x, y);
+                    }
+                }
             }
             tail.line_to(ix + iw, bottom);
             tail.close();
@@ -86,6 +101,14 @@ pub fn paint_time_fx_scope(
                 if enabled { 36 } else { 12 },
                 if enabled { 6 } else { 2 },
             );
+            let mut lp = vg::Paint::color(vg::Color::rgba(
+                ar,
+                ag,
+                ab,
+                if enabled { 190 } else { 70 },
+            ));
+            lp.set_line_width(1.6 * dpx);
+            canvas.stroke_path(&top_line, &lp);
         }
         FxType::Chorus => {
             let mid_y = iy + ih * 0.5;

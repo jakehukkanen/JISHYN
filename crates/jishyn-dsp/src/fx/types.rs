@@ -175,6 +175,10 @@ pub struct FxSlotParams {
     pub stack: u8,
     pub params: [f32; 4],
     pub eq_params: [f32; 4],
+    /// Extended per-slot normalized parameters (`p9..p12`, e.g. `Reverb` `TANK` tab).
+    pub extra_params: [f32; 4],
+    /// Infinite-hold freeze toggle for `FxType::Reverb` (default `false`).
+    pub reverb_freeze: bool,
     pub filter_mode: FilterMode,
     pub filter_slope: FxFilterSlope,
     /// `0..=4` index into `DIOPSER_STAGE_COUNTS` (`[8, 16, 32, 64, 128]`).
@@ -213,6 +217,8 @@ impl Default for FxSlotParams {
             stack: 1,
             params: [0.5, 0.5, 0.5, 0.5],
             eq_params: [0.0, 1.0, 0.5, 0.5],
+            extra_params: [0.0; 4],
+            reverb_freeze: false,
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,
@@ -253,8 +259,8 @@ impl FxSlotParams {
             FxType::Chorus => [0.35, 0.45, 0.75, 1.00],
             // Delay: Time=1/8D (0.43), Feedback 38%, Mod 15%, Mix 100%
             FxType::Delay => [0.43, 0.38, 0.15, 1.00],
-            // Reverb: Size 55%, Decay 60%, Damp 45%, Mix 100%
-            FxType::Reverb => [0.55, 0.60, 0.45, 1.00],
+            // Reverb: Decay ~2.15 s (0.48), Size 55%, Damp 45%, Mix 100%
+            FxType::Reverb => [0.48, 0.55, 0.45, 1.00],
             // Clipper: Drive 0.0 dB (0.0), Ceil 0.0 dB (1.0), Knee 0%, Mix 100%
             FxType::JSatClipper => [0.00, 1.00, 0.00, 1.00],
             // Filter: Cutoff ~2.5 kHz (0.65), Res 25%, Drive/Scream 0%, Mix 100%
@@ -304,6 +310,15 @@ impl FxSlotParams {
         }
     }
 
+    /// Default normalized extended `[P9, P10, P11, P12]` parameters for `fx_type` (e.g. `Reverb` `TANK`).
+    pub const fn default_extra_params_for_type(fx_type: FxType) -> [f32; 4] {
+        match fx_type {
+            // Reverb TANK: Diffuse 65%, Mod 25%, Lo Damp 15%, Hi Damp ~7.1 kHz (0.72)
+            FxType::Reverb => [0.65, 0.25, 0.15, 0.72],
+            _ => [0.0; 4],
+        }
+    }
+
     /// Default live plugin Init Patch FX chain: all 8 FX slots start `ON` (`enabled = true`)
     /// with `FxType::Off` (`STACK = 1`) and `P4 = 1.0` (`100%` Mix).
     pub const fn init_patch_slot(_slot_idx: usize) -> Self {
@@ -313,6 +328,8 @@ impl FxSlotParams {
             stack: 1,
             params: Self::default_params_for_type(FxType::Off),
             eq_params: [0.0, 1.0, 0.50, 0.50],
+            extra_params: [0.0; 4],
+            reverb_freeze: false,
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,

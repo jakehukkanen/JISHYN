@@ -90,6 +90,7 @@ fn main() -> Result<(), String> {
             for (slot_idx, (ty, ty_p)) in list.iter().copied().enumerate() {
                 let defs = FxSlotParams::default_params_for_type(ty);
                 let eq_defs = FxSlotParams::default_eq_params_for_type(ty);
+                let extra_defs = FxSlotParams::default_extra_params_for_type(ty);
                 let slot = match bus_idx {
                     0 => &mut params.fx_slots[slot_idx],
                     1 => &mut params.fx_bus_b.slots[slot_idx],
@@ -105,6 +106,10 @@ fn main() -> Result<(), String> {
                 slot.p6 = FloatParam::new("Param 6", eq_defs[1], FloatRange::Linear { min: 0.0, max: 1.0 });
                 slot.p7 = FloatParam::new("Param 7", eq_defs[2], FloatRange::Linear { min: 0.0, max: 1.0 });
                 slot.p8 = FloatParam::new("Param 8", eq_defs[3], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p9 = FloatParam::new("Param 9", extra_defs[0], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p10 = FloatParam::new("Param 10", extra_defs[1], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p11 = FloatParam::new("Param 11", extra_defs[2], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p12 = FloatParam::new("Param 12", extra_defs[3], FloatRange::Linear { min: 0.0, max: 1.0 });
                 let ring = telemetry.fx_scope(bus_idx, slot_idx);
                 for i in 0..FX_SCOPE_LEN {
                     let phase = (i as f32 / FX_SCOPE_LEN as f32) * std::f32::consts::TAU * 2.0;
@@ -131,6 +136,7 @@ fn main() -> Result<(), String> {
             for (slot_idx, &(ty, ty_p, stk)) in list.iter().enumerate() {
                 let defs = FxSlotParams::default_params_for_type(ty);
                 let eq_defs = FxSlotParams::default_eq_params_for_type(ty);
+                let extra_defs = FxSlotParams::default_extra_params_for_type(ty);
                 let slot = match bus_idx {
                     0 => &mut params.fx_slots[slot_idx],
                     1 => &mut params.fx_bus_b.slots[slot_idx],
@@ -147,6 +153,10 @@ fn main() -> Result<(), String> {
                 slot.p6 = FloatParam::new("Param 6", eq_defs[1], FloatRange::Linear { min: 0.0, max: 1.0 });
                 slot.p7 = FloatParam::new("Param 7", eq_defs[2], FloatRange::Linear { min: 0.0, max: 1.0 });
                 slot.p8 = FloatParam::new("Param 8", eq_defs[3], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p9 = FloatParam::new("Param 9", extra_defs[0], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p10 = FloatParam::new("Param 10", extra_defs[1], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p11 = FloatParam::new("Param 11", extra_defs[2], FloatRange::Linear { min: 0.0, max: 1.0 });
+                slot.p12 = FloatParam::new("Param 12", extra_defs[3], FloatRange::Linear { min: 0.0, max: 1.0 });
                 let ring = telemetry.fx_scope(bus_idx, slot_idx);
                 for i in 0..FX_SCOPE_LEN {
                     let phase = (i as f32 / FX_SCOPE_LEN as f32) * std::f32::consts::TAU * 2.0;

@@ -144,13 +144,15 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
             ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
         // 8-knob 2-tab 2x2 grid + 18 px tab bar (18 + 4 + 110 = 132)
+        FxType::Flanger | FxType::Delay | FxType::Limiter | FxType::TubeResonator => {
+            ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta
+        }
+        // 12-knob 3-tab 2x2 grid + 18 px tab bar + 20 px FREEZE strip
         FxType::Reverb
-        | FxType::Flanger
-        | FxType::Delay
-        | FxType::Limiter
-        | FxType::TubeResonator => ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 8-knob 2-tab 2x2 grid + 18 px tab bar + 20 px context strip
-        FxType::Chorus | FxType::MultibandDist | FxType::Phaser => {
+        | FxType::Chorus
+        | FxType::MultibandDist
+        | FxType::Phaser => {
             ((PILL_H + SPACE_SM) as u32) + ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
         FxType::Off => 0,

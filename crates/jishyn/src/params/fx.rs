@@ -319,6 +319,16 @@ pub struct FxSlotPluginParams {
     pub p7: FloatParam,
     #[id = "fx_p8"]
     pub p8: FloatParam,
+    #[id = "fx_p9"]
+    pub p9: FloatParam,
+    #[id = "fx_p10"]
+    pub p10: FloatParam,
+    #[id = "fx_p11"]
+    pub p11: FloatParam,
+    #[id = "fx_p12"]
+    pub p12: FloatParam,
+    #[id = "fx_rev_frz"]
+    pub reverb_freeze: BoolParam,
     #[id = "fx_flt_m"]
     pub filter_mode: EnumParam<FilterModeParam>,
     #[id = "fx_flt_s"]
@@ -373,6 +383,11 @@ impl FxSlotPluginParams {
             p6: FloatParam::new("Param 6", init.eq_params[1], FloatRange::Linear { min: 0.0, max: 1.0 }),
             p7: FloatParam::new("Param 7", init.eq_params[2], FloatRange::Linear { min: 0.0, max: 1.0 }),
             p8: FloatParam::new("Param 8", init.eq_params[3], FloatRange::Linear { min: 0.0, max: 1.0 }),
+            p9: FloatParam::new("Param 9", init.extra_params[0], FloatRange::Linear { min: 0.0, max: 1.0 }),
+            p10: FloatParam::new("Param 10", init.extra_params[1], FloatRange::Linear { min: 0.0, max: 1.0 }),
+            p11: FloatParam::new("Param 11", init.extra_params[2], FloatRange::Linear { min: 0.0, max: 1.0 }),
+            p12: FloatParam::new("Param 12", init.extra_params[3], FloatRange::Linear { min: 0.0, max: 1.0 }),
+            reverb_freeze: BoolParam::new("Reverb Freeze", init.reverb_freeze),
             filter_mode: EnumParam::new("Filter Mode", FilterModeParam::Lp),
             filter_slope: EnumParam::new("Filter Slope", FxFilterSlopeParam::Db12),
             diopser_stages: EnumParam::new("Dispersion Stages", DiopserStagesParam::S32),
@@ -399,6 +414,10 @@ impl FxSlotPluginParams {
         [&self.p5, &self.p6, &self.p7, &self.p8]
     }
 
+    pub fn extra_params_array(&self) -> [&FloatParam; 4] {
+        [&self.p9, &self.p10, &self.p11, &self.p12]
+    }
+
     pub fn param_at(&self, idx: usize) -> &FloatParam {
         match idx {
             0 => &self.p1,
@@ -408,7 +427,11 @@ impl FxSlotPluginParams {
             4 => &self.p5,
             5 => &self.p6,
             6 => &self.p7,
-            _ => &self.p8,
+            7 => &self.p8,
+            8 => &self.p9,
+            9 => &self.p10,
+            10 => &self.p11,
+            _ => &self.p12,
         }
     }
 
@@ -429,6 +452,13 @@ impl FxSlotPluginParams {
                 self.p7.value(),
                 self.p8.value(),
             ],
+            extra_params: [
+                self.p9.value(),
+                self.p10.value(),
+                self.p11.value(),
+                self.p12.value(),
+            ],
+            reverb_freeze: self.reverb_freeze.value(),
             filter_mode: self.filter_mode.value().into(),
             filter_slope: self.filter_slope.value().into(),
             diopser_stages: self.diopser_stages.value().to_index(),

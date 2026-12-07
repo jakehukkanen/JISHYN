@@ -24,17 +24,32 @@ pub struct JReverbParams {
     #[id = "stk"]
     pub stack: IntParam,
 
-    #[id = "size"]
-    pub size: FloatParam,
+    #[id = "freeze"]
+    pub freeze: BoolParam,
 
     #[id = "decay"]
     pub decay: FloatParam,
+
+    #[id = "size"]
+    pub size: FloatParam,
 
     #[id = "damp"]
     pub damp: FloatParam,
 
     #[id = "mix"]
     pub mix: FloatParam,
+
+    #[id = "diff"]
+    pub diffuse: FloatParam,
+
+    #[id = "mod"]
+    pub mod_depth: FloatParam,
+
+    #[id = "lo_dmp"]
+    pub lo_damp: FloatParam,
+
+    #[id = "hi_dmp"]
+    pub hi_damp: FloatParam,
 
     #[id = "lo_cut"]
     pub low_cut: FloatParam,
@@ -53,14 +68,20 @@ impl Default for JReverbParams {
     fn default() -> Self {
         let main_defs = FxSlotParams::default_params_for_type(FxType::Reverb);
         let eq_defs = FxSlotParams::default_eq_params_for_type(FxType::Reverb);
+        let tank_defs = FxSlotParams::default_extra_params_for_type(FxType::Reverb);
         Self {
             editor_state: editor::default_state(),
             enabled: BoolParam::new("Bypass / On", true),
             stack: IntParam::new("Stack", 1, IntRange::Linear { min: 1, max: MAX_FX_STACK as i32 }),
-            size: fx_slot_float_param("Size", main_defs[0], FxType::Reverb, false, 0, 0),
-            decay: fx_slot_float_param("Decay", main_defs[1], FxType::Reverb, false, 0, 1),
+            freeze: BoolParam::new("Freeze", false),
+            decay: fx_slot_float_param("Decay", main_defs[0], FxType::Reverb, false, 0, 0),
+            size: fx_slot_float_param("Size", main_defs[1], FxType::Reverb, false, 0, 1),
             damp: fx_slot_float_param("Damp", main_defs[2], FxType::Reverb, false, 0, 2),
             mix: fx_slot_float_param("Mix", main_defs[3], FxType::Reverb, false, 0, 3),
+            diffuse: fx_slot_float_param("Diffuse", tank_defs[0], FxType::Reverb, false, 1, 0),
+            mod_depth: fx_slot_float_param("Mod", tank_defs[1], FxType::Reverb, false, 1, 1),
+            lo_damp: fx_slot_float_param("Lo Damp", tank_defs[2], FxType::Reverb, false, 1, 2),
+            hi_damp: fx_slot_float_param("Hi Damp", tank_defs[3], FxType::Reverb, false, 1, 3),
             low_cut: fx_slot_float_param("Low Cut", eq_defs[0], FxType::Reverb, true, 0, 0),
             high_cut: fx_slot_float_param("High Cut", eq_defs[1], FxType::Reverb, true, 0, 1),
             pre_delay: fx_slot_float_param("Pre-Delay", eq_defs[2], FxType::Reverb, true, 0, 2),
@@ -150,9 +171,10 @@ impl Plugin for JReverbPlugin {
         }
         let enabled = self.params.enabled.value();
         let stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
+        let freeze = self.params.freeze.value();
         let p = [
-            self.params.size.value(),
             self.params.decay.value(),
+            self.params.size.value(),
             self.params.damp.value(),
             self.params.mix.value(),
         ];
@@ -161,6 +183,12 @@ impl Plugin for JReverbPlugin {
             self.params.high_cut.value(),
             self.params.pre_delay.value(),
             self.params.width.value(),
+        ];
+        let tank = [
+            self.params.diffuse.value(),
+            self.params.mod_depth.value(),
+            self.params.lo_damp.value(),
+            self.params.hi_damp.value(),
         ];
 
         for mut channel_samples in buffer.iter_samples() {
@@ -174,7 +202,7 @@ impl Plugin for JReverbPlugin {
                 let mut cur_r = in_r;
                 let mut max_act = 0.0_f32;
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq);
+                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq, tank, freeze);
                     cur_l = nl;
                     cur_r = nr;
                     max_act = max_act.max(s_act);
@@ -232,7 +260,7 @@ mod tests {
         for (id, _, _) in params.param_map() {
             assert!(seen.insert(id.clone()), "Duplicate parameter ID: '{id}'");
         }
-        assert_eq!(seen.len(), 10);
+        assert_eq!(seen.len(), 15);
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
 
@@ -246,8 +274,9 @@ mod tests {
 
         let p = FxSlotParams::default_params_for_type(FxType::Reverb);
         let eq = FxSlotParams::default_eq_params_for_type(FxType::Reverb);
+        let tank = FxSlotParams::default_extra_params_for_type(FxType::Reverb);
         for _ in 0..512 {
-            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p, eq);
+            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p, eq, tank, false);
             assert_eq!(l, 0.0);
             assert_eq!(r, 0.0);
             assert_eq!(act, 0.0);

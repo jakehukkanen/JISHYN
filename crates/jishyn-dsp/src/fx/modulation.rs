@@ -9,7 +9,7 @@ use crate::oversample::{Biquad, BiquadCoeffs};
 const CHORUS_BUF_LEN: usize = 8192;
 const MAX_FLANGE_SAMPLES: usize = 4096;
 const MAX_DELAY_SAMPLES: usize = 96_000;
-const REVERB_COMB_LEN: usize = 4096;
+const REVERB_COMB_LEN: usize = 8192;
 const REVERB_AP_LEN: usize = 1024;
 const REVERB_PREDELAY_LEN: usize = 32_768;
 pub const MAX_PHASER_STAGES: usize = 16;
@@ -101,6 +101,18 @@ pub fn fx_low_cut_hz(norm: f32) -> f32 {
 #[inline]
 pub fn fx_high_cut_hz(norm: f32) -> f32 {
     500.0 * 40.0_f32.powf(norm.clamp(0.0, 1.0))
+}
+
+/// Maps normalized `0.0..=1.0` to `0.10 s .. 60.0 s` Reverb RT60 decay time (log).
+#[inline]
+pub fn reverb_decay_secs(norm: f32) -> f32 {
+    0.1 * 600.0_f32.powf(norm.clamp(0.0, 1.0))
+}
+
+/// Inverse of [`reverb_decay_secs`], mapping `0.10 s .. 60.0 s` back to normalized `0.0..=1.0`.
+#[inline]
+pub fn reverb_decay_secs_to_norm(secs: f32) -> f32 {
+    (secs.clamp(0.1, 60.0) / 0.1).ln() / 600.0_f32.ln()
 }
 
 #[inline]
@@ -661,7 +673,10 @@ impl DelayStereo {
     }
 }
 
-/// Stereo algorithmic Reverb (`MAIN` = `SIZE, DECAY, DAMP, MIX`, `EQ` = `LOW CUT, HIGH CUT, PRE-DLY, WIDTH`).
+const COMB_LFO_RATES_HZ: [f32; 4] = [0.47, 0.61, 0.79, 0.97];
+
+/// Stereo algorithmic Reverb (`MAIN` = `DECAY, SIZE, DAMP, MIX`, `TANK` = `DIFFUSE, MOD, LO DAMP, HI DAMP`,
+/// `EQ` = `LOW CUT, HIGH CUT, PRE-DLY, WIDTH`, plus `FREEZE`).
 pub struct ReverbStereo {
     pre_buf_l: Box<[f32]>,
     pre_buf_r: Box<[f32]>,
@@ -672,6 +687,9 @@ pub struct ReverbStereo {
     comb_pos_r: [usize; 4],
     comb_damp_l: [f32; 4],
     comb_damp_r: [f32; 4],
+    comb_lo_l: [f32; 4],
+    comb_lo_r: [f32; 4],
+    lfo_phase: [f32; 4],
     ap_l: [Box<[f32]>; 2],
     ap_r: [Box<[f32]>; 2],
     ap_pos_l: [usize; 2],
@@ -695,6 +713,9 @@ impl ReverbStereo {
             comb_pos_r: [0; 4],
             comb_damp_l: [0.0; 4],
             comb_damp_r: [0.0; 4],
+            comb_lo_l: [0.0; 4],
+            comb_lo_r: [0.0; 4],
+            lfo_phase: [0.0, 0.25, 0.5, 0.75],
             ap_l: std::array::from_fn(|_| vec![0.0; REVERB_AP_LEN].into_boxed_slice()),
             ap_r: std::array::from_fn(|_| vec![0.0; REVERB_AP_LEN].into_boxed_slice()),
             ap_pos_l: [0; 2],
@@ -732,60 +753,97 @@ impl ReverbStereo {
         self.comb_pos_r = [0; 4];
         self.comb_damp_l = [0.0; 4];
         self.comb_damp_r = [0.0; 4];
+        self.comb_lo_l = [0.0; 4];
+        self.comb_lo_r = [0.0; 4];
+        self.lfo_phase = [0.0, 0.25, 0.5, 0.75];
         self.ap_pos_l = [0; 2];
         self.ap_pos_r = [0; 2];
         self.idle_samples = 1024;
     }
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn comb_tick(
         buf: &mut [f32],
         pos: &mut usize,
-        len: usize,
+        delay_samples: f32,
         input: f32,
         feedback: f32,
-        damp: f32,
+        hi_damp_coeff: f32,
+        lo_coeff: f32,
+        lo_leak: f32,
         filter_store: &mut f32,
+        lo_store: &mut f32,
     ) -> f32 {
-        let cur = *pos % len;
-        let out = buf[cur];
-        *filter_store = flush_denormal(out * (1.0 - damp) + *filter_store * damp);
-        buf[cur] = input + *filter_store * feedback;
-        *pos = (cur + 1) % len;
+        let write = *pos % REVERB_COMB_LEN;
+        let out = read_hermite(buf, write, delay_samples);
+        let hi_damped = if hi_damp_coeff <= 0.0 {
+            out
+        } else {
+            *filter_store = flush_denormal(out * (1.0 - hi_damp_coeff) + *filter_store * hi_damp_coeff);
+            *filter_store
+        };
+        let lo_damped = if lo_leak <= 0.0 {
+            hi_damped
+        } else {
+            *lo_store = flush_denormal(*lo_store + lo_coeff * (hi_damped - *lo_store));
+            hi_damped - *lo_store * lo_leak
+        };
+        buf[write] = flush_denormal(input + lo_damped * feedback);
+        *pos = (write + 1) % REVERB_COMB_LEN;
         out
     }
 
     #[inline]
-    fn ap_tick(buf: &mut [f32], pos: &mut usize, len: usize, input: f32) -> f32 {
+    fn ap_tick(buf: &mut [f32], pos: &mut usize, len: usize, input: f32, ap_g: f32) -> f32 {
         let cur = *pos % len;
         let buf_out = buf[cur];
-        let y = -input + buf_out;
-        buf[cur] = input + buf_out * 0.5;
+        let v = input + buf_out * ap_g;
+        buf[cur] = flush_denormal(v);
+        let y = buf_out - ap_g * v;
         *pos = (cur + 1) % len;
         y
     }
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub fn process(
         &mut self,
         in_l: f32,
         in_r: f32,
         p: [f32; 4],
         eq: [f32; 4],
+        tank: [f32; 4],
+        freeze: bool,
     ) -> (f32, f32, f32) {
-        if track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
+        if !freeze && track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
             return (0.0, 0.0, 0.0);
         }
 
-        let size = 0.45 + p[0].clamp(0.0, 1.0) * 0.90;
-        let decay = 0.40 + p[1].clamp(0.0, 1.0) * 0.55;
-        let damp = 0.08 + p[2].clamp(0.0, 1.0) * 0.72;
+        let rt60_s = reverb_decay_secs(p[0]);
+        let size = 0.35 + p[1].clamp(0.0, 1.0) * 1.30;
+        let damp_master = p[2].clamp(0.0, 1.0);
         let mix = p[3].clamp(0.0, 1.0);
 
         let low_cut = eq[0].clamp(0.0, 1.0);
         let high_cut = eq[1].clamp(0.0, 1.0);
         let predelay_s = eq[2].clamp(0.0, 1.0) * 0.250;
         let width = eq[3].clamp(0.0, 1.0);
+
+        let diffuse = tank[0].clamp(0.0, 1.0);
+        let mod_amt = tank[1].clamp(0.0, 1.0);
+        let lo_damp = tank[2].clamp(0.0, 1.0);
+        let hi_damp_hz = fx_high_cut_hz(tank[3]).min(self.sample_rate * 0.44);
+
+        let ap_g = 0.15 + diffuse * 0.57;
+        let hi_damp_coeff = if freeze {
+            0.0
+        } else {
+            let g_lp = (-std::f32::consts::TAU * hi_damp_hz / self.sample_rate).exp();
+            (g_lp * damp_master).clamp(0.0, 0.995)
+        };
+        let lo_coeff = 1.0 - (-std::f32::consts::TAU * 200.0 / self.sample_rate).exp();
+        let lo_leak = if freeze { 0.0 } else { lo_damp * 0.50 };
 
         self.dirty = true;
 
@@ -801,34 +859,63 @@ impl ReverbStereo {
         };
         self.pre_write = (self.pre_write + 1) % REVERB_PREDELAY_LEN;
 
-        let mono_in = (feed_l + feed_r) * 0.06;
+        let mono_in = if freeze { 0.0 } else { (feed_l + feed_r) * 0.06 };
         let sr_scale = (self.sample_rate / 44_100.0).clamp(0.5, 2.2);
+        let mod_depth_samples = mod_amt * 14.0 * sr_scale;
 
         let mut wet_l = 0.0_f32;
         let mut wet_r = 0.0_f32;
         for i in 0..4 {
-            let len_l = ((COMB_BASE[i] as f32 * size * sr_scale) as usize)
-                .clamp(64, REVERB_COMB_LEN - 1);
-            let len_r = (((COMB_BASE[i] + STEREO_SPREAD) as f32 * size * sr_scale) as usize)
-                .clamp(64, REVERB_COMB_LEN - 1);
+            self.lfo_phase[i] =
+                (self.lfo_phase[i] + COMB_LFO_RATES_HZ[i] / self.sample_rate).fract();
+            let angle = self.lfo_phase[i] * std::f32::consts::TAU;
+            let lfo_l = angle.sin();
+            let lfo_r = angle.cos();
+
+            let base_l = (COMB_BASE[i] as f32 * size * sr_scale)
+                .clamp(64.0, (REVERB_COMB_LEN - 64) as f32);
+            let base_r = (((COMB_BASE[i] + STEREO_SPREAD) as f32) * size * sr_scale)
+                .clamp(64.0, (REVERB_COMB_LEN - 64) as f32);
+
+            let g_l = if freeze {
+                1.0
+            } else {
+                let delay_s_l = base_l / self.sample_rate;
+                10.0_f32.powf(-3.0 * delay_s_l / rt60_s).clamp(0.0, 0.9995)
+            };
+            let g_r = if freeze {
+                1.0
+            } else {
+                let delay_s_r = base_r / self.sample_rate;
+                10.0_f32.powf(-3.0 * delay_s_r / rt60_s).clamp(0.0, 0.9995)
+            };
+
+            let d_l = (base_l + lfo_l * mod_depth_samples).clamp(16.0, (REVERB_COMB_LEN - 4) as f32);
+            let d_r = (base_r + lfo_r * mod_depth_samples).clamp(16.0, (REVERB_COMB_LEN - 4) as f32);
 
             wet_l += Self::comb_tick(
                 &mut self.comb_l[i],
                 &mut self.comb_pos_l[i],
-                len_l,
+                d_l,
                 mono_in,
-                decay,
-                damp,
+                g_l,
+                hi_damp_coeff,
+                lo_coeff,
+                lo_leak,
                 &mut self.comb_damp_l[i],
+                &mut self.comb_lo_l[i],
             );
             wet_r += Self::comb_tick(
                 &mut self.comb_r[i],
                 &mut self.comb_pos_r[i],
-                len_r,
+                d_r,
                 mono_in,
-                decay,
-                damp,
+                g_r,
+                hi_damp_coeff,
+                lo_coeff,
+                lo_leak,
                 &mut self.comb_damp_r[i],
+                &mut self.comb_lo_r[i],
             );
         }
 
@@ -836,8 +923,8 @@ impl ReverbStereo {
             let ap_len_l = ((AP_BASE[i] as f32 * sr_scale) as usize).clamp(32, REVERB_AP_LEN - 1);
             let ap_len_r = (((AP_BASE[i] + STEREO_SPREAD) as f32 * sr_scale) as usize)
                 .clamp(32, REVERB_AP_LEN - 1);
-            wet_l = Self::ap_tick(&mut self.ap_l[i], &mut self.ap_pos_l[i], ap_len_l, wet_l);
-            wet_r = Self::ap_tick(&mut self.ap_r[i], &mut self.ap_pos_r[i], ap_len_r, wet_r);
+            wet_l = Self::ap_tick(&mut self.ap_l[i], &mut self.ap_pos_l[i], ap_len_l, wet_l, ap_g);
+            wet_r = Self::ap_tick(&mut self.ap_r[i], &mut self.ap_pos_r[i], ap_len_r, wet_r, ap_g);
         }
 
         let base_l = (wet_l * 0.85 + wet_r * 0.15) * 1.4;
@@ -845,7 +932,8 @@ impl ReverbStereo {
         let (eq_l, eq_r) = self.eq.process(base_l, base_r, low_cut, high_cut);
         let (stereo_l, stereo_r) = apply_stereo_width(eq_l, eq_r, width);
 
-        if self.idle_samples > (REVERB_COMB_LEN as u32 * 4 + REVERB_PREDELAY_LEN as u32)
+        if !freeze
+            && self.idle_samples > (REVERB_COMB_LEN as u32 * 4 + REVERB_PREDELAY_LEN as u32)
             && stereo_l.abs() < 1e-8
             && stereo_r.abs() < 1e-8
         {

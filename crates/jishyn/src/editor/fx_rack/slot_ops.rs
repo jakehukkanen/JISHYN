@@ -80,6 +80,8 @@ struct SlotSnapshot {
     stk: i32,
     p_main: [f32; 4],
     p_eq: [f32; 4],
+    p_extra: [f32; 4],
+    rev_frz: bool,
     flt_m: FilterModeParam,
     flt_s: FxFilterSlopeParam,
     diop_s: DiopserStagesParam,
@@ -104,6 +106,8 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         stk: s.stack.value(),
         p_main: [s.p1.value(), s.p2.value(), s.p3.value(), s.p4.value()],
         p_eq: [s.p5.value(), s.p6.value(), s.p7.value(), s.p8.value()],
+        p_extra: [s.p9.value(), s.p10.value(), s.p11.value(), s.p12.value()],
+        rev_frz: s.reverb_freeze.value(),
         flt_m: s.filter_mode.value(),
         flt_s: s.filter_slope.value(),
         diop_s: s.diopser_stages.value(),
@@ -156,6 +160,14 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
         setter.set_parameter(param, snap.p_eq[k]);
         setter.end_set_parameter(param);
     }
+    for (k, param) in s.extra_params_array().into_iter().enumerate() {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, snap.p_extra[k]);
+        setter.end_set_parameter(param);
+    }
+    setter.begin_set_parameter(&s.reverb_freeze);
+    setter.set_parameter(&s.reverb_freeze, snap.rev_frz);
+    setter.end_set_parameter(&s.reverb_freeze);
 
     setter.begin_set_parameter(&s.filter_mode);
     setter.set_parameter(&s.filter_mode, snap.flt_m);
@@ -270,6 +282,15 @@ fn write_slot_defaults_for_type(
         setter.set_parameter(p, def_v);
         setter.end_set_parameter(p);
     }
+    let extra_defs = jishyn_dsp::FxSlotParams::default_extra_params_for_type(ty);
+    for (p, def_v) in slot.extra_params_array().into_iter().zip(extra_defs) {
+        setter.begin_set_parameter(p);
+        setter.set_parameter(p, def_v);
+        setter.end_set_parameter(p);
+    }
+    setter.begin_set_parameter(&slot.reverb_freeze);
+    setter.set_parameter(&slot.reverb_freeze, false);
+    setter.end_set_parameter(&slot.reverb_freeze);
     setter.begin_set_parameter(&slot.filter_mode);
     setter.set_parameter(&slot.filter_mode, FilterModeParam::Lp);
     setter.end_set_parameter(&slot.filter_mode);

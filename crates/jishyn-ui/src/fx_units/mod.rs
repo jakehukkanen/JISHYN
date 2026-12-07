@@ -20,6 +20,7 @@ pub mod limiter;
 pub mod multiband_dist;
 pub mod params;
 pub mod phaser;
+pub mod reverb;
 pub mod simple_units;
 pub mod standalone_shell;
 pub mod tube_res;
@@ -41,6 +42,7 @@ pub use params::{
     FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, MB_DIST_MODE_ITEMS, PHASER_POLE_ITEMS,
 };
 pub use phaser::{build_phaser_fx_unit_body, PhaserUnitParams};
+pub use reverb::{build_reverb_fx_unit_body, ReverbTabHost, ReverbUnitParams};
 pub use simple_units::{
     build_clipper_fx_unit_body, build_diopser_fx_unit_body, build_distortion_fx_unit_body,
     build_four_knob_fx_unit_body, build_tabbed_fx_unit_body, ClipperUnitParams,
@@ -156,12 +158,23 @@ pub fn fx_slot_param_label(
             2 => "MOD",
             _ => "MIX",
         },
-        FxType::Reverb => match param_idx {
-            0 => "SIZE",
-            1 => "DECAY",
-            2 => "DAMP",
-            _ => "MIX",
-        },
+        FxType::Reverb => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0 => "DIFFUSE",
+                    1 => "MOD",
+                    2 => "LO DAMP",
+                    _ => "HI DAMP",
+                }
+            } else {
+                match param_idx {
+                    0 => "DECAY",
+                    1 => "SIZE",
+                    2 => "DAMP",
+                    _ => "MIX",
+                }
+            }
+        }
         FxType::JSatClipper => match param_idx {
             0 => "DRIVE",
             1 => "CEIL",
