@@ -138,7 +138,7 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
         // Plain 4-knob 2x2 grid (150 - 40 = 110)
-        FxType::Utility | FxType::JSatClipper | FxType::Ott | FxType::Phaser => grid_2x2_delta,
+        FxType::Utility | FxType::JSatClipper | FxType::Ott => grid_2x2_delta,
         // 4-knob 2x2 grid + 20 px context dropdown strip (20 + 4 + 110 = 134)
         FxType::Distortion | FxType::Diopser | FxType::Filter => {
             ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
@@ -150,7 +150,7 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         | FxType::Limiter
         | FxType::TubeResonator => ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 8-knob 2-tab 2x2 grid + 18 px tab bar + 20 px context strip
-        FxType::Chorus | FxType::MultibandDist => {
+        FxType::Chorus | FxType::MultibandDist | FxType::Phaser => {
             ((PILL_H + SPACE_SM) as u32) + ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
         FxType::Off => 0,

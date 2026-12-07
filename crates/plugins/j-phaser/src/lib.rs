@@ -1,4 +1,4 @@
-//! `j-phaser`: Standalone zero-allocation 6-stage allpass Phaser FX plugin
+//! `j-phaser`: Standalone zero-allocation selectable-pole (2..16) all-pass Phaser FX plugin
 //! (VST3 + CLAP), powered by `jishyn-dsp` (`PhaserStereo`) and `jishyn-ui`.
 
 use std::num::NonZeroU32;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jishyn_dsp::fx::modulation::PhaserStereo;
 use jishyn_dsp::mod_matrix::FxScopeRing;
 use jishyn_dsp::{FxSlotParams, FxType, MAX_FX_STACK};
-use jishyn_ui::fx_units::fx_slot_float_param;
+use jishyn_ui::fx_units::{fx_slot_float_param, PhaserPolesParam};
 use nih_plug::prelude::*;
 use nih_plug_vizia::ViziaState;
 
@@ -24,30 +24,51 @@ pub struct JPhaserParams {
     #[id = "stk"]
     pub stack: IntParam,
 
+    #[id = "poles"]
+    pub poles: EnumParam<PhaserPolesParam>,
+
     #[id = "rate"]
     pub rate: FloatParam,
 
     #[id = "depth"]
     pub depth: FloatParam,
 
-    #[id = "feedbk"]
-    pub feedback: FloatParam,
+    #[id = "freq"]
+    pub freq: FloatParam,
 
     #[id = "mix"]
     pub mix: FloatParam,
+
+    #[id = "feedbk"]
+    pub feedback: FloatParam,
+
+    #[id = "phase"]
+    pub phase: FloatParam,
+
+    #[id = "lo_cut"]
+    pub low_cut: FloatParam,
+
+    #[id = "hi_cut"]
+    pub high_cut: FloatParam,
 }
 
 impl Default for JPhaserParams {
     fn default() -> Self {
         let defs = FxSlotParams::default_params_for_type(FxType::Phaser);
+        let eq_defs = FxSlotParams::default_eq_params_for_type(FxType::Phaser);
         Self {
             editor_state: editor::default_state(),
             enabled: BoolParam::new("Bypass / On", true),
             stack: IntParam::new("Stack", 1, IntRange::Linear { min: 1, max: MAX_FX_STACK as i32 }),
+            poles: EnumParam::new("Poles", PhaserPolesParam::P6),
             rate: fx_slot_float_param("Rate", defs[0], FxType::Phaser, false, 0, 0),
             depth: fx_slot_float_param("Depth", defs[1], FxType::Phaser, false, 0, 1),
-            feedback: fx_slot_float_param("Feedback", defs[2], FxType::Phaser, false, 0, 2),
+            freq: fx_slot_float_param("Freq", defs[2], FxType::Phaser, false, 0, 2),
             mix: fx_slot_float_param("Mix", defs[3], FxType::Phaser, false, 0, 3),
+            feedback: fx_slot_float_param("Feedback", eq_defs[0], FxType::Phaser, true, 0, 0),
+            phase: fx_slot_float_param("Phase", eq_defs[1], FxType::Phaser, true, 0, 1),
+            low_cut: fx_slot_float_param("Low Cut", eq_defs[2], FxType::Phaser, true, 0, 2),
+            high_cut: fx_slot_float_param("High Cut", eq_defs[3], FxType::Phaser, true, 0, 3),
         }
     }
 }
@@ -133,11 +154,18 @@ impl Plugin for JPhaserPlugin {
         }
         let enabled = self.params.enabled.value();
         let stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
+        let poles_idx = self.params.poles.value().to_index() as usize;
         let p = [
             self.params.rate.value(),
             self.params.depth.value(),
-            self.params.feedback.value(),
+            self.params.freq.value(),
             self.params.mix.value(),
+        ];
+        let eq = [
+            self.params.feedback.value(),
+            self.params.phase.value(),
+            self.params.low_cut.value(),
+            self.params.high_cut.value(),
         ];
 
         for mut channel_samples in buffer.iter_samples() {
@@ -151,7 +179,7 @@ impl Plugin for JPhaserPlugin {
                 let mut cur_r = in_r;
                 let mut max_act = 0.0_f32;
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p);
+                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq, poles_idx);
                     cur_l = nl;
                     cur_r = nr;
                     max_act = max_act.max(s_act);
@@ -178,7 +206,7 @@ impl Plugin for JPhaserPlugin {
 impl ClapPlugin for JPhaserPlugin {
     const CLAP_ID: &'static str = "com.jakehukkanen.j-phaser";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("Zero-allocation 6-stage allpass Phaser with quadrature LFO");
+        Some("Zero-allocation selectable-pole all-pass Phaser with manual Freq & bipolar feedback");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
@@ -209,7 +237,7 @@ mod tests {
         for (id, _, _) in params.param_map() {
             assert!(seen.insert(id.clone()), "Duplicate parameter ID: '{id}'");
         }
-        assert_eq!(seen.len(), 6);
+        assert_eq!(seen.len(), 11);
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
 
@@ -222,8 +250,9 @@ mod tests {
         assert_eq!(restored.serialize_fields().len(), serialized.len());
 
         let p = FxSlotParams::default_params_for_type(FxType::Phaser);
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Phaser);
         for _ in 0..512 {
-            let (l, r, _act) = plugin.dsp[0].process(0.0, 0.0, p);
+            let (l, r, _act) = plugin.dsp[0].process(0.0, 0.0, p, eq, 2);
             assert_eq!(l, 0.0);
             assert_eq!(r, 0.0);
         }

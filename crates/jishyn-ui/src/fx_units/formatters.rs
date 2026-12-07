@@ -12,7 +12,7 @@ use jishyn_dsp::{
     fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
     mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, tube_res_decay_ms,
     tube_res_flt_freq_hz, tube_res_flt_width_oct, tube_res_lfo_rate_hz, utility_gain_db_from_norm,
-    utility_width_from_norm,
+    utility_width_from_norm, phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_rate_hz,
 };
 use nih_plug::prelude::{FloatParam, FloatRange, Params};
 
@@ -75,6 +75,14 @@ pub fn format_fx_slot_param_value(
                 _ => format_hz(fx_high_cut_hz(n)),
             };
         }
+        if fx_ty == FxType::Phaser {
+            return match param_idx {
+                0 => format!("{:+.0}%", phaser_feedback(n) * 100.0),
+                1 => format!("{:.0}°", phaser_phase_deg(n)),
+                2 => format_hz(fx_low_cut_hz(n)),
+                _ => format_hz(fx_high_cut_hz(n)),
+            };
+        }
         if fx_ty == FxType::Chorus {
             return match param_idx {
                 0 => format!("{:.2} ms", chorus_delay_ms(n)),
@@ -130,7 +138,8 @@ pub fn format_fx_slot_param_value(
             _ => format!("{:.0}%", n * 100.0),
         },
         FxType::Phaser => match param_idx {
-            0 => format!("{:.2} Hz", 0.05 * 120.0_f32.powf(n)),
+            0 => format!("{:.2} Hz", phaser_rate_hz(n)),
+            2 => format_hz(phaser_freq_hz(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
         FxType::Diopser => match param_idx {
@@ -401,6 +410,14 @@ pub fn parse_fx_slot_param_value(
                 _ => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
             };
         }
+        if fx_ty == FxType::Phaser {
+            return match param_idx {
+                0 => parse_pct(text).map(|p| (((p / 100.0) / 0.95 + 1.0) * 0.5).clamp(0.0, 1.0)),
+                1 => parse_deg(text).map(|d| (d / 180.0).clamp(0.0, 1.0)),
+                2 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
+                _ => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
+            };
+        }
         if fx_ty == FxType::Chorus {
             return match param_idx {
                 0 => parse_ms(text).map(chorus_delay_ms_to_norm),
@@ -464,7 +481,8 @@ pub fn parse_fx_slot_param_value(
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         FxType::Phaser => match param_idx {
-            0 => parse_hz(text).map(|hz| invert_monotone(hz, |n| 0.05 * 120.0_f32.powf(n))),
+            0 => parse_hz(text).map(|hz| invert_monotone(hz, phaser_rate_hz)),
+            2 => parse_hz(text).map(|hz| invert_monotone(hz, phaser_freq_hz)),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         FxType::Diopser => match param_idx {

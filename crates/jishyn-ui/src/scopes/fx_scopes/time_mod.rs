@@ -124,17 +124,22 @@ pub fn paint_time_fx_scope(
             canvas.stroke_path(&lfo1, &lp1);
         }
         FxType::Phaser => {
-            let mid_y = iy + ih * 0.45;
-            let shift = 0.25 + p2 * 0.45;
-            let amp = (0.28 + p3 * 0.32) * ih;
+            let poles = jishyn_dsp::phaser_pole_count(snap.phaser_poles_idx);
+            let notches = (poles / 2).max(1) as f32;
+            let fb_mag = jishyn_dsp::phaser_feedback(snap.eff_eq[0]).abs();
+            let mid_y = iy + ih * 0.38;
+            let amp = (0.24 + p2 * 0.22 + fb_mag * 0.26) * ih;
+            let sharpness = 3.0 + fb_mag * 5.0;
+            let center_shift = (p3 - 0.5) * 0.7;
             let mut notch_curve = vg::Path::new();
             let mut notch_fill = vg::Path::new();
             notch_fill.move_to(ix, bottom);
-            for i in 0..48 {
-                let t = i as f32 / 47.0;
-                let phase = (t * 3.0 + shift) * std::f32::consts::PI;
-                let dip = 1.0 - phase.sin().powi(4);
-                let y = (mid_y + (0.6 - dip) * amp).clamp(iy, bottom);
+            let steps = 72usize;
+            for i in 0..steps {
+                let t = i as f32 / (steps - 1) as f32;
+                let phase = ((t - center_shift) * notches + 0.25) * std::f32::consts::PI;
+                let dip = 1.0 - phase.sin().abs().powf(sharpness);
+                let y = (mid_y + (0.65 - dip) * amp).clamp(iy, bottom);
                 let x = ix + t * iw;
                 notch_fill.line_to(x, y);
                 if i == 0 {

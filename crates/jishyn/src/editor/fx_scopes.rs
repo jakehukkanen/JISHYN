@@ -67,6 +67,7 @@ pub(crate) fn slot_scope_snapshot(
         filter_mode: slot.filter_mode.value().into(),
         filter_slope: slot.filter_slope.value().into(),
         diopser_stages_idx: slot.diopser_stages.value().to_index() as usize,
+        phaser_poles_idx: slot.phaser_poles.value().to_index() as usize,
         tube_res_filter_enabled: slot.tube_res_filter_enabled.value(),
         utility_inv_l: slot.utility_inv_l.value(),
         utility_inv_r: slot.utility_inv_r.value(),

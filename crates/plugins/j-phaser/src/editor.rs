@@ -1,17 +1,19 @@
 //! Standalone `J-Phaser` Vizia editor built directly on `jishyn-ui` shared FX Unit views.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
-    build_four_knob_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
-    standalone_default_state, FourKnobUnitParams, StandaloneFxHeaderSpec, StandaloneFxUiData,
+    build_phaser_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
+    standalone_default_state, FxSubTabHost, PhaserPolesParam, PhaserUnitParams,
+    StandaloneFxHeaderSpec, StandaloneFxUiData,
 };
 use jishyn_ui::scopes::FxSlotScopeSnapshot;
 use jishyn_ui::theme::ThemePalette;
 use jishyn_ui::tokens;
-use nih_plug::prelude::{BoolParam, Editor, FloatParam, GuiContext};
+use nih_plug::prelude::{BoolParam, Editor, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::ViziaState;
 
@@ -31,19 +33,39 @@ pub fn default_state() -> Arc<ViziaState> {
     standalone_default_state(FxType::Phaser)
 }
 
+struct StandalonePhaserTabHost {
+    subtab: AtomicBool,
+}
+
+impl FxSubTabHost for StandalonePhaserTabHost {
+    fn is_subtab(&self) -> bool {
+        self.subtab.load(Ordering::Relaxed)
+    }
+    fn set_subtab(&self, subtab: bool) {
+        self.subtab.store(subtab, Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone, Copy)]
 struct StandalonePhaserParams;
 
-impl FourKnobUnitParams<JPhaserParams> for StandalonePhaserParams {
+impl PhaserUnitParams<JPhaserParams> for StandalonePhaserParams {
     fn enabled<'a>(&self, p: &'a JPhaserParams) -> &'a BoolParam {
         &p.enabled
+    }
+    fn poles<'a>(&self, p: &'a JPhaserParams) -> &'a EnumParam<PhaserPolesParam> {
+        &p.poles
     }
     fn param<'a>(&self, p: &'a JPhaserParams, idx: usize) -> &'a FloatParam {
         match idx {
             0 => &p.rate,
             1 => &p.depth,
-            2 => &p.feedback,
-            _ => &p.mix,
+            2 => &p.freq,
+            3 => &p.mix,
+            4 => &p.feedback,
+            5 => &p.phase,
+            6 => &p.low_cut,
+            _ => &p.high_cut,
         }
     }
 }
@@ -51,13 +73,16 @@ impl FourKnobUnitParams<JPhaserParams> for StandalonePhaserParams {
 pub fn build_phaser_ui(
     cx: &mut Context,
     params: Arc<JPhaserParams>,
-    _gui_context: Arc<dyn GuiContext>,
+    gui_context: Arc<dyn GuiContext>,
     scope_ring: Arc<FxScopeRing>,
     initial_theme: ThemePalette,
     initial_scale_pct: u32,
     persist_settings: bool,
 ) {
     let p_body = params.clone();
+    let tab_host = Arc::new(StandalonePhaserTabHost {
+        subtab: AtomicBool::new(false),
+    });
     build_standalone_fx_shell(
         cx,
         HEADER_SPEC,
@@ -70,13 +95,14 @@ pub fn build_phaser_ui(
         move |cx| {
             let p_scope = p_body.clone();
             let ring = scope_ring.clone();
-            build_four_knob_fx_unit_body(
+            build_phaser_fx_unit_body(
                 cx,
-                FxType::Phaser,
-                [false; 4],
                 StandaloneFxUiData::<JPhaserParams>::params,
+                StandaloneFxUiData::<JPhaserParams>::ui_rev,
                 p_body.clone(),
+                gui_context.clone(),
                 StandalonePhaserParams,
+                tab_host.clone(),
                 None,
                 move || {
                     let mut pre = [0.0_f32; FX_SCOPE_LEN];
@@ -88,9 +114,16 @@ pub fn build_phaser_ui(
                         eff_p: [
                             p_scope.rate.value(),
                             p_scope.depth.value(),
-                            p_scope.feedback.value(),
+                            p_scope.freq.value(),
                             p_scope.mix.value(),
                         ],
+                        eff_eq: [
+                            p_scope.feedback.value(),
+                            p_scope.phase.value(),
+                            p_scope.low_cut.value(),
+                            p_scope.high_cut.value(),
+                        ],
+                        phaser_poles_idx: p_scope.poles.value().to_index() as usize,
                         pre,
                         post,
                         activity: act,

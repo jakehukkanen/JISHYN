@@ -24,7 +24,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 7;
+pub const CURRENT_PATCH_VERSION: u32 = 8;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -965,6 +965,102 @@ mod tests {
         assert_eq!(
             captured.enum_names.get("warp2_mode_1").map(String::as_str),
             Some("Off")
+        );
+    }
+
+    #[test]
+    fn legacy_phaser_slot_migrates_rate_freq_bipolar_feedback_phase_poles_and_mod_matrix() {
+        let params_obj = JishynPluginParams::default();
+        let param_map = params_obj.param_map();
+        let ptr_for = |id: &str| {
+            *param_map
+                .iter()
+                .find(|(pid, _, _)| pid == id)
+                .map(|(_, ptr, _)| ptr)
+                .unwrap_or_else(|| panic!("missing param id {id}"))
+        };
+
+        let mut legacy = JishynPatch::default();
+        legacy.version = 7;
+        legacy.enum_names.insert("fx_type_1".into(), "Phaser".into());
+        legacy.params.insert("fx_p1_1".into(), 0.30); // old Rate (~0.21 Hz)
+        legacy.params.insert("fx_p2_1".into(), 0.70); // Depth
+        legacy.params.insert("fx_p3_1".into(), 0.50); // old Feedback (0..88% -> 44%)
+        legacy.params.insert("fx_p4_1".into(), 0.85); // Mix
+        legacy.mod_matrix.slots[0] = jishyn_dsp::ModSlot {
+            enabled: true,
+            source: jishyn_dsp::ModMatrixSource::Env1,
+            destination: jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 2),
+            depth: 0.4,
+            ..jishyn_dsp::ModSlot::default()
+        };
+
+        let p1 = resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1"));
+        let expected_old_hz = 0.05 * 120.0_f32.powf(0.30);
+        let new_hz = jishyn_dsp::phaser_rate_hz(p1);
+        assert!((new_hz - expected_old_hz).abs() < 1e-3);
+
+        assert!((resolve_patch_param_norm(&legacy, "fx_p2_1", ptr_for("fx_p2_1")) - 0.70).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.50).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p4_1", ptr_for("fx_p4_1")) - 0.85).abs() < 1e-6);
+
+        let p5 = resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1"));
+        let expected_fb = 0.5 + 0.50 * (0.88 / 0.95) * 0.5;
+        assert!((p5 - expected_fb).abs() < 1e-5);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p6_1", ptr_for("fx_p6_1")) - 0.50).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p7_1", ptr_for("fx_p7_1")) - 0.00).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p8_1", ptr_for("fx_p8_1")) - 1.00).abs() < 1e-6);
+
+        let poles_ptr = ptr_for("fx_ph_poles_1");
+        let poles_norm = resolve_patch_param_norm(&legacy, "fx_ph_poles_1", poles_ptr);
+        assert_eq!(
+            unsafe { poles_ptr.normalized_value_to_string(poles_norm, false) },
+            "6"
+        );
+
+        let mm = migrate_mod_matrix_for_patch(&legacy);
+        assert_eq!(
+            mm.slots[0].destination,
+            jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 4)
+        );
+    }
+
+    #[test]
+    fn legacy_filter_slot_in_v6_patch_is_not_misdetected_as_phaser() {
+        let params_obj = JishynPluginParams::default();
+        let param_map = params_obj.param_map();
+        let ptr_for = |id: &str| {
+            *param_map
+                .iter()
+                .find(|(pid, _, _)| pid == id)
+                .map(|(_, ptr, _)| ptr)
+                .unwrap_or_else(|| panic!("missing param id {id}"))
+        };
+
+        let mut legacy = JishynPatch::default();
+        legacy.version = 6;
+        legacy.enum_names.insert("fx_type_1".into(), "Filter".into());
+        legacy.plain_params.insert("fx_type_1".into(), 7.0);
+        legacy.params.insert("fx_type_1".into(), 7.0 / 12.0);
+        legacy.params.insert("fx_p1_1".into(), 0.22); // Cutoff
+        legacy.params.insert("fx_p3_1".into(), 0.81); // Drive
+        legacy.params.insert("fx_p5_1".into(), 0.64); // Freq 2
+        legacy.mod_matrix.slots[0] = jishyn_dsp::ModSlot {
+            enabled: true,
+            source: jishyn_dsp::ModMatrixSource::Env1,
+            destination: jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 2),
+            depth: 0.4,
+            ..jishyn_dsp::ModSlot::default()
+        };
+
+        assert!((resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1")) - 0.22).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.81).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.64).abs() < 1e-6);
+
+        let mm = migrate_mod_matrix_for_patch(&legacy);
+        assert_eq!(
+            mm.slots[0].destination,
+            jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 2)
         );
     }
 }

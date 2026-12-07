@@ -2444,6 +2444,7 @@ fn fx_phaser_processes_stereo_and_idle_recovery() {
         enabled: true,
         stack: 1,
         params: [0.65, 0.85, 0.65, 1.0],
+        eq_params: FxSlotParams::default_eq_params_for_type(FxType::Phaser),
         ..FxSlotParams::default()
     };
     rack.prepare_for_params(&rack_params);
@@ -2500,6 +2501,88 @@ fn fx_phaser_processes_stereo_and_idle_recovery() {
         end_peak = end_peak.max(l.abs()).max(r.abs());
     }
     assert!(end_peak < 1e-6 && tail_peak < 2.0, "Phaser idle decay failed: end_peak={end_peak}");
+}
+
+#[test]
+fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
+    use jishyn_dsp::fx::modulation::PhaserStereo;
+    use jishyn_dsp::{
+        phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_pole_count, phaser_rate_hz,
+        PHASER_POLE_COUNTS,
+    };
+
+    assert_eq!(phaser_rate_hz(0.0), 0.0);
+    assert!((phaser_rate_hz(1.0) - 10.0).abs() < 1e-5);
+    assert!((phaser_freq_hz(0.0) - 20.0).abs() < 1e-4);
+    assert!((phaser_freq_hz(1.0) - 10_000.0).abs() < 1.0);
+    assert!((phaser_feedback(0.5) - 0.0).abs() < 1e-6);
+    assert!((phaser_feedback(0.0) + 0.95).abs() < 1e-5);
+    assert!((phaser_feedback(1.0) - 0.95).abs() < 1e-5);
+    assert!((phaser_phase_deg(0.5) - 90.0).abs() < 1e-5);
+    assert_eq!(PHASER_POLE_COUNTS, [2, 4, 6, 8, 12, 16]);
+    assert_eq!(phaser_pole_count(0), 2);
+    assert_eq!(phaser_pole_count(5), 16);
+
+    // Manual FREQ sweep at RATE = 0.0 Hz: L channel LFO is stationary (zero drift),
+    // and changing FREQ produces distinct output.
+    let run_static = |freq_norm: f32, poles_idx: usize, fb_norm: f32| -> (f32, f32) {
+        let mut ph = PhaserStereo::new(48_000.0);
+        let mut last = (0.0_f32, 0.0_f32);
+        for i in 0..512 {
+            let x = ((i as f32 * 440.0 / 48_000.0).fract() * 2.0 - 1.0) * 0.4;
+            let (l, r, _) = ph.process(
+                x,
+                x,
+                [0.0, 0.65, freq_norm, 1.0],
+                [fb_norm, 0.50, 0.0, 1.0],
+                poles_idx,
+            );
+            assert!(l.is_finite() && r.is_finite());
+            last = (l, r);
+        }
+        last
+    };
+
+    let (l_low, _) = run_static(0.15, 2, 0.75);
+    let (l_high, _) = run_static(0.85, 2, 0.75);
+    assert!(
+        (l_low - l_high).abs() > 0.01,
+        "Manual FREQ at 0 Hz rate should alter phaser response: l_low={l_low}, l_high={l_high}"
+    );
+
+    // Pole counts 2..16 all produce valid distinct output.
+    let (l_2, _) = run_static(0.50, 0, 0.75);
+    let (l_16, _) = run_static(0.50, 5, 0.75);
+    assert!(
+        (l_2 - l_16).abs() > 0.005,
+        "2-pole vs 16-pole phaser should differ: l_2={l_2}, l_16={l_16}"
+    );
+
+    // Negative vs positive bipolar feedback should produce distinct output.
+    let (l_neg, _) = run_static(0.50, 2, 0.10);
+    let (l_pos, _) = run_static(0.50, 2, 0.90);
+    assert!(
+        (l_neg - l_pos).abs() > 0.01,
+        "Negative vs positive feedback should differ: l_neg={l_neg}, l_pos={l_pos}"
+    );
+
+    // High-feedback (16-pole, +95%) tail must not hard-cut at 4096 silent samples.
+    let mut ph_tail = PhaserStereo::new(48_000.0);
+    for i in 0..512 {
+        let x = ((i as f32 * 440.0 / 48_000.0).fract() * 2.0 - 1.0) * 0.4;
+        ph_tail.process(x, x, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+    }
+    let mut tail_at_4100 = 0.0_f32;
+    for s in 0..4200 {
+        let (l, r, _) = ph_tail.process(0.0, 0.0, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+        if s >= 4096 {
+            tail_at_4100 = tail_at_4100.max(l.abs()).max(r.abs());
+        }
+    }
+    assert!(
+        tail_at_4100 > 1e-6,
+        "16-pole +95% feedback tail was hard-cut too early: {tail_at_4100}"
+    );
 }
 
 #[test]
