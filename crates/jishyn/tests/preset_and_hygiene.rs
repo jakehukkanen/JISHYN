@@ -1042,3 +1042,41 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
     assert!(!applied_mm.slots[2].enabled);
     assert_eq!(applied_mm.slots[2].source, jishyn_dsp::ModMatrixSource::None);
 }
+
+#[test]
+fn agents_md_and_rule_files_stay_under_truncation_limit() {
+    // Antigravity caps each injected rule file at 24,000 bytes and truncates on line boundaries.
+    // Enforce a 23,500-byte ceiling so critical sections (e.g. git/PR & security rules) are never
+    // silently dropped from agent context.
+    const MAX_RULE_BYTES: usize = 23_500;
+    let root = workspace_root();
+
+    let mut rule_files = vec![root.join("AGENTS.md")];
+    let rules_dir = root.join(".agents/rules");
+    if let Ok(rd) = std::fs::read_dir(&rules_dir) {
+        for entry in rd.filter_map(|e| e.ok()) {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) == Some("md") {
+                rule_files.push(p);
+            }
+        }
+    }
+
+    assert!(
+        rule_files.iter().any(|p| p.ends_with(".agents/rules/git-workflow.md")),
+        "Expected .agents/rules/git-workflow.md to exist"
+    );
+
+    for path in rule_files {
+        let len = std::fs::metadata(&path)
+            .unwrap_or_else(|e| panic!("Failed to stat {}: {e}", path.display()))
+            .len() as usize;
+        assert!(
+            len <= MAX_RULE_BYTES,
+            "Rule file {} is {} bytes (limit {} bytes; Antigravity truncates at 24,000 bytes). Trim or split into .agents/rules/*.md.",
+            path.display(),
+            len,
+            MAX_RULE_BYTES
+        );
+    }
+}
