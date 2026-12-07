@@ -10,9 +10,10 @@ use jishyn_dsp::{
     chorus_delay_ms_to_norm, chorus_rate_hz, diopser_freq_hz, flanger_delay_ms, flanger_feedback,
     flanger_phase_deg, flanger_rate_hz, format_tube_res_tune, format_utility_pan, fx_high_cut_hz,
     fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
-    mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, tube_res_decay_ms,
-    tube_res_flt_freq_hz, tube_res_flt_width_oct, tube_res_lfo_rate_hz, utility_gain_db_from_norm,
-    utility_width_from_norm, phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_rate_hz,
+    mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, phaser_feedback,
+    phaser_freq_hz, phaser_phase_deg, phaser_rate_hz, reverb_decay_secs,
+    reverb_decay_secs_to_norm, tube_res_decay_ms, tube_res_flt_freq_hz, tube_res_flt_width_oct,
+    tube_res_lfo_rate_hz, utility_gain_db_from_norm, utility_width_from_norm,
 };
 use nih_plug::prelude::{FloatParam, FloatRange, Params};
 
@@ -25,6 +26,32 @@ pub fn format_hz(hz: f32) -> String {
     } else {
         format!("{:.0} Hz", hz)
     }
+}
+
+/// Formats Reverb RT60 decay time in `ms` (`< 1.0 s`) or `s` (`>= 1.0 s`).
+#[inline]
+pub fn format_reverb_decay_secs(secs: f32) -> String {
+    if secs < 1.0 {
+        format!("{:.0} ms", secs * 1000.0)
+    } else if secs < 10.0 {
+        format!("{:.2} s", secs)
+    } else {
+        format!("{:.1} s", secs)
+    }
+}
+
+/// Inverse of [`format_reverb_decay_secs`], accepting `ms` and `s` units (or bare seconds) back to `0.0..=1.0`.
+#[inline]
+pub fn parse_reverb_decay_secs(text: &str) -> Option<f32> {
+    let t = text.trim();
+    let secs = if let Some(ms) = strip_suffix_ci(t, "ms") {
+        parse_finite(ms)? / 1000.0
+    } else if let Some(s) = strip_suffix_ci(t, "s") {
+        parse_finite(s)?
+    } else {
+        parse_finite(t)?
+    };
+    Some(reverb_decay_secs_to_norm(secs))
 }
 
 #[inline]
@@ -127,7 +154,19 @@ pub fn format_fx_slot_param_value(
             0 => FxRackState::format_delay_sync(n).to_string(),
             _ => format!("{:.0}%", n * 100.0),
         },
-        FxType::Reverb => format!("{:.0}%", n * 100.0),
+        FxType::Reverb => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0..=2 => format!("{:.0}%", n * 100.0),
+                    _ => format_hz(fx_high_cut_hz(n)),
+                }
+            } else {
+                match param_idx {
+                    0 => format_reverb_decay_secs(reverb_decay_secs(n)),
+                    _ => format!("{:.0}%", n * 100.0),
+                }
+            }
+        }
         FxType::JSatClipper => match param_idx {
             0 => format!("+{:.1} dB", n * 24.0),
             1 => format!("{:.1} dB", -18.0 + n * 18.0),
@@ -470,7 +509,19 @@ pub fn parse_fx_slot_param_value(
             0 => parse_delay_sync(text),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
-        FxType::Reverb => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+        FxType::Reverb => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0..=2 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+                    _ => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
+                }
+            } else {
+                match param_idx {
+                    0 => parse_reverb_decay_secs(text),
+                    _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+                }
+            }
+        }
         FxType::JSatClipper => match param_idx {
             0 => parse_db(text).map(|db| (db / 24.0).clamp(0.0, 1.0)),
             1 => parse_db(text).map(|db| ((db + 18.0) / 18.0).clamp(0.0, 1.0)),
@@ -597,10 +648,10 @@ mod tests {
         ];
 
         for fx_ty in all_fx {
-            let tab_cases: &[(bool, u8)] = if fx_ty == FxType::MultibandDist {
-                &[(false, 0), (false, 1)]
-            } else {
-                &[(false, 0), (true, 0)]
+            let tab_cases: &[(bool, u8)] = match fx_ty {
+                FxType::MultibandDist => &[(false, 0), (false, 1)],
+                FxType::Reverb => &[(false, 0), (false, 1), (true, 0)],
+                _ => &[(false, 0), (true, 0)],
             };
             for &(is_eq, mb_tab) in tab_cases {
                 for param_idx in 0..4 {

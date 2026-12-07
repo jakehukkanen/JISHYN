@@ -37,8 +37,9 @@ pub use self::modulation::{
     chorus_delay_ms, chorus_delay_ms_to_norm, chorus_rate_hz, chorus_sync_index,
     evaluate_flanger_scope_response, flanger_delay_ms, flanger_feedback, flanger_phase_deg,
     flanger_rate_hz, fx_high_cut_hz, fx_low_cut_hz, phaser_feedback, phaser_freq_hz,
-    phaser_phase_deg, phaser_pole_count, phaser_rate_hz, CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS,
-    MAX_PHASER_STAGES, PHASER_POLE_COUNTS,
+    phaser_phase_deg, phaser_pole_count, phaser_rate_hz, reverb_decay_secs,
+    reverb_decay_secs_to_norm, CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, MAX_PHASER_STAGES,
+    PHASER_POLE_COUNTS,
 };
 pub use self::multiband_dist::{
     mb_band_level_db, mb_band_magnitude_at_hz, mb_ordered_xover_hz, mb_out_gain_db,
@@ -181,6 +182,7 @@ impl FxBusState {
         if slot.enabled && slot.fx_type != FxType::Off {
             let mut eff = [0.0_f32; 4];
             let mut eff_eq = [0.0_f32; 4];
+            let mut eff_extra = [0.0_f32; 4];
             for p in 0..4 {
                 let mod_val = mod_offsets
                     [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, p).index()];
@@ -188,6 +190,11 @@ impl FxBusState {
                 let eq_mod = mod_offsets
                     [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 4 + p).index()];
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
+                if slot.fx_type == FxType::Reverb {
+                    let extra_mod = mod_offsets
+                        [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
+                    eff_extra[p] = (slot.extra_params[p] + extra_mod).clamp(0.0, 1.0);
+                }
             }
 
             let eff_bands = if slot.fx_type == FxType::MultibandDist {
@@ -242,6 +249,7 @@ impl FxBusState {
                         r,
                         eff,
                         eff_eq,
+                        eff_extra,
                         &eff_bands,
                         tempo_bpm,
                     );

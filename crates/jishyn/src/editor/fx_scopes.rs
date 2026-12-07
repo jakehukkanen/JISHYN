@@ -74,6 +74,7 @@ pub(crate) fn slot_scope_snapshot(
         distortion_mode: slot.distortion_mode.value().into(),
         dirty_lfo: slot.tube_res_dirty_lfo.value(),
         chorus_sync: slot.chorus_sync.value(),
+        reverb_freeze: slot.reverb_freeze.value(),
         mb_xover_p1: slot.p1.value(),
         mb_xover_p2: slot.p2.value(),
         mb_tab: mod_ui.fx_mb_tab(bus_idx, slot_idx),

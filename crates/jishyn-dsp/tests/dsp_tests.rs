@@ -5116,3 +5116,89 @@ fn issue_68_global_defaults_and_limiter_clipper_dc_block_and_calibration() {
         "Clipper emitted stale DC thump on wakeup: l={clip_w_l}, r={clip_w_r}"
     );
 }
+
+#[test]
+fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
+    use jishyn_dsp::fx::modulation::ReverbStereo;
+    use jishyn_dsp::{reverb_decay_secs, reverb_decay_secs_to_norm};
+
+    let sr = 48_000.0_f32;
+    // 1. RT60 mapping roundtrip
+    for s in [0.1_f32, 0.25, 1.0, 2.45, 10.0, 60.0] {
+        let n = reverb_decay_secs_to_norm(s);
+        let rt = reverb_decay_secs(n);
+        assert!((rt - s).abs() < 1e-3, "RT60 roundtrip mismatch for {s}: {rt}");
+    }
+
+    // 2. Short RT60 (200 ms) decays much faster than long RT60 (5.0 s), and SIZE=0.2 vs SIZE=0.9
+    //    preserves similar RT60 decay envelope.
+    let measure_tail_rms = |rt60_s: f32, size_norm: f32| -> f32 {
+        let mut rev = ReverbStereo::new(sr);
+        let p = [reverb_decay_secs_to_norm(rt60_s), size_norm, 0.0, 1.0];
+        let eq = [0.0, 1.0, 0.0, 0.5];
+        let tank = [0.65, 0.0, 0.0, 1.0];
+        for n in 0..2400 {
+            let x = if n < 48 { 0.8 } else { 0.0 };
+            let _ = rev.process(x, x, p, eq, tank, false);
+        }
+        let mut sum_sq = 0.0_f64;
+        // Measure energy around t = 0.5 s .. 0.6 s
+        for _ in 0..21_600 {
+            let _ = rev.process(0.0, 0.0, p, eq, tank, false);
+        }
+        for _ in 0..4800 {
+            let (l, r, _) = rev.process(0.0, 0.0, p, eq, tank, false);
+            assert!(l.is_finite() && r.is_finite());
+            sum_sq += (l as f64) * (l as f64) + (r as f64) * (r as f64);
+        }
+        (sum_sq / 9600.0).sqrt() as f32
+    };
+
+    let rms_short = measure_tail_rms(0.2, 0.55);
+    let rms_long_small = measure_tail_rms(5.0, 0.20);
+    let rms_long_large = measure_tail_rms(5.0, 0.90);
+    assert!(
+        rms_long_small > rms_short * 20.0 && rms_long_large > rms_short * 20.0,
+        "Expected 5.0s RT60 tail to vastly exceed 200ms tail: short={rms_short}, long_s={rms_long_small}, long_l={rms_long_large}"
+    );
+    let size_ratio = (rms_long_small / rms_long_large.max(1e-9)).max(rms_long_large / rms_long_small.max(1e-9));
+    assert!(
+        size_ratio < 3.0,
+        "Expected SIZE change to preserve RT60 decay within 3x: small={rms_long_small}, large={rms_long_large}"
+    );
+
+    // 3. FREEZE holds tail indefinitely without decaying or sleeping, even with 0 input.
+    let mut rev = ReverbStereo::new(sr);
+    let p = [reverb_decay_secs_to_norm(0.3), 0.55, 0.5, 1.0];
+    let eq = [0.24, 1.0, 0.0, 0.5];
+    let tank = [0.65, 0.0, 0.25, 0.72];
+    for n in 0..2400 {
+        let x = if n < 1200 {
+            0.5 * (2.0 * std::f32::consts::PI * 440.0 * n as f32 / sr).sin()
+        } else {
+            0.0
+        };
+        let _ = rev.process(x, x, p, eq, tank, false);
+    }
+    let mut rms_early = 0.0_f64;
+    for _ in 0..4800 {
+        let (l, r, _) = rev.process(0.0, 0.0, p, eq, tank, true);
+        rms_early += (l as f64) * (l as f64) + (r as f64) * (r as f64);
+    }
+    // Run 2.5 seconds of silence (past normal idle-sleep thresholds) with freeze = true
+    for _ in 0..120_000 {
+        let (l, r, _) = rev.process(0.0, 0.0, p, eq, tank, true);
+        assert!(l.is_finite() && r.is_finite());
+    }
+    let mut rms_late = 0.0_f64;
+    for _ in 0..4800 {
+        let (l, r, _) = rev.process(0.0, 0.0, p, eq, tank, true);
+        rms_late += (l as f64) * (l as f64) + (r as f64) * (r as f64);
+    }
+    rms_early = (rms_early / 9600.0).sqrt();
+    rms_late = (rms_late / 9600.0).sqrt();
+    assert!(
+        rms_early > 0.01 && (rms_late / rms_early) > 0.85,
+        "Expected FREEZE to sustain tail indefinitely: early={rms_early}, late={rms_late}"
+    );
+}

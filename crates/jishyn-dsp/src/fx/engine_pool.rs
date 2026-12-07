@@ -139,6 +139,7 @@ impl ActiveFxEngine {
         in_r: f32,
         p: [f32; 4],
         eq: [f32; 4],
+        extra: [f32; 4],
         eff_bands: &[MbDistBandParams; 3],
         tempo_bpm: f32,
     ) -> (f32, f32, f32) {
@@ -148,7 +149,7 @@ impl ActiveFxEngine {
             Self::Distortion(e) => e.process(in_l, in_r, slot.distortion_mode, p),
             Self::Chorus(e) => e.process(in_l, in_r, p, eq, slot.chorus_sync, tempo_bpm),
             Self::Delay(e) => e.process(in_l, in_r, p, eq, tempo_bpm),
-            Self::Reverb(e) => e.process(in_l, in_r, p, eq),
+            Self::Reverb(e) => e.process(in_l, in_r, p, eq, extra, slot.reverb_freeze),
             Self::JSatClipper(e) => {
                 e.process(in_l, in_r, p, slot.clipper_pcm, slot.clipper_dc_block)
             }

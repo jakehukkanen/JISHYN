@@ -326,7 +326,10 @@ fn parse_legacy_fx_param_key(id: &str) -> Option<(usize, &'static str, &str)> {
     } else {
         (0, id)
     };
-    for field in ["fx_p1_", "fx_p3_", "fx_p5_", "fx_p6_", "fx_p7_", "fx_p8_"] {
+    for field in [
+        "fx_p1_", "fx_p2_", "fx_p3_", "fx_p5_", "fx_p6_", "fx_p7_", "fx_p8_", "fx_p9_", "fx_p10_",
+        "fx_p11_", "fx_p12_",
+    ] {
         if let Some(suffix) = rest.strip_prefix(field) {
             return Some((bus_idx, field, suffix));
         }
@@ -380,6 +383,10 @@ fn is_legacy_phaser_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> b
     is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Phaser", 8)
 }
 
+fn is_legacy_reverb_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
+    is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Reverb", 5)
+}
+
 fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
     patch
         .plain_params
@@ -392,7 +399,7 @@ fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
 }
 
 pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixState {
-    if patch.version >= 8 {
+    if patch.version >= 9 {
         return patch.mod_matrix;
     }
     let mut mm = patch.mod_matrix;
@@ -434,12 +441,23 @@ pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixStat
                     }
                 }
             }
-            if is_legacy_phaser_slot(patch, bus_idx, &suffix) {
+            if patch.version < 8 && is_legacy_phaser_slot(patch, bus_idx, &suffix) {
                 let p_fb_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 2);
                 let p_fb_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 4);
                 for slot in &mut mm.slots {
                     if slot.destination == p_fb_old {
                         slot.destination = p_fb_new;
+                    }
+                }
+            }
+            if patch.version < 9 && is_legacy_reverb_slot(patch, bus_idx, &suffix) {
+                let p_size_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 0);
+                let p_decay_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 1);
+                for slot in &mut mm.slots {
+                    if slot.destination == p_size_old {
+                        slot.destination = p_decay_old;
+                    } else if slot.destination == p_decay_old {
+                        slot.destination = p_size_old;
                     }
                 }
             }
@@ -561,11 +579,49 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                if patch.version < 9 {
+                    if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
+                        if is_legacy_reverb_slot(patch, bus_idx, suffix) {
+                            let pfx = fx_slot_prefix(bus_idx);
+                            match field {
+                                "fx_p1_" => {
+                                    let old_size = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p1_{suffix}"),
+                                        0.55,
+                                    );
+                                    let old_decay = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p2_{suffix}"),
+                                        0.60,
+                                    );
+                                    let g = (0.40 + 0.55 * old_decay).clamp(0.01, 0.999);
+                                    let avg_delay_s =
+                                        (1358.0 / 44_100.0) * (0.45 + old_size * 0.90);
+                                    let rt60_s = -3.0 * avg_delay_s / g.log10();
+                                    return jishyn_dsp::reverb_decay_secs_to_norm(rt60_s);
+                                }
+                                "fx_p2_" => {
+                                    return read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p1_{suffix}"),
+                                        0.55,
+                                    );
+                                }
+                                "fx_p9_" => return 0.65,
+                                "fx_p10_" => return 0.25,
+                                "fx_p11_" => return 0.15,
+                                "fx_p12_" => return 0.72,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
                 if patch.version < 8 {
                     if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_phaser_slot(patch, bus_idx, suffix) {
                             let pfx = fx_slot_prefix(bus_idx);
-                            return match field {
+                            match field {
                                 "fx_p1_" => {
                                     let old_rate_n = read_patch_norm_or(
                                         patch,
@@ -573,22 +629,22 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         0.30,
                                     );
                                     let old_hz = 0.05 * 120.0_f32.powf(old_rate_n);
-                                    (old_hz / 10.0).clamp(0.0, 1.0).sqrt()
+                                    return (old_hz / 10.0).clamp(0.0, 1.0).sqrt();
                                 }
-                                "fx_p3_" => 0.50,
+                                "fx_p3_" => return 0.50,
                                 "fx_p5_" => {
                                     let old_fb = read_patch_norm_or(
                                         patch,
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.50,
                                     );
-                                    (0.5 + old_fb * (0.88 / 0.95) * 0.5).clamp(0.0, 1.0)
+                                    return (0.5 + old_fb * (0.88 / 0.95) * 0.5).clamp(0.0, 1.0);
                                 }
-                                "fx_p6_" => 0.50,
-                                "fx_p7_" => 0.00,
-                                "fx_p8_" => 1.00,
-                                _ => ptr.default_normalized_value(),
-                            };
+                                "fx_p6_" => return 0.50,
+                                "fx_p7_" => return 0.00,
+                                "fx_p8_" => return 1.00,
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -596,7 +652,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                     if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_chorus_slot(patch, bus_idx, suffix) {
                             let pfx = fx_slot_prefix(bus_idx);
-                            return match field {
+                            match field {
                                 "fx_p1_" => {
                                     let old_rate_n = read_patch_norm_or(
                                         patch,
@@ -604,7 +660,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         0.35,
                                     );
                                     let old_hz = 0.05 * 100.0_f32.powf(old_rate_n);
-                                    (old_hz / 10.0).clamp(0.0, 1.0).sqrt()
+                                    return (old_hz / 10.0).clamp(0.0, 1.0).sqrt();
                                 }
                                 "fx_p3_" => {
                                     let old_dim = read_patch_norm_or(
@@ -612,7 +668,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 6.5)
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 6.5);
                                 }
                                 "fx_p5_" => {
                                     let old_dim = read_patch_norm_or(
@@ -620,7 +676,7 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 7.7)
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 7.7);
                                 }
                                 "fx_p6_" => {
                                     let old_fb = read_patch_norm_or(
@@ -628,20 +684,24 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p8_{suffix}"),
                                         0.0,
                                     );
-                                    (old_fb * (0.75 / 0.95)).clamp(0.0, 1.0)
+                                    return (old_fb * (0.75 / 0.95)).clamp(0.0, 1.0);
                                 }
-                                "fx_p7_" => read_patch_norm_or(
-                                    patch,
-                                    &format!("{pfx}fx_p5_{suffix}"),
-                                    0.0,
-                                ),
-                                "fx_p8_" => read_patch_norm_or(
-                                    patch,
-                                    &format!("{pfx}fx_p6_{suffix}"),
-                                    1.0,
-                                ),
-                                _ => ptr.default_normalized_value(),
-                            };
+                                "fx_p7_" => {
+                                    return read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p5_{suffix}"),
+                                        0.0,
+                                    );
+                                }
+                                "fx_p8_" => {
+                                    return read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p6_{suffix}"),
+                                        1.0,
+                                    );
+                                }
+                                _ => {}
+                            }
                         }
                     }
                 }

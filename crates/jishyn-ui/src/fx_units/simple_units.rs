@@ -45,6 +45,42 @@ pub(crate) fn build_2x2_knob_grid<L, Params, FEnabled, FPick>(
     FEnabled: Fn(&Params) -> &BoolParam + Copy + Send + Sync + 'static,
     FPick: Fn(&Params, usize) -> &FloatParam + Copy + Send + Sync + 'static,
 {
+    build_2x2_knob_grid_tab(
+        cx,
+        fx_type,
+        is_subtab,
+        0,
+        bipolar_mask,
+        defs,
+        knob_sz,
+        params_lens,
+        params,
+        pick_enabled,
+        pick_param,
+        mod_targets,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_2x2_knob_grid_tab<L, Params, FEnabled, FPick>(
+    cx: &mut Context,
+    fx_type: FxType,
+    is_subtab: bool,
+    mb_tab: u8,
+    bipolar_mask: [bool; 4],
+    defs: [f32; 4],
+    knob_sz: f32,
+    params_lens: L,
+    params: Arc<Params>,
+    pick_enabled: FEnabled,
+    pick_param: FPick,
+    mod_targets: Option<([ModDestination; 4], Arc<dyn ModUiHost>, u8)>,
+) where
+    L: Lens<Target = Arc<Params>> + Clone,
+    Params: Send + Sync + 'static,
+    FEnabled: Fn(&Params) -> &BoolParam + Copy + Send + Sync + 'static,
+    FPick: Fn(&Params, usize) -> &FloatParam + Copy + Send + Sync + 'static,
+{
     VStack::new(cx, move |cx| {
         for row in 0..2 {
             let lens_r = params_lens.clone();
@@ -53,9 +89,9 @@ pub(crate) fn build_2x2_knob_grid<L, Params, FEnabled, FPick>(
             HStack::new(cx, move |cx| {
                 for col in 0..2 {
                     let p_idx = row * 2 + col;
-                    let title = fx_slot_param_label(fx_type, is_subtab, false, 0, p_idx);
+                    let title = fx_slot_param_label(fx_type, is_subtab, false, mb_tab, p_idx);
                     let formatter: ValueFormatter = Arc::new(move |norm: f32, _off: Option<f32>| {
-                        format_fx_slot_param_value(fx_type, is_subtab, 0, p_idx, norm)
+                        format_fx_slot_param_value(fx_type, is_subtab, mb_tab, p_idx, norm)
                     });
                     let lens_k = lens_r.clone();
                     let p_dim = p_r.clone();

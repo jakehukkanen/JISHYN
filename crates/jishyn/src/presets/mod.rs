@@ -24,7 +24,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 8;
+pub const CURRENT_PATCH_VERSION: u32 = 9;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -1061,6 +1061,64 @@ mod tests {
         assert_eq!(
             mm.slots[0].destination,
             jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 2)
+        );
+    }
+
+    #[test]
+    fn legacy_v8_reverb_slot_swaps_size_decay_converts_rt60_and_defaults_tank() {
+        let params_obj = JishynPluginParams::default();
+        let param_map = params_obj.param_map();
+        let ptr_for = |id: &str| {
+            *param_map
+                .iter()
+                .find(|(pid, _, _)| pid == id)
+                .map(|(_, ptr, _)| ptr)
+                .unwrap_or_else(|| panic!("missing param id {id}"))
+        };
+
+        let mut legacy = JishynPatch::default();
+        legacy.version = 8;
+        legacy.enum_names.insert("fx_type_1".into(), "Reverb".into());
+        legacy.plain_params.insert("fx_type_1".into(), 5.0);
+        legacy.params.insert("fx_p1_1".into(), 0.70); // old SIZE
+        legacy.params.insert("fx_p2_1".into(), 0.80); // old DECAY %
+        legacy.params.insert("fx_p3_1".into(), 0.33); // DAMP
+        legacy.params.insert("fx_p5_1".into(), 0.24); // LOW CUT
+        legacy.mod_matrix.slots[0] = jishyn_dsp::ModSlot {
+            enabled: true,
+            source: jishyn_dsp::ModMatrixSource::Env1,
+            destination: jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 0), // old SIZE -> new 1
+            depth: 0.4,
+            ..jishyn_dsp::ModSlot::default()
+        };
+        legacy.mod_matrix.slots[1] = jishyn_dsp::ModSlot {
+            enabled: true,
+            source: jishyn_dsp::ModMatrixSource::Macro1,
+            destination: jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 1), // old DECAY -> new 0
+            depth: 0.5,
+            ..jishyn_dsp::ModSlot::default()
+        };
+
+        let new_decay = resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1"));
+        let new_size = resolve_patch_param_norm(&legacy, "fx_p2_1", ptr_for("fx_p2_1"));
+        assert!((new_size - 0.70).abs() < 1e-6);
+        assert!(new_decay > 0.3 && new_decay < 0.9, "unexpected migrated decay norm: {new_decay}");
+        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.33).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.24).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p9_1", ptr_for("fx_p9_1")) - 0.65).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p10_1", ptr_for("fx_p10_1")) - 0.25).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p11_1", ptr_for("fx_p11_1")) - 0.15).abs() < 1e-6);
+        assert!((resolve_patch_param_norm(&legacy, "fx_p12_1", ptr_for("fx_p12_1")) - 0.72).abs() < 1e-6);
+        assert_eq!(resolve_patch_param_norm(&legacy, "fx_rev_frz_1", ptr_for("fx_rev_frz_1")), 0.0);
+
+        let mm = migrate_mod_matrix_for_patch(&legacy);
+        assert_eq!(
+            mm.slots[0].destination,
+            jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 1)
+        );
+        assert_eq!(
+            mm.slots[1].destination,
+            jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 0)
         );
     }
 }
