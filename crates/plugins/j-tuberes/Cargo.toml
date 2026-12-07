@@ -9,6 +9,10 @@ description = "J-TubeRes: Standalone zero-allocation Stereo Waveguide Tube Reson
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }

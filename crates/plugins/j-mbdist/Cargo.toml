@@ -9,6 +9,10 @@ description = "J-MBDist: Standalone zero-allocation 3-band phase-aligned LR4 Mul
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }
