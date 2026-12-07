@@ -6,7 +6,8 @@ use std::sync::Arc;
 use jishyn_dsp::filter::cutoff_norm_to_hz;
 use jishyn_dsp::fx::tube_resonator::{TUBE_RES_MIDI_SPAN, TUBE_RES_MIN_MIDI};
 use jishyn_dsp::{
-    DELAY_SYNC_LABELS, FxRackState, FxType, diopser_freq_hz, flanger_delay_ms, flanger_feedback,
+    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, FxRackState, FxType, chorus_delay_ms,
+    chorus_delay_ms_to_norm, chorus_rate_hz, diopser_freq_hz, flanger_delay_ms, flanger_feedback,
     flanger_phase_deg, flanger_rate_hz, format_tube_res_tune, format_utility_pan, fx_high_cut_hz,
     fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
     mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, tube_res_decay_ms,
@@ -74,6 +75,14 @@ pub fn format_fx_slot_param_value(
                 _ => format_hz(fx_high_cut_hz(n)),
             };
         }
+        if fx_ty == FxType::Chorus {
+            return match param_idx {
+                0 => format!("{:.2} ms", chorus_delay_ms(n)),
+                1 => format!("{:.0}%", n * 95.0),
+                2 => format_hz(fx_low_cut_hz(n)),
+                _ => format_hz(fx_high_cut_hz(n)),
+            };
+        }
         if fx_ty == FxType::Filter {
             return format_hz(cutoff_norm_to_hz(n));
         }
@@ -82,13 +91,9 @@ pub fn format_fx_slot_param_value(
             1 => format_hz(fx_high_cut_hz(n)),
             2 => match fx_ty {
                 FxType::Reverb => format!("{:.0} ms", n * 250.0),
-                FxType::Chorus => format!("{:.0}%", n * 200.0),
                 _ => format!("{:.0}%", n * 100.0),
             },
-            _ => match fx_ty {
-                FxType::Chorus => format!("{:.0}%", n * 75.0),
-                _ => format!("{:.0}%", n * 200.0),
-            },
+            _ => format!("{:.0}%", n * 200.0),
         };
     }
 
@@ -106,7 +111,8 @@ pub fn format_fx_slot_param_value(
             _ => String::new(),
         },
         FxType::Chorus => match param_idx {
-            0 => format!("{:.2} Hz", 0.05 * 100.0_f32.powf(n)),
+            0 => format!("{:.2} Hz", chorus_rate_hz(n)),
+            2 => format!("{:.2} ms", chorus_delay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
         FxType::Delay => match param_idx {
@@ -395,6 +401,14 @@ pub fn parse_fx_slot_param_value(
                 _ => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
             };
         }
+        if fx_ty == FxType::Chorus {
+            return match param_idx {
+                0 => parse_ms(text).map(chorus_delay_ms_to_norm),
+                1 => parse_pct(text).map(|p| (p / 95.0).clamp(0.0, 1.0)),
+                2 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
+                _ => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
+            };
+        }
         if fx_ty == FxType::Filter {
             return parse_hz(text).map(|hz| invert_monotone(hz, cutoff_norm_to_hz));
         }
@@ -403,13 +417,9 @@ pub fn parse_fx_slot_param_value(
             1 => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
             2 => match fx_ty {
                 FxType::Reverb => parse_ms(text).map(|ms| (ms / 250.0).clamp(0.0, 1.0)),
-                FxType::Chorus => parse_pct(text).map(|p| (p / 200.0).clamp(0.0, 1.0)),
                 _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
             },
-            _ => match fx_ty {
-                FxType::Chorus => parse_pct(text).map(|p| (p / 75.0).clamp(0.0, 1.0)),
-                _ => parse_pct(text).map(|p| (p / 200.0).clamp(0.0, 1.0)),
-            },
+            _ => parse_pct(text).map(|p| (p / 200.0).clamp(0.0, 1.0)),
         };
     }
 
@@ -427,7 +437,16 @@ pub fn parse_fx_slot_param_value(
             _ => None,
         },
         FxType::Chorus => match param_idx {
-            0 => parse_hz(text).map(|hz| invert_monotone(hz, |n| 0.05 * 100.0_f32.powf(n))),
+            0 => {
+                let t = text.trim();
+                for (idx, label) in CHORUS_SYNC_LABELS.iter().enumerate() {
+                    if t.eq_ignore_ascii_case(label) {
+                        return Some(((idx as f32) + 0.5) / CHORUS_SYNC_LABELS.len() as f32);
+                    }
+                }
+                parse_hz(text).map(|hz| (hz / 10.0).clamp(0.0, 1.0).sqrt())
+            }
+            2 => parse_ms(text).map(chorus_delay_ms_to_norm),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         FxType::Delay => match param_idx {

@@ -115,7 +115,8 @@ impl FxType {
     #[inline]
     pub const fn subtab_label(self) -> Option<&'static str> {
         match self {
-            Self::Chorus | Self::Delay | Self::Reverb => Some("EQ"),
+            Self::Chorus => Some("TONE"),
+            Self::Delay | Self::Reverb => Some("EQ"),
             Self::Flanger => Some("MOD"),
             Self::TubeResonator => Some("LFO"),
             Self::Limiter => Some("ADV"),
@@ -196,6 +197,8 @@ pub struct FxSlotParams {
     pub clipper_dc_block: bool,
     /// Master Distortion waveshaping algorithm (default `DistortionMode::ClassicA`).
     pub distortion_mode: DistortionMode,
+    /// Enable BPM tempo sync for `Chorus` Rate (default `false`).
+    pub chorus_sync: bool,
     /// Per-band parameters (`[Low, Mid, High]`) for `FxType::MultibandDist`.
     pub mb_bands: [MbDistBandParams; 3],
 }
@@ -220,6 +223,7 @@ impl Default for FxSlotParams {
             clipper_pcm: true,
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
+            chorus_sync: false,
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,
@@ -242,8 +246,8 @@ impl FxSlotParams {
             FxType::Ott => [1.00, 0.50, 0.50, 0.50],
             // Distortion: Bias Neutral (0.50), Drive 30%, Tone Neutral (0.50), Mix 100%
             FxType::Distortion => [0.50, 0.30, 0.50, 1.00],
-            // Chorus / Dimension: Rate ~0.5 Hz (0.35), Depth 50%, Dim 75%, Mix 100%
-            FxType::Chorus => [0.35, 0.50, 0.75, 1.00],
+            // Chorus: Rate ~1.23 Hz (0.35), Depth 45%, Delay 1 ~5.3 ms (0.75), Mix 100%
+            FxType::Chorus => [0.35, 0.45, 0.75, 1.00],
             // Delay: Time=1/8D (0.43), Feedback 38%, Mod 15%, Mix 100%
             FxType::Delay => [0.43, 0.38, 0.15, 1.00],
             // Reverb: Size 55%, Decay 60%, Damp 45%, Mix 100%
@@ -277,8 +281,8 @@ impl FxSlotParams {
     /// Default normalized secondary `[P5, P6, P7, P8]` (`EQ` / `MOD` / `LFO` / `ADV`) knob positions for `fx_type`.
     pub const fn default_eq_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
-            // Chorus EQ: Low Cut 20 Hz (0.0), High Cut 20 kHz (1.0), Spread 100% (0.5), Feedback 0% (0.0)
-            FxType::Chorus => [0.0, 1.0, 0.50, 0.0],
+            // Chorus TONE: Delay 2 ~8.1 ms (0.83), Feedback 0% (0.0), Low Cut 20 Hz (0.0), High Cut 20 kHz (1.0)
+            FxType::Chorus => [0.83, 0.0, 0.0, 1.0],
             // Delay EQ: Low Cut 20 Hz (0.0), High Cut ~8.5 kHz (0.77), Ping-Pong 0% (0.0), Width 100% (0.5)
             FxType::Delay => [0.0, 0.77, 0.0, 0.50],
             // Reverb EQ: Low Cut ~60 Hz (0.24), High Cut 20 kHz (1.0), Pre-Dly 0 ms (0.0), Width 100% (0.5)
@@ -316,6 +320,7 @@ impl FxSlotParams {
             clipper_pcm: true,
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
+            chorus_sync: false,
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,

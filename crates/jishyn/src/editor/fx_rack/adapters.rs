@@ -5,12 +5,13 @@ use std::sync::Arc;
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
-    build_clipper_fx_unit_body, build_diopser_fx_unit_body, build_distortion_fx_unit_body,
-    build_filter_fx_unit_body, build_four_knob_fx_unit_body, build_limiter_fx_unit_body,
-    build_multiband_dist_fx_unit_body, build_tabbed_fx_unit_body, build_tube_res_fx_unit_body,
-    build_utility_fx_unit_body, ClipperUnitParams, DiopserUnitParams, DistortionUnitParams,
-    EightKnobUnitParams, FilterUnitParams, FourKnobUnitParams, FxSubTabHost, LimiterUnitParams,
-    MultibandDistUnitParams, MultibandTabHost, TubeResonatorUnitParams, UtilityUnitParams,
+    build_chorus_fx_unit_body, build_clipper_fx_unit_body, build_diopser_fx_unit_body,
+    build_distortion_fx_unit_body, build_filter_fx_unit_body, build_four_knob_fx_unit_body,
+    build_limiter_fx_unit_body, build_multiband_dist_fx_unit_body, build_tabbed_fx_unit_body,
+    build_tube_res_fx_unit_body, build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams,
+    DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams, FilterUnitParams,
+    FourKnobUnitParams, FxSubTabHost, LimiterUnitParams, MultibandDistUnitParams, MultibandTabHost,
+    TubeResonatorUnitParams, UtilityUnitParams,
 };
 use nih_plug::prelude::{BoolParam, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
@@ -234,10 +235,47 @@ pub(super) fn build_fx_unit_body(
                     );
                     return;
                 }
-                if matches!(
-                    fx_type,
-                    FxType::Chorus | FxType::Delay | FxType::Reverb | FxType::Flanger
-                ) {
+                if fx_type == FxType::Chorus {
+                    #[derive(Clone, Copy)]
+                    struct JishynChorusSlotParams {
+                        bus_idx: usize,
+                        slot_idx: usize,
+                    }
+                    impl ChorusUnitParams<JishynPluginParams> for JishynChorusSlotParams {
+                        fn enabled<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].enabled
+                        }
+                        fn sync<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].chorus_sync
+                        }
+                        fn param<'a>(&self, p: &'a JishynPluginParams, idx: usize) -> &'a FloatParam {
+                            p.fx_bus_slots(self.bus_idx)[self.slot_idx].param_at(idx)
+                        }
+                    }
+                    let mod_dests: [ModDestination; 8] =
+                        std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
+                    let p_scope = p_unit.clone();
+                    let m_scope = m_unit.clone();
+                    let tab_host = Arc::new(JishynSubTabHost {
+                        bus_idx,
+                        slot_idx,
+                        mod_ui: m_unit.clone(),
+                    });
+                    build_chorus_fx_unit_body(
+                        cx,
+                        UiData::params,
+                        UiData::mod_ui_rev,
+                        p_unit,
+                        g_unit,
+                        JishynChorusSlotParams { bus_idx, slot_idx },
+                        tab_host,
+                        Some((mod_dests, m_unit, 0)),
+                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
+                        tokens::KNOB_FX_UNIT_2X2,
+                    );
+                    return;
+                }
+                if matches!(fx_type, FxType::Delay | FxType::Reverb | FxType::Flanger) {
                     #[derive(Clone, Copy)]
                     struct JishynEightKnobSlotParams {
                         bus_idx: usize,

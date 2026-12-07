@@ -24,29 +24,32 @@ pub struct JChorusParams {
     #[id = "stk"]
     pub stack: IntParam,
 
+    #[id = "sync"]
+    pub sync: BoolParam,
+
     #[id = "rate"]
     pub rate: FloatParam,
 
     #[id = "depth"]
     pub depth: FloatParam,
 
-    #[id = "dim"]
-    pub dim: FloatParam,
+    #[id = "dly1"]
+    pub delay1: FloatParam,
 
     #[id = "mix"]
     pub mix: FloatParam,
+
+    #[id = "dly2"]
+    pub delay2: FloatParam,
+
+    #[id = "feedbk"]
+    pub feedback: FloatParam,
 
     #[id = "lo_cut"]
     pub low_cut: FloatParam,
 
     #[id = "hi_cut"]
     pub high_cut: FloatParam,
-
-    #[id = "spread"]
-    pub spread: FloatParam,
-
-    #[id = "feedbk"]
-    pub feedback: FloatParam,
 }
 
 impl Default for JChorusParams {
@@ -57,14 +60,15 @@ impl Default for JChorusParams {
             editor_state: editor::default_state(),
             enabled: BoolParam::new("Bypass / On", true),
             stack: IntParam::new("Stack", 1, IntRange::Linear { min: 1, max: MAX_FX_STACK as i32 }),
+            sync: BoolParam::new("BPM Sync", false),
             rate: fx_slot_float_param("Rate", main_defs[0], FxType::Chorus, false, 0, 0),
             depth: fx_slot_float_param("Depth", main_defs[1], FxType::Chorus, false, 0, 1),
-            dim: fx_slot_float_param("Dimension", main_defs[2], FxType::Chorus, false, 0, 2),
+            delay1: fx_slot_float_param("Delay 1", main_defs[2], FxType::Chorus, false, 0, 2),
             mix: fx_slot_float_param("Mix", main_defs[3], FxType::Chorus, false, 0, 3),
-            low_cut: fx_slot_float_param("Low Cut", eq_defs[0], FxType::Chorus, true, 0, 0),
-            high_cut: fx_slot_float_param("High Cut", eq_defs[1], FxType::Chorus, true, 0, 1),
-            spread: fx_slot_float_param("Spread", eq_defs[2], FxType::Chorus, true, 0, 2),
-            feedback: fx_slot_float_param("Feedback", eq_defs[3], FxType::Chorus, true, 0, 3),
+            delay2: fx_slot_float_param("Delay 2", eq_defs[0], FxType::Chorus, true, 0, 0),
+            feedback: fx_slot_float_param("Feedback", eq_defs[1], FxType::Chorus, true, 0, 1),
+            low_cut: fx_slot_float_param("Low Cut", eq_defs[2], FxType::Chorus, true, 0, 2),
+            high_cut: fx_slot_float_param("High Cut", eq_defs[3], FxType::Chorus, true, 0, 3),
         }
     }
 }
@@ -143,24 +147,26 @@ impl Plugin for JChorusPlugin {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         if buffer.samples() == 0 {
             return ProcessStatus::Normal;
         }
         let enabled = self.params.enabled.value();
         let stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
+        let sync = self.params.sync.value();
+        let tempo_bpm = context.transport().tempo.unwrap_or(120.0) as f32;
         let p = [
             self.params.rate.value(),
             self.params.depth.value(),
-            self.params.dim.value(),
+            self.params.delay1.value(),
             self.params.mix.value(),
         ];
         let eq = [
+            self.params.delay2.value(),
+            self.params.feedback.value(),
             self.params.low_cut.value(),
             self.params.high_cut.value(),
-            self.params.spread.value(),
-            self.params.feedback.value(),
         ];
 
         for mut channel_samples in buffer.iter_samples() {
@@ -174,7 +180,7 @@ impl Plugin for JChorusPlugin {
                 let mut cur_r = in_r;
                 let mut max_act = 0.0_f32;
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq);
+                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq, sync, tempo_bpm);
                     cur_l = nl;
                     cur_r = nr;
                     max_act = max_act.max(s_act);
@@ -232,7 +238,7 @@ mod tests {
         for (id, _, _) in params.param_map() {
             assert!(seen.insert(id.clone()), "Duplicate parameter ID: '{id}'");
         }
-        assert_eq!(seen.len(), 10);
+        assert_eq!(seen.len(), 11);
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
 
@@ -247,7 +253,7 @@ mod tests {
         let p = FxSlotParams::default_params_for_type(FxType::Chorus);
         let eq = FxSlotParams::default_eq_params_for_type(FxType::Chorus);
         for _ in 0..512 {
-            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p, eq);
+            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p, eq, false, 120.0);
             assert_eq!(l, 0.0);
             assert_eq!(r, 0.0);
             assert_eq!(act, 0.0);

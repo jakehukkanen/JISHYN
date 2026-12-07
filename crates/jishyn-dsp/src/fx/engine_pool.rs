@@ -146,7 +146,7 @@ impl ActiveFxEngine {
             Self::Off => (in_l, in_r, 0.0),
             Self::Ott(e) => e.process(in_l, in_r, p),
             Self::Distortion(e) => e.process(in_l, in_r, slot.distortion_mode, p),
-            Self::Chorus(e) => e.process(in_l, in_r, p, eq),
+            Self::Chorus(e) => e.process(in_l, in_r, p, eq, slot.chorus_sync, tempo_bpm),
             Self::Delay(e) => e.process(in_l, in_r, p, eq, tempo_bpm),
             Self::Reverb(e) => e.process(in_l, in_r, p, eq),
             Self::JSatClipper(e) => {

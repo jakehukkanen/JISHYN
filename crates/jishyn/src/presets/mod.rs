@@ -24,7 +24,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 6;
+pub const CURRENT_PATCH_VERSION: u32 = 7;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;

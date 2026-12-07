@@ -89,22 +89,39 @@ pub fn paint_time_fx_scope(
         }
         FxType::Chorus => {
             let mid_y = iy + ih * 0.5;
-            let cycles = 1.5 + p1 * 3.5;
-            let amp = (0.15 + p2 * 0.35) * ih;
-            let mut lfo = vg::Path::new();
+            let cycles = if snap.chorus_sync {
+                1.0 + (jishyn_dsp::chorus_sync_index(p1) as f32) * 0.5
+            } else {
+                1.0 + p1 * 3.5
+            };
+            let amp = (0.10 + p2 * 0.34) * ih;
+            let tap1_off = (p3 - 0.5) * 0.16 * ih;
+            let tap2_off = (snap.eff_eq[0].clamp(0.0, 1.0) - 0.5) * 0.16 * ih;
+            let mut lfo1 = vg::Path::new();
+            let mut lfo2 = vg::Path::new();
             for i in 0..48 {
                 let t = i as f32 / 47.0;
-                let y = mid_y + (t * cycles * std::f32::consts::TAU).sin() * amp;
+                let phase = t * cycles * std::f32::consts::TAU;
+                let y1 = (mid_y + tap1_off + phase.sin() * amp).clamp(iy + 2.0 * dpx, bottom - 2.0 * dpx);
+                let y2 = (mid_y + tap2_off + (phase + std::f32::consts::FRAC_PI_2).sin() * amp)
+                    .clamp(iy + 2.0 * dpx, bottom - 2.0 * dpx);
+                let x = ix + t * iw;
                 if i == 0 {
-                    lfo.move_to(ix + t * iw, y);
+                    lfo1.move_to(x, y1);
+                    lfo2.move_to(x, y2);
                 } else {
-                    lfo.line_to(ix + t * iw, y);
+                    lfo1.line_to(x, y1);
+                    lfo2.line_to(x, y2);
                 }
             }
-            let mut lp =
-                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 115 } else { 50 }));
-            lp.set_line_width(1.2 * dpx);
-            canvas.stroke_path(&lfo, &lp);
+            let mut lp2 =
+                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 70 } else { 30 }));
+            lp2.set_line_width(1.0 * dpx);
+            canvas.stroke_path(&lfo2, &lp2);
+            let mut lp1 =
+                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 125 } else { 55 }));
+            lp1.set_line_width(1.25 * dpx);
+            canvas.stroke_path(&lfo1, &lp1);
         }
         FxType::Phaser => {
             let mid_y = iy + ih * 0.45;

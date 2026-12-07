@@ -34,8 +34,9 @@ pub use self::limiter::{
     limiter_release_ms,
 };
 pub use self::modulation::{
+    chorus_delay_ms, chorus_delay_ms_to_norm, chorus_rate_hz, chorus_sync_index,
     evaluate_flanger_scope_response, flanger_delay_ms, flanger_feedback, flanger_phase_deg,
-    flanger_rate_hz, fx_high_cut_hz, fx_low_cut_hz, DELAY_SYNC_LABELS,
+    flanger_rate_hz, fx_high_cut_hz, fx_low_cut_hz, CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS,
 };
 pub use self::multiband_dist::{
     mb_band_level_db, mb_band_magnitude_at_hz, mb_ordered_xover_hz, mb_out_gain_db,

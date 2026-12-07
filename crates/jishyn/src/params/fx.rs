@@ -343,6 +343,8 @@ pub struct FxSlotPluginParams {
     pub clipper_dc_block: BoolParam,
     #[id = "fx_dist_m"]
     pub distortion_mode: EnumParam<DistortionModeParam>,
+    #[id = "fx_ch_sync"]
+    pub chorus_sync: BoolParam,
     #[nested(array, group = "MB Bands")]
     pub mb_bands: [Box<FxMbBandPluginParams>; 3],
 }
@@ -381,6 +383,7 @@ impl FxSlotPluginParams {
             clipper_pcm: BoolParam::new("Clipper PCM", init.clipper_pcm),
             clipper_dc_block: BoolParam::new("Clipper DC Block", init.clipper_dc_block),
             distortion_mode: EnumParam::new("Distortion Mode", DistortionModeParam::ClassicA),
+            chorus_sync: BoolParam::new("Chorus BPM Sync", init.chorus_sync),
             mb_bands: std::array::from_fn(|b| Box::new(FxMbBandPluginParams::new_band(b))),
         }
     }
@@ -435,6 +438,7 @@ impl FxSlotPluginParams {
             clipper_pcm: self.clipper_pcm.value(),
             clipper_dc_block: self.clipper_dc_block.value(),
             distortion_mode: self.distortion_mode.value().into(),
+            chorus_sync: self.chorus_sync.value(),
             mb_bands: [
                 self.mb_bands[0].to_dsp(),
                 self.mb_bands[1].to_dsp(),

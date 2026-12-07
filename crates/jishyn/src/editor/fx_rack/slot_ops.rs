@@ -92,6 +92,7 @@ struct SlotSnapshot {
     clip_pcm: bool,
     clip_dc: bool,
     dist_m: DistortionModeParam,
+    ch_sync: bool,
     mb_bands: [(DistortionModeParam, bool, bool, f32, f32, f32, f32); 3],
 }
 
@@ -114,6 +115,7 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         clip_pcm: s.clipper_pcm.value(),
         clip_dc: s.clipper_dc_block.value(),
         dist_m: s.distortion_mode.value(),
+        ch_sync: s.chorus_sync.value(),
         mb_bands: std::array::from_fn(|b| {
             let mb = &s.mb_bands[b];
             (
@@ -201,6 +203,10 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.set_parameter(&s.distortion_mode, snap.dist_m);
     setter.end_set_parameter(&s.distortion_mode);
 
+    setter.begin_set_parameter(&s.chorus_sync);
+    setter.set_parameter(&s.chorus_sync, snap.ch_sync);
+    setter.end_set_parameter(&s.chorus_sync);
+
     for (b, (m, en, solo, drv, bias, lvl, mix)) in snap.mb_bands.into_iter().enumerate() {
         let mb = &s.mb_bands[b];
         setter.begin_set_parameter(&mb.mode);
@@ -270,6 +276,9 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.distortion_mode);
     setter.set_parameter(&slot.distortion_mode, DistortionModeParam::ClassicA);
     setter.end_set_parameter(&slot.distortion_mode);
+    setter.begin_set_parameter(&slot.chorus_sync);
+    setter.set_parameter(&slot.chorus_sync, false);
+    setter.end_set_parameter(&slot.chorus_sync);
     setter.begin_set_parameter(&slot.tube_res_filter_enabled);
     setter.set_parameter(&slot.tube_res_filter_enabled, true);
     setter.end_set_parameter(&slot.tube_res_filter_enabled);

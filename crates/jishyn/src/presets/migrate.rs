@@ -310,20 +310,120 @@ fn legacy_osc_warp_state(patch: &JishynPatch, osc_num: usize) -> LegacyOscWarpSt
     }
 }
 
+fn fx_slot_prefix(bus_idx: usize) -> &'static str {
+    match bus_idx {
+        1 => "bus_b_",
+        2 => "bus_c_",
+        _ => "",
+    }
+}
+
+fn parse_legacy_chorus_param_key(id: &str) -> Option<(usize, &'static str, &str)> {
+    let (bus_idx, rest) = if let Some(r) = id.strip_prefix("bus_b_") {
+        (1, r)
+    } else if let Some(r) = id.strip_prefix("bus_c_") {
+        (2, r)
+    } else {
+        (0, id)
+    };
+    for field in ["fx_p1_", "fx_p3_", "fx_p5_", "fx_p6_", "fx_p7_", "fx_p8_"] {
+        if let Some(suffix) = rest.strip_prefix(field) {
+            return Some((bus_idx, field, suffix));
+        }
+    }
+    None
+}
+
+fn is_legacy_chorus_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
+    let type_id = format!("{}fx_type_{suffix}", fx_slot_prefix(bus_idx));
+    if patch
+        .enum_names
+        .get(&type_id)
+        .is_some_and(|n| n.eq_ignore_ascii_case("Chorus"))
+    {
+        return true;
+    }
+    if patch
+        .plain_params
+        .get(&type_id)
+        .is_some_and(|v| v.is_finite() && v.round() as i32 == 3)
+    {
+        return true;
+    }
+    if let Some(&raw_norm) = patch.params.get(&type_id) {
+        if raw_norm.is_finite() {
+            let n = raw_norm.clamp(0.0, 1.0);
+            let old_steps = if patch.version < 2 {
+                if patch.params.contains_key("fx_tr_flt_1") {
+                    10.0
+                } else if patch.params.contains_key("fx_diop_s_1") {
+                    9.0
+                } else if patch.params.contains_key("flt_slope_1") {
+                    8.0
+                } else {
+                    7.0
+                }
+            } else {
+                14.0
+            };
+            return (n * old_steps).round() as i32 == 3;
+        }
+    }
+    false
+}
+
+fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
+    patch
+        .plain_params
+        .get(id)
+        .or_else(|| patch.params.get(id))
+        .copied()
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 1.0))
+        .unwrap_or(fallback)
+}
+
 pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixState {
-    if patch.version >= 4 {
+    if patch.version >= 7 {
         return patch.mod_matrix;
     }
     let mut mm = patch.mod_matrix;
-    for osc_idx in 0..4 {
-        if legacy_osc_warp_state(patch, osc_idx + 1).swapped {
-            let w1 = ModDestination::osc_warp(osc_idx);
-            let w2 = ModDestination::osc_mod_depth(osc_idx);
-            for slot in &mut mm.slots {
-                if slot.destination == w1 {
-                    slot.destination = w2;
-                } else if slot.destination == w2 {
-                    slot.destination = w1;
+    if patch.version < 4 {
+        for osc_idx in 0..4 {
+            if legacy_osc_warp_state(patch, osc_idx + 1).swapped {
+                let w1 = ModDestination::osc_warp(osc_idx);
+                let w2 = ModDestination::osc_mod_depth(osc_idx);
+                for slot in &mut mm.slots {
+                    if slot.destination == w1 {
+                        slot.destination = w2;
+                    } else if slot.destination == w2 {
+                        slot.destination = w1;
+                    }
+                }
+            }
+        }
+    }
+    for bus_idx in 0..jishyn_dsp::NUM_FX_BUSES {
+        for slot_idx in 0..jishyn_dsp::NUM_FX_SLOTS {
+            let suffix = (slot_idx + 1).to_string();
+            if is_legacy_chorus_slot(patch, bus_idx, &suffix) {
+                let p_low_cut_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 4);
+                let p_high_cut_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 5);
+                let p_spread_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 6);
+                let p_fb_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 7);
+                let p_fb_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 5);
+                let p_low_cut_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 6);
+                let p_high_cut_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 7);
+                for slot in &mut mm.slots {
+                    if slot.destination == p_low_cut_old {
+                        slot.destination = p_low_cut_new;
+                    } else if slot.destination == p_high_cut_old {
+                        slot.destination = p_high_cut_new;
+                    } else if slot.destination == p_spread_old {
+                        *slot = jishyn_dsp::ModSlot::default();
+                    } else if slot.destination == p_fb_old {
+                        slot.destination = p_fb_new;
+                    }
                 }
             }
         }
@@ -444,6 +544,59 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                if patch.version < 7 {
+                    if let Some((bus_idx, field, suffix)) = parse_legacy_chorus_param_key(id) {
+                        if is_legacy_chorus_slot(patch, bus_idx, suffix) {
+                            let pfx = fx_slot_prefix(bus_idx);
+                            return match field {
+                                "fx_p1_" => {
+                                    let old_rate_n = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p1_{suffix}"),
+                                        0.35,
+                                    );
+                                    let old_hz = 0.05 * 100.0_f32.powf(old_rate_n);
+                                    (old_hz / 10.0).clamp(0.0, 1.0).sqrt()
+                                }
+                                "fx_p3_" => {
+                                    let old_dim = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p3_{suffix}"),
+                                        0.75,
+                                    );
+                                    jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 6.5)
+                                }
+                                "fx_p5_" => {
+                                    let old_dim = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p3_{suffix}"),
+                                        0.75,
+                                    );
+                                    jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 7.7)
+                                }
+                                "fx_p6_" => {
+                                    let old_fb = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p8_{suffix}"),
+                                        0.0,
+                                    );
+                                    (old_fb * (0.75 / 0.95)).clamp(0.0, 1.0)
+                                }
+                                "fx_p7_" => read_patch_norm_or(
+                                    patch,
+                                    &format!("{pfx}fx_p5_{suffix}"),
+                                    0.0,
+                                ),
+                                "fx_p8_" => read_patch_norm_or(
+                                    patch,
+                                    &format!("{pfx}fx_p6_{suffix}"),
+                                    1.0,
+                                ),
+                                _ => ptr.default_normalized_value(),
+                            };
+                        }
+                    }
+                }
                 if (id.starts_with("fx_p1_") || id.starts_with("bus_b_fx_p1_"))
                     && !patch.enum_names.contains_key("fx_dist_m_1")
                     && (patch.params.contains_key(id) || patch.plain_params.contains_key(id))

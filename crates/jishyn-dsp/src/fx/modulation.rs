@@ -6,7 +6,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use crate::filter::fast_tanh;
 use crate::oversample::{Biquad, BiquadCoeffs};
 
-const CHORUS_BUF_LEN: usize = 4096;
+const CHORUS_BUF_LEN: usize = 8192;
 const MAX_FLANGE_SAMPLES: usize = 4096;
 const MAX_DELAY_SAMPLES: usize = 96_000;
 const REVERB_COMB_LEN: usize = 4096;
@@ -16,6 +16,38 @@ const PHASER_STAGES: usize = 6;
 
 pub const DELAY_SYNC_LABELS: [&str; 8] = ["1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2", "1/1"];
 const DELAY_SYNC_BEATS: [f32; 8] = [0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
+
+pub const CHORUS_SYNC_LABELS: [&str; 8] = ["4/1", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32"];
+const CHORUS_SYNC_BEATS: [f32; 8] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125];
+
+/// Maps normalized `0.0..=1.0` to a `CHORUS_SYNC_LABELS` index (`0..=7`).
+#[inline]
+pub fn chorus_sync_index(norm: f32) -> usize {
+    ((norm.clamp(0.0, 0.9999) * 8.0) as usize).min(7)
+}
+
+/// Maps normalized `0.0..=1.0` to `0.00 Hz .. 10.0 Hz` Chorus LFO rate (quadratic, exact `0.0 Hz` at `0.0`).
+#[inline]
+pub fn chorus_rate_hz(norm: f32) -> f32 {
+    let n = norm.clamp(0.0, 1.0);
+    if n <= 1e-4 {
+        0.0
+    } else {
+        10.0 * n * n
+    }
+}
+
+/// Maps normalized `0.0..=1.0` to `0.1 ms .. 20.0 ms` Chorus tap delay (log).
+#[inline]
+pub fn chorus_delay_ms(norm: f32) -> f32 {
+    0.1 * 200.0_f32.powf(norm.clamp(0.0, 1.0))
+}
+
+/// Inverse of [`chorus_delay_ms`], mapping `0.1 ms .. 20.0 ms` back to normalized `0.0..=1.0`.
+#[inline]
+pub fn chorus_delay_ms_to_norm(ms: f32) -> f32 {
+    (ms.clamp(0.1, 20.0) / 0.1).ln() / 200.0_f32.ln()
+}
 
 const COMB_BASE: [usize; 4] = [1116, 1277, 1422, 1617];
 const AP_BASE: [usize; 2] = [556, 441];
@@ -207,7 +239,7 @@ impl EqStageStereo {
     }
 }
 
-/// Stereo Chorus / Dimension (`MAIN` = `RATE, DEPTH, DIM, MIX`, `EQ` = `LOW CUT, HIGH CUT, SPREAD, FEEDBK`).
+/// 4-voice stereo Hermite Chorus (`MAIN` = `RATE, DEPTH, DELAY 1, MIX`, `TONE` = `DELAY 2, FEEDBK, LOW CUT, HIGH CUT`).
 pub struct ChorusStereo {
     buf_l: Box<[f32]>,
     buf_r: Box<[f32]>,
@@ -265,58 +297,79 @@ impl ChorusStereo {
         in_r: f32,
         p: [f32; 4],
         eq: [f32; 4],
+        sync: bool,
+        tempo_bpm: f32,
     ) -> (f32, f32, f32) {
-        if track_idle(&mut self.idle_samples, in_l, in_r) {
-            if !self.dirty {
-                return (0.0, 0.0, 0.0);
-            }
-            if self.idle_samples > (CHORUS_BUF_LEN as u32 + 64) {
-                self.reset();
-                return (0.0, 0.0, 0.0);
-            }
+        if track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
+            return (0.0, 0.0, 0.0);
         }
 
-        let rate_hz = 0.05 * 100.0_f32.powf(p[0].clamp(0.0, 1.0));
+        let rate_hz = if sync {
+            let idx = chorus_sync_index(p[0]);
+            let beats = CHORUS_SYNC_BEATS[idx];
+            let bpm = if tempo_bpm.is_finite() {
+                tempo_bpm.clamp(20.0, 300.0)
+            } else {
+                120.0
+            };
+            (bpm / 60.0) / beats
+        } else {
+            chorus_rate_hz(p[0])
+        };
         let depth = p[1].clamp(0.0, 1.0);
-        let dim = p[2].clamp(0.0, 1.0);
+        let delay1_ms = chorus_delay_ms(p[2]);
         let mix = p[3].clamp(0.0, 1.0);
 
-        let low_cut = eq[0].clamp(0.0, 1.0);
-        let high_cut = eq[1].clamp(0.0, 1.0);
-        let spread = eq[2].clamp(0.0, 1.0);
-        let feedback = eq[3].clamp(0.0, 1.0) * 0.75;
+        let delay2_ms = chorus_delay_ms(eq[0]);
+        let feedback = eq[1].clamp(0.0, 1.0) * 0.95;
+        let low_cut = eq[2].clamp(0.0, 1.0);
+        let high_cut = eq[3].clamp(0.0, 1.0);
 
         self.dirty = true;
         self.buf_l[self.write_pos] = fast_tanh((in_l + self.fb_l * feedback) * 0.65) * 1.5;
         self.buf_r[self.write_pos] = fast_tanh((in_r + self.fb_r * feedback) * 0.65) * 1.5;
 
         self.lfo_phase = (self.lfo_phase + rate_hz / self.sample_rate).fract();
-        let angle_l = self.lfo_phase * std::f32::consts::TAU;
-        let angle_r = angle_l + dim * std::f32::consts::PI;
+        let angle_l1 = self.lfo_phase * std::f32::consts::TAU;
+        let angle_l2 = angle_l1 + std::f32::consts::PI;
+        let angle_r1 = angle_l1 + std::f32::consts::FRAC_PI_2;
+        let angle_r2 = angle_l1 + std::f32::consts::PI + std::f32::consts::FRAC_PI_2;
 
         let sr_ms = self.sample_rate * 0.001;
-        let center_ms = 6.5 + dim * 6.5;
-        let swing_ms = depth * 4.5;
-        let d_l = (center_ms + swing_ms * angle_l.sin()) * sr_ms;
-        let d_r = (center_ms + 1.2 * dim + swing_ms * angle_r.sin()) * sr_ms;
+        let swing_ms = depth * 6.0;
+        let d_l1 = (delay1_ms + swing_ms * angle_l1.sin()).max(0.05) * sr_ms;
+        let d_l2 = (delay2_ms + swing_ms * angle_l2.sin()).max(0.05) * sr_ms;
+        let d_r1 = (delay1_ms + swing_ms * angle_r1.sin()).max(0.05) * sr_ms;
+        let d_r2 = (delay2_ms + swing_ms * angle_r2.sin()).max(0.05) * sr_ms;
 
-        let wet_raw_l = read_linear(&self.buf_l, self.write_pos, d_l);
-        let wet_raw_r = read_linear(&self.buf_r, self.write_pos, d_r);
+        let v_l1 = read_hermite(&self.buf_l, self.write_pos, d_l1);
+        let v_l2 = read_hermite(&self.buf_l, self.write_pos, d_l2);
+        let v_r1 = read_hermite(&self.buf_r, self.write_pos, d_r1);
+        let v_r2 = read_hermite(&self.buf_r, self.write_pos, d_r2);
+
+        let wet_raw_l = 0.5 * (v_l1 + v_l2);
+        let wet_raw_r = 0.5 * (v_r1 + v_r2);
         self.fb_l = flush_denormal(wet_raw_l);
         self.fb_r = flush_denormal(wet_raw_r);
 
-        // Wet EQ filtering followed by Dimension + EQ Stereo Spread M/S widening
-        let (eq_l, eq_r) = self.eq.process(wet_raw_l, wet_raw_r, low_cut, high_cut);
-        let mid = 0.5 * (eq_l + eq_r);
-        let side_gain = (0.35 + dim * 0.65) * (spread * 2.0);
-        let side = 0.5 * (eq_l - eq_r) * side_gain;
-        let wet_l = mid + side;
-        let wet_r = mid - side;
+        let (wet_l, wet_r) = self.eq.process(wet_raw_l, wet_raw_r, low_cut, high_cut);
+
+        if wet_raw_l.abs() >= 1e-8
+            || wet_raw_r.abs() >= 1e-8
+            || wet_l.abs() >= 1e-8
+            || wet_r.abs() >= 1e-8
+        {
+            self.idle_samples = 0;
+        } else if self.idle_samples > (CHORUS_BUF_LEN as u32 + 64) {
+            self.reset();
+            return (0.0, 0.0, 0.0);
+        }
 
         self.write_pos = (self.write_pos + 1) % CHORUS_BUF_LEN;
         let out_l = in_l + (wet_l - in_l) * mix;
         let out_r = in_r + (wet_r - in_r) * mix;
-        let activity = (0.5 * (angle_l.sin().abs() + angle_r.sin().abs()) * mix).clamp(0.0, 1.0);
+        let activity =
+            (0.5 * (angle_l1.sin().abs() + angle_r1.sin().abs()) * mix).clamp(0.0, 1.0);
         (flush_denormal(out_l), flush_denormal(out_r), activity)
     }
 }
@@ -846,5 +899,99 @@ impl FlangerStereo {
             (0.5 * (ang_l.sin().abs() + ang_r.sin().abs()) * mix * (0.35 + 0.65 * fb.abs()))
                 .clamp(0.0, 1.0);
         (flush_denormal(out_l), flush_denormal(out_r), activity)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chorus_four_voice_zero_hz_depth_zero_and_bpm_sync() {
+        assert_eq!(chorus_rate_hz(0.0), 0.0);
+        assert!((chorus_rate_hz(1.0) - 10.0).abs() < 1e-5);
+        for norm in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let ms = chorus_delay_ms(norm);
+            assert!((chorus_delay_ms_to_norm(ms) - norm).abs() < 1e-5);
+        }
+
+        // Static 0.0 Hz with depth > 0 produces static stereo offset (l != r on mono input)
+        let mut ch = ChorusStereo::new(44_100.0);
+        let p_zero_hz = [0.0, 0.6, 0.75, 1.0];
+        let eq_def = [0.83, 0.0, 0.0, 1.0];
+        let mut diff_lr = 0.0_f32;
+        for i in 0..2048 {
+            let x = (i as f32 * 0.05).sin() * 0.5;
+            let (l, r, _act) = ch.process(x, x, p_zero_hz, eq_def, false, 120.0);
+            assert!(l.is_finite() && r.is_finite());
+            if i > 1024 {
+                diff_lr += (l - r).abs();
+            }
+        }
+        assert!(diff_lr > 1e-3, "0 Hz with depth > 0 should keep quadrature stereo tap offset");
+
+        // Depth = 0.0 locks L/R taps identically on mono input (zero modulation)
+        ch.reset();
+        let p_depth_zero = [0.5, 0.0, 0.75, 1.0];
+        for i in 0..2048 {
+            let x = (i as f32 * 0.05).sin() * 0.5;
+            let (l, r, _act) = ch.process(x, x, p_depth_zero, eq_def, false, 120.0);
+            assert!(
+                (l - r).abs() < 1e-5,
+                "depth = 0.0 should produce identical L/R on mono input"
+            );
+        }
+
+        // BPM sync mode runs cleanly across divisions
+        ch.reset();
+        let p_sync = [0.68, 0.5, 0.75, 1.0]; // 1/8
+        let mut energy = 0.0_f32;
+        for i in 0..2048 {
+            let x = (i as f32 * 0.04).sin() * 0.4;
+            let (l, r, act) = ch.process(x, x, p_sync, [0.83, 0.4, 0.1, 0.9], true, 140.0);
+            assert!(l.is_finite() && r.is_finite() && act.is_finite());
+            energy += l * l + r * r;
+        }
+        assert!(energy > 1.0);
+
+        // NaN tempo_bpm falls back to 120 BPM without poisoning lfo_phase
+        let (l_nan, r_nan, act_nan) =
+            ch.process(0.25, -0.25, p_sync, [0.83, 0.4, 0.1, 0.9], true, f32::NAN);
+        assert!(l_nan.is_finite() && r_nan.is_finite() && act_nan.is_finite());
+
+        // High-feedback (95%) 20 ms chorus tail rings cleanly past CHORUS_BUF_LEN + 64 silent samples
+        ch.reset();
+        let p_tail = [0.0, 0.0, 1.0, 1.0]; // 0 Hz, 0% depth, 20 ms delay, 100% mix
+        let eq_tail = [1.0, 1.0, 0.0, 1.0]; // 20 ms delay2, 95% feedback
+        let _ = ch.process(1.0, 1.0, p_tail, eq_tail, false, 120.0);
+        let mut tail_energy_after_idle_window = 0.0_f32;
+        for i in 0..(CHORUS_BUF_LEN + 2048) {
+            let (l, r, _act) = ch.process(0.0, 0.0, p_tail, eq_tail, false, 120.0);
+            assert!(l.is_finite() && r.is_finite());
+            if i > CHORUS_BUF_LEN + 128 {
+                tail_energy_after_idle_window += l * l + r * r;
+            }
+        }
+        assert!(
+            tail_energy_after_idle_window > 1e-3,
+            "high-feedback chorus tail should not be hard-cut at CHORUS_BUF_LEN + 64"
+        );
+
+        // 192 kHz max delay (20 ms + 6 ms = 26 ms = 4,992 samples) fits in CHORUS_BUF_LEN
+        let mut ch192 = ChorusStereo::new(192_000.0);
+        let p_192 = [0.0, 1.0, 1.0, 1.0]; // 20 ms + 6 ms * sin(90°) = 26 ms on R1
+        let _ = ch192.process(1.0, 1.0, p_192, [1.0, 0.0, 0.0, 1.0], false, 120.0);
+        let target_sample = (0.026 * 192_000.0_f32).round() as usize;
+        let mut peak_around_26ms = 0.0_f32;
+        for i in 1..=(target_sample + 32) {
+            let (_l, r, _act) = ch192.process(0.0, 0.0, p_192, [1.0, 0.0, 0.0, 1.0], false, 120.0);
+            if i >= target_sample - 4 && i <= target_sample + 4 {
+                peak_around_26ms = peak_around_26ms.max(r.abs());
+            }
+        }
+        assert!(
+            peak_around_26ms > 0.2,
+            "26 ms tap at 192 kHz should not be clipped by CHORUS_BUF_LEN"
+        );
     }
 }

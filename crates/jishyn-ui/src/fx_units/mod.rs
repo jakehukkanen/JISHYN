@@ -13,6 +13,7 @@ use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
+pub mod chorus;
 pub mod filter;
 pub mod formatters;
 pub mod limiter;
@@ -21,6 +22,8 @@ pub mod params;
 pub mod simple_units;
 pub mod standalone_shell;
 pub mod tube_res;
+
+pub use chorus::{build_chorus_fx_unit_body, ChorusUnitParams};
 
 pub use filter::{build_filter_fx_unit_body, FilterUnitParams};
 pub use formatters::{
@@ -76,10 +79,10 @@ pub fn fx_slot_param_label(
     if is_eq {
         return match fx_ty {
             FxType::Chorus => match param_idx {
-                0 => "LOW CUT",
-                1 => "HIGH CUT",
-                2 => "SPREAD",
-                _ => "FEEDBK",
+                0 => "DELAY 2",
+                1 => "FEEDBK",
+                2 => "LOW CUT",
+                _ => "HIGH CUT",
             },
             FxType::Delay => match param_idx {
                 0 => "LOW CUT",
@@ -136,7 +139,7 @@ pub fn fx_slot_param_label(
         FxType::Chorus => match param_idx {
             0 => "RATE",
             1 => "DEPTH",
-            2 => "DIM",
+            2 => "DELAY 1",
             _ => "MIX",
         },
         FxType::Delay => match param_idx {
