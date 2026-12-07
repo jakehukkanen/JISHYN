@@ -419,6 +419,7 @@ pub struct PhaserStereo {
     lfo_phase: f32,
     last_poles: usize,
     sample_rate: f32,
+    dirty: bool,
     idle_samples: u32,
 }
 
@@ -432,6 +433,7 @@ impl PhaserStereo {
             lfo_phase: 0.0,
             last_poles: MAX_PHASER_STAGES,
             sample_rate: sr,
+            dirty: false,
             idle_samples: 1024,
         }
     }
@@ -446,6 +448,7 @@ impl PhaserStereo {
         self.fb_state = [0.0; 2];
         self.eq.reset();
         self.lfo_phase = 0.0;
+        self.dirty = false;
         self.idle_samples = 1024;
     }
 
@@ -458,7 +461,10 @@ impl PhaserStereo {
         eq: [f32; 4],
         poles_idx: usize,
     ) -> (f32, f32, f32) {
-        track_idle(&mut self.idle_samples, in_l, in_r);
+        if track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
+            return (0.0, 0.0, 0.0);
+        }
+        self.dirty = true;
 
         let rate_hz = phaser_rate_hz(p[0]);
         let depth = p[1].clamp(0.0, 1.0);
