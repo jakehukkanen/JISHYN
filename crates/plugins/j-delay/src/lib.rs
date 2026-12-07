@@ -162,19 +162,17 @@ impl Plugin for JDelayPlugin {
                 continue;
             };
             let (in_l, in_r) = (*s_l, *s_r);
-            let (out_l, out_r, _) = if enabled {
+            let (out_l, out_r) = if enabled {
                 let mut cur_l = in_l;
                 let mut cur_r = in_r;
-                let mut max_act = 0.0_f32;
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, s_act) = stage.process(cur_l, cur_r, p, eq, tempo_bpm);
+                    let (nl, nr, _) = stage.process(cur_l, cur_r, p, eq, tempo_bpm);
                     cur_l = nl;
                     cur_r = nr;
-                    max_act = max_act.max(s_act);
                 }
-                (cur_l, cur_r, max_act)
+                (cur_l, cur_r)
             } else {
-                (in_l, in_r, 0.0)
+                (in_l, in_r)
             };
             *s_l = out_l;
             *s_r = out_r;
