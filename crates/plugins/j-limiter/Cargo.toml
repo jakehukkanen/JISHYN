@@ -9,6 +9,10 @@ description = "J-Limiter: Standalone zero-allocation Lookahead + True Peak Limit
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }

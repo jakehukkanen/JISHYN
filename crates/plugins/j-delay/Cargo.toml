@@ -9,6 +9,10 @@ description = "J-Delay: Standalone zero-allocation tempo-synced stereo Delay + E
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }

@@ -9,6 +9,10 @@ description = "J-Phaser: Standalone zero-allocation 6-stage allpass Phaser FX pl
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }

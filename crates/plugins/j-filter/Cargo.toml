@@ -9,6 +9,10 @@ description = "J-Filter: Standalone zero-allocation 15-mode ZDF SVF + Comb + Scr
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
 [dependencies]
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }

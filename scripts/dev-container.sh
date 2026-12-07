@@ -34,9 +34,10 @@ Build & test JISHYN inside Ubuntu 22.04 Podman container (jishyn-dev):
   build-image               Build the Ubuntu 22.04 JISHYN build image (docker/Containerfile)
   check                     Run workspace clippy (zero warnings) and cargo test --workspace
   dsp-smoke                 Run release rt_no_alloc and smoke_ci DSP suites
-  bundle [pkg|--all]        Bundle release VST3/CLAP (default: jishyn; --all for all plugins)
-  exec <cmd...>             Run an arbitrary command inside jishyn-dev
-  shell                     Open an interactive bash shell inside jishyn-dev
+  bundle [pkg|--all]         Bundle release VST3/CLAP (default: jishyn; --all for all plugins)
+  bundle-inspect [pkg|--all] Bundle dev VST3/CLAP with --features ui-inspector into target/inspect/bundled/
+  exec <cmd...>              Run an arbitrary command inside jishyn-dev
+  shell                      Open an interactive bash shell inside jishyn-dev
 
 Run isolated, parallel-safe pluginchamber tests (pluginchamber-dev + Xvfb):
   chamber-run <args...>     Run `pluginchamber run <args...>` in an isolated Podman container
@@ -47,13 +48,18 @@ Inside pluginchamber containers:
   /workspace          -> pluginchamber repo (read-only)
   /workspace/target   -> pluginchamber-cargo-target-2204 volume (read-only)
   /jishyn             -> JISHYN repo (read-write for scenario outputs/screenshots)
-  /jishyn-target      -> jishyn-linux-target-2204 volume (read-only; bundles in /jishyn-target/bundled/)
+  /jishyn-target      -> jishyn-linux-target-2204 volume (read-only; release bundles in /jishyn-target/bundled/, ui-inspector bundles in /jishyn-target/inspect/bundled/)
 EOF
     exit 2
 }
 
 run_jishyn() {
+    local env_flags=()
+    if [[ -n "${JISHYN_CARGO_TARGET_DIR:-}" ]]; then
+        env_flags=(-e "CARGO_TARGET_DIR=${JISHYN_CARGO_TARGET_DIR}")
+    fi
     exec "${ENGINE}" run --rm \
+        "${env_flags[@]}" \
         -v "${REPO_ROOT}:/workspace" \
         -v "${JISHYN_TARGET_VOL}:/workspace/target" \
         -v "${CARGO_REGISTRY_VOL}:/usr/local/cargo/registry" \
@@ -134,6 +140,16 @@ case "${cmd}" in
             run_jishyn cargo xtask bundle-all --release "$@"
         else
             run_jishyn cargo xtask bundle "${target}" --release "$@"
+        fi
+        ;;
+    bundle-inspect)
+        target="${1:-jishyn}"
+        shift || true
+        JISHYN_CARGO_TARGET_DIR="/workspace/target/inspect"
+        if [[ "${target}" == "--all" || "${target}" == "all" ]]; then
+            run_jishyn cargo xtask bundle-all --release --features ui-inspector "$@"
+        else
+            run_jishyn cargo xtask bundle "${target}" --release --features ui-inspector "$@"
         fi
         ;;
     exec)
