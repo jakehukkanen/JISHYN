@@ -991,6 +991,7 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
     let mut patch = JishynPatch::default();
     patch.version = 6;
     patch.enum_names.insert("fx_type_1".into(), "Chorus".into());
+    patch.params.insert("fx_p1_1".into(), 0.50); // old RATE = 0.50 -> 0.50 Hz
     patch.params.insert("fx_p3_1".into(), 0.50); // old DIM = 0.5 -> 9.75 ms
     patch.params.insert("fx_p5_1".into(), 0.25); // old LOW CUT
     patch.params.insert("fx_p6_1".into(), 0.80); // old HIGH CUT
@@ -1008,13 +1009,21 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
         jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 7); // old FEEDBK
     patch.mod_matrix.slots[1].depth = 0.3;
 
+    patch.mod_matrix.slots[2].enabled = true;
+    patch.mod_matrix.slots[2].source = jishyn_dsp::ModMatrixSource::Macro3;
+    patch.mod_matrix.slots[2].destination =
+        jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 6); // old SPREAD (removed)
+    patch.mod_matrix.slots[2].depth = 0.25;
+
     let _ = patch.apply(&params, &gui, &bank);
     let applied_mm = params.mod_matrix.load();
 
+    let expected_rate = (0.05 * 100.0_f32.powf(0.50) / 10.0).sqrt();
     let expected_d1 = jishyn_dsp::chorus_delay_ms_to_norm(6.5 + 0.50 * 6.5);
     let expected_d2 = jishyn_dsp::chorus_delay_ms_to_norm(6.5 + 0.50 * 7.7);
     let expected_fb = 0.95 * (0.75 / 0.95);
 
+    assert!((rec.written_norm(&params, "fx_p1_1") - expected_rate).abs() < 1e-4);
     assert!((rec.written_norm(&params, "fx_p3_1") - expected_d1).abs() < 1e-4);
     assert!((rec.written_norm(&params, "fx_p5_1") - expected_d2).abs() < 1e-4);
     assert!((rec.written_norm(&params, "fx_p6_1") - expected_fb).abs() < 1e-4);
@@ -1030,4 +1039,6 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
         applied_mm.slots[1].destination,
         jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 5)
     );
+    assert!(!applied_mm.slots[2].enabled);
+    assert_eq!(applied_mm.slots[2].source, jishyn_dsp::ModMatrixSource::None);
 }

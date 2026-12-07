@@ -326,7 +326,7 @@ fn parse_legacy_chorus_param_key(id: &str) -> Option<(usize, &'static str, &str)
     } else {
         (0, id)
     };
-    for field in ["fx_p3_", "fx_p5_", "fx_p6_", "fx_p7_", "fx_p8_"] {
+    for field in ["fx_p1_", "fx_p3_", "fx_p5_", "fx_p6_", "fx_p7_", "fx_p8_"] {
         if let Some(suffix) = rest.strip_prefix(field) {
             return Some((bus_idx, field, suffix));
         }
@@ -409,6 +409,7 @@ pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixStat
             if is_legacy_chorus_slot(patch, bus_idx, &suffix) {
                 let p_low_cut_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 4);
                 let p_high_cut_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 5);
+                let p_spread_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 6);
                 let p_fb_old = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 7);
                 let p_fb_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 5);
                 let p_low_cut_new = ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 6);
@@ -418,6 +419,8 @@ pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixStat
                         slot.destination = p_low_cut_new;
                     } else if slot.destination == p_high_cut_old {
                         slot.destination = p_high_cut_new;
+                    } else if slot.destination == p_spread_old {
+                        *slot = jishyn_dsp::ModSlot::default();
                     } else if slot.destination == p_fb_old {
                         slot.destination = p_fb_new;
                     }
@@ -546,6 +549,15 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                         if is_legacy_chorus_slot(patch, bus_idx, suffix) {
                             let pfx = fx_slot_prefix(bus_idx);
                             return match field {
+                                "fx_p1_" => {
+                                    let old_rate_n = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p1_{suffix}"),
+                                        0.35,
+                                    );
+                                    let old_hz = 0.05 * 100.0_f32.powf(old_rate_n);
+                                    (old_hz / 10.0).clamp(0.0, 1.0).sqrt()
+                                }
                                 "fx_p3_" => {
                                     let old_dim = read_patch_norm_or(
                                         patch,

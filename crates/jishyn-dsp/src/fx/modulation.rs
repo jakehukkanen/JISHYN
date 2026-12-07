@@ -6,7 +6,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use crate::filter::fast_tanh;
 use crate::oversample::{Biquad, BiquadCoeffs};
 
-const CHORUS_BUF_LEN: usize = 4096;
+const CHORUS_BUF_LEN: usize = 8192;
 const MAX_FLANGE_SAMPLES: usize = 4096;
 const MAX_DELAY_SAMPLES: usize = 96_000;
 const REVERB_COMB_LEN: usize = 4096;
@@ -300,20 +300,18 @@ impl ChorusStereo {
         sync: bool,
         tempo_bpm: f32,
     ) -> (f32, f32, f32) {
-        if track_idle(&mut self.idle_samples, in_l, in_r) {
-            if !self.dirty {
-                return (0.0, 0.0, 0.0);
-            }
-            if self.idle_samples > (CHORUS_BUF_LEN as u32 + 64) {
-                self.reset();
-                return (0.0, 0.0, 0.0);
-            }
+        if track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
+            return (0.0, 0.0, 0.0);
         }
 
         let rate_hz = if sync {
             let idx = chorus_sync_index(p[0]);
             let beats = CHORUS_SYNC_BEATS[idx];
-            let bpm = tempo_bpm.clamp(20.0, 300.0);
+            let bpm = if tempo_bpm.is_finite() {
+                tempo_bpm.clamp(20.0, 300.0)
+            } else {
+                120.0
+            };
             (bpm / 60.0) / beats
         } else {
             chorus_rate_hz(p[0])
@@ -355,6 +353,17 @@ impl ChorusStereo {
         self.fb_r = flush_denormal(wet_raw_r);
 
         let (wet_l, wet_r) = self.eq.process(wet_raw_l, wet_raw_r, low_cut, high_cut);
+
+        if wet_raw_l.abs() >= 1e-8
+            || wet_raw_r.abs() >= 1e-8
+            || wet_l.abs() >= 1e-8
+            || wet_r.abs() >= 1e-8
+        {
+            self.idle_samples = 0;
+        } else if self.idle_samples > (CHORUS_BUF_LEN as u32 + 64) {
+            self.reset();
+            return (0.0, 0.0, 0.0);
+        }
 
         self.write_pos = (self.write_pos + 1) % CHORUS_BUF_LEN;
         let out_l = in_l + (wet_l - in_l) * mix;
@@ -944,5 +953,45 @@ mod tests {
             energy += l * l + r * r;
         }
         assert!(energy > 1.0);
+
+        // NaN tempo_bpm falls back to 120 BPM without poisoning lfo_phase
+        let (l_nan, r_nan, act_nan) =
+            ch.process(0.25, -0.25, p_sync, [0.83, 0.4, 0.1, 0.9], true, f32::NAN);
+        assert!(l_nan.is_finite() && r_nan.is_finite() && act_nan.is_finite());
+
+        // High-feedback (95%) 20 ms chorus tail rings cleanly past CHORUS_BUF_LEN + 64 silent samples
+        ch.reset();
+        let p_tail = [0.0, 0.0, 1.0, 1.0]; // 0 Hz, 0% depth, 20 ms delay, 100% mix
+        let eq_tail = [1.0, 1.0, 0.0, 1.0]; // 20 ms delay2, 95% feedback
+        let _ = ch.process(1.0, 1.0, p_tail, eq_tail, false, 120.0);
+        let mut tail_energy_after_idle_window = 0.0_f32;
+        for i in 0..(CHORUS_BUF_LEN + 2048) {
+            let (l, r, _act) = ch.process(0.0, 0.0, p_tail, eq_tail, false, 120.0);
+            assert!(l.is_finite() && r.is_finite());
+            if i > CHORUS_BUF_LEN + 128 {
+                tail_energy_after_idle_window += l * l + r * r;
+            }
+        }
+        assert!(
+            tail_energy_after_idle_window > 1e-3,
+            "high-feedback chorus tail should not be hard-cut at CHORUS_BUF_LEN + 64"
+        );
+
+        // 192 kHz max delay (20 ms + 6 ms = 26 ms = 4,992 samples) fits in CHORUS_BUF_LEN
+        let mut ch192 = ChorusStereo::new(192_000.0);
+        let p_192 = [0.0, 1.0, 1.0, 1.0]; // 20 ms + 6 ms * sin(90°) = 26 ms on R1
+        let _ = ch192.process(1.0, 1.0, p_192, [1.0, 0.0, 0.0, 1.0], false, 120.0);
+        let target_sample = (0.026 * 192_000.0_f32).round() as usize;
+        let mut peak_around_26ms = 0.0_f32;
+        for i in 1..=(target_sample + 32) {
+            let (_l, r, _act) = ch192.process(0.0, 0.0, p_192, [1.0, 0.0, 0.0, 1.0], false, 120.0);
+            if i >= target_sample - 4 && i <= target_sample + 4 {
+                peak_around_26ms = peak_around_26ms.max(r.abs());
+            }
+        }
+        assert!(
+            peak_around_26ms > 0.2,
+            "26 ms tap at 192 kHz should not be clipped by CHORUS_BUF_LEN"
+        );
     }
 }
