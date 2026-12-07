@@ -100,7 +100,7 @@ pub fn build_reverb_fx_unit_body<L, R, Params, U, FScope>(
                 .height(Pixels(tokens::PILL_H));
             }
         })
-        .col_between(Pixels(2.0))
+        .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
         .height(Pixels(tokens::PILL_H));
 
