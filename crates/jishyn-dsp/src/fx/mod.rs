@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::adaa::TanhAdaa2;
 use crate::filter::{FilterMode, FilterParams};
-use crate::mod_matrix::{ModDestination, ModUiTelemetry, NUM_MOD_DESTS};
+use crate::mod_matrix::{FxScopeAccum, ModDestination, ModUiTelemetry, NUM_MOD_DESTS};
 use crate::oversample::{Biquad, BiquadCoeffs, Oversampler4x};
 use crate::waveshaper::DistortionMode;
 
@@ -63,8 +63,6 @@ pub const NUM_FX_BUSES: usize = 3;
 pub const NUM_FX_SLOTS: usize = 30;
 pub const MAX_FX_STACK: usize = 4;
 
-const SCOPE_HZ: f32 = 150.0;
-
 #[inline]
 pub(crate) fn flush_denormal(x: f32) -> f32 {
     if x.is_finite() && x.abs() >= 1e-24 {
@@ -104,8 +102,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 struct FxBusState {
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
-    scope_accum: [(f32, f32, f32, usize); NUM_FX_SLOTS],
-    scope_samples_per_col: usize,
+    scope_accum: [FxScopeAccum; NUM_FX_SLOTS],
 }
 
 impl FxBusState {
@@ -118,14 +115,15 @@ impl FxBusState {
         Self {
             bus_idx,
             stages,
-            scope_accum: [(0.0, 0.0, 0.0, 0); NUM_FX_SLOTS],
-            scope_samples_per_col: (sr / SCOPE_HZ).round().max(1.0) as usize,
+            scope_accum: [FxScopeAccum::new(sr); NUM_FX_SLOTS],
         }
     }
 
     fn set_sample_rate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(1_000.0);
-        self.scope_samples_per_col = (sr / SCOPE_HZ).round().max(1.0) as usize;
+        for accum in &mut self.scope_accum {
+            accum.set_sample_rate(sr);
+        }
         for slot in self.stages.iter_mut() {
             for stage in slot.iter_mut() {
                 stage.set_sample_rate(sr);
@@ -139,7 +137,9 @@ impl FxBusState {
                 stage.reset();
             }
         }
-        self.scope_accum = [(0.0, 0.0, 0.0, 0); NUM_FX_SLOTS];
+        for accum in &mut self.scope_accum {
+            accum.reset();
+        }
     }
 
     /// Synchronously provisions all active engines for `bus` (call off the audio thread).
@@ -267,20 +267,12 @@ impl FxBusState {
 
         let post_peak = l.abs().max(r.abs());
         if let Some(tel) = telemetry {
-            let (ref mut acc_pre, ref mut acc_post, ref mut acc_act, ref mut cnt) =
-                self.scope_accum[slot_idx];
-            *acc_pre = acc_pre.max(pre_peak);
-            *acc_post = acc_post.max(post_peak);
-            *acc_act = acc_act.max(slot_activity);
-            *cnt += 1;
-            if *cnt >= self.scope_samples_per_col {
-                tel.fx_scope(self.bus_idx, slot_idx)
-                    .push(*acc_pre, *acc_post, *acc_act);
-                *acc_pre = 0.0;
-                *acc_post = 0.0;
-                *acc_act = 0.0;
-                *cnt = 0;
-            }
+            self.scope_accum[slot_idx].push_peaks(
+                pre_peak,
+                post_peak,
+                slot_activity,
+                tel.fx_scope(self.bus_idx, slot_idx),
+            );
         }
 
         (l, r)
@@ -368,8 +360,7 @@ struct SubBusProcessor {
     last_cutoff_hz: f32,
     last_sr: f32,
     idle_samples: u32,
-    scope_accum: (f32, f32, f32, usize),
-    scope_samples_per_col: usize,
+    scope_accum: FxScopeAccum,
 }
 
 impl SubBusProcessor {
@@ -384,8 +375,7 @@ impl SubBusProcessor {
             last_cutoff_hz: -1.0,
             last_sr: 0.0,
             idle_samples: 1024,
-            scope_accum: (0.0, 0.0, 0.0, 0),
-            scope_samples_per_col: (sr / SCOPE_HZ).round().max(1.0) as usize,
+            scope_accum: FxScopeAccum::new(sr),
         }
     }
 
@@ -393,7 +383,7 @@ impl SubBusProcessor {
         let sr = sample_rate.max(1_000.0);
         self.sample_rate = sr;
         self.last_sr = 0.0;
-        self.scope_samples_per_col = (sr / SCOPE_HZ).round().max(1.0) as usize;
+        self.scope_accum.set_sample_rate(sr);
     }
 
     fn reset(&mut self) {
@@ -405,25 +395,13 @@ impl SubBusProcessor {
         }
         self.last_cutoff_hz = -1.0;
         self.idle_samples = 1024;
-        self.scope_accum = (0.0, 0.0, 0.0, 0);
+        self.scope_accum.reset();
     }
 
     #[inline]
     fn push_scope(&mut self, telemetry: Option<&ModUiTelemetry>, pre: f32, post: f32, act: f32) {
         if let Some(tel) = telemetry {
-            let (ref mut acc_pre, ref mut acc_post, ref mut acc_act, ref mut cnt) =
-                self.scope_accum;
-            *acc_pre = acc_pre.max(pre);
-            *acc_post = acc_post.max(post);
-            *acc_act = acc_act.max(act);
-            *cnt += 1;
-            if *cnt >= self.scope_samples_per_col {
-                tel.sub_scope.push(*acc_pre, *acc_post, *acc_act);
-                *acc_pre = 0.0;
-                *acc_post = 0.0;
-                *acc_act = 0.0;
-                *cnt = 0;
-            }
+            self.scope_accum.push_peaks(pre, post, act, &tel.sub_scope);
         }
     }
 
@@ -451,7 +429,7 @@ impl SubBusProcessor {
                 && let Some(tel) = telemetry
             {
                 tel.sub_scope.clear();
-                self.scope_accum = (0.0, 0.0, 0.0, 0);
+                self.scope_accum.reset();
             }
             return (0.0, 0.0);
         }

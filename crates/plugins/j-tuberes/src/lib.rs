@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use jishyn_dsp::fx::tube_resonator::TubeResonatorStereo;
-use jishyn_dsp::mod_matrix::FxScopeRing;
+use jishyn_dsp::mod_matrix::{FxScopeAccum, FxScopeRing};
 use jishyn_dsp::{FxSlotParams, FxType, MAX_FX_STACK};
 use jishyn_ui::fx_units::fx_slot_float_param;
 use nih_plug::prelude::*;
@@ -116,7 +116,7 @@ pub struct JTubeResPlugin {
     pub params: Arc<JTubeResParams>,
     dsp: Box<[TubeResonatorStereo; MAX_FX_STACK]>,
     pub scope_ring: Arc<FxScopeRing>,
-    scope_decim: u32,
+    scope_accum: FxScopeAccum,
 }
 
 impl Default for JTubeResPlugin {
@@ -125,7 +125,7 @@ impl Default for JTubeResPlugin {
             params: Arc::new(JTubeResParams::default()),
             dsp: Box::new(std::array::from_fn(|_| TubeResonatorStereo::new(44_100.0))),
             scope_ring: Arc::new(FxScopeRing::default()),
-            scope_decim: 0,
+            scope_accum: FxScopeAccum::new(44_100.0),
         }
     }
 }
@@ -171,7 +171,8 @@ impl Plugin for JTubeResPlugin {
             stage.set_sample_rate(buffer_config.sample_rate);
             stage.reset();
         }
-        self.scope_decim = 0;
+        self.scope_accum.set_sample_rate(buffer_config.sample_rate);
+        self.scope_accum.reset();
         true
     }
 
@@ -179,7 +180,7 @@ impl Plugin for JTubeResPlugin {
         for stage in self.dsp.iter_mut() {
             stage.reset();
         }
-        self.scope_decim = 0;
+        self.scope_accum.reset();
     }
 
     fn process(
@@ -231,12 +232,8 @@ impl Plugin for JTubeResPlugin {
             *s_l = out_l;
             *s_r = out_r;
 
-            self.scope_decim = self.scope_decim.wrapping_add(1);
-            if self.scope_decim & 127 == 0 {
-                let pre_mono = 0.5 * (in_l.abs() + in_r.abs());
-                let post_mono = 0.5 * (out_l.abs() + out_r.abs());
-                self.scope_ring.push(pre_mono, post_mono, act);
-            }
+            self.scope_accum
+                .push_stereo(in_l, in_r, out_l, out_r, act, &self.scope_ring);
         }
 
         ProcessStatus::Normal

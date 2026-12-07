@@ -5,7 +5,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use jishyn_dsp::fx::modulation::ReverbStereo;
-use jishyn_dsp::mod_matrix::FxScopeRing;
 use jishyn_dsp::{FxSlotParams, FxType, MAX_FX_STACK};
 use jishyn_ui::fx_units::fx_slot_float_param;
 use nih_plug::prelude::*;
@@ -93,8 +92,6 @@ impl Default for JReverbParams {
 pub struct JReverbPlugin {
     pub params: Arc<JReverbParams>,
     dsp: Box<[ReverbStereo; MAX_FX_STACK]>,
-    pub scope_ring: Arc<FxScopeRing>,
-    scope_decim: u32,
 }
 
 impl Default for JReverbPlugin {
@@ -102,8 +99,6 @@ impl Default for JReverbPlugin {
         Self {
             params: Arc::new(JReverbParams::default()),
             dsp: Box::new(std::array::from_fn(|_| ReverbStereo::new(44_100.0))),
-            scope_ring: Arc::new(FxScopeRing::default()),
-            scope_decim: 0,
         }
     }
 }
@@ -135,7 +130,6 @@ impl Plugin for JReverbPlugin {
         editor::create(
             self.params.clone(),
             self.params.editor_state.clone(),
-            self.scope_ring.clone(),
         )
     }
 
@@ -149,7 +143,6 @@ impl Plugin for JReverbPlugin {
             stage.set_sample_rate(buffer_config.sample_rate);
             stage.reset();
         }
-        self.scope_decim = 0;
         true
     }
 
@@ -157,7 +150,6 @@ impl Plugin for JReverbPlugin {
         for stage in self.dsp.iter_mut() {
             stage.reset();
         }
-        self.scope_decim = 0;
     }
 
     fn process(
@@ -197,7 +189,7 @@ impl Plugin for JReverbPlugin {
                 continue;
             };
             let (in_l, in_r) = (*s_l, *s_r);
-            let (out_l, out_r, act) = if enabled {
+            let (out_l, out_r, _) = if enabled {
                 let mut cur_l = in_l;
                 let mut cur_r = in_r;
                 let mut max_act = 0.0_f32;
@@ -213,13 +205,6 @@ impl Plugin for JReverbPlugin {
             };
             *s_l = out_l;
             *s_r = out_r;
-
-            self.scope_decim = self.scope_decim.wrapping_add(1);
-            if self.scope_decim & 127 == 0 {
-                let pre_mono = 0.5 * (in_l.abs() + in_r.abs());
-                let post_mono = 0.5 * (out_l.abs() + out_r.abs());
-                self.scope_ring.push(pre_mono, post_mono, act);
-            }
         }
 
         ProcessStatus::Normal

@@ -5,7 +5,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use jishyn_dsp::fx::utility::UtilityStereo;
-use jishyn_dsp::mod_matrix::FxScopeRing;
 use jishyn_dsp::{FxType, MAX_FX_STACK, UTILITY_WIDTH_DEFAULT_NORM};
 use jishyn_ui::fx_units::fx_slot_float_param;
 use nih_plug::prelude::*;
@@ -69,8 +68,6 @@ impl Default for JUtilityParams {
 pub struct JUtilityPlugin {
     pub params: Arc<JUtilityParams>,
     dsp: Box<[UtilityStereo; MAX_FX_STACK]>,
-    pub scope_ring: Arc<FxScopeRing>,
-    scope_decim: u32,
 }
 
 impl Default for JUtilityPlugin {
@@ -78,8 +75,6 @@ impl Default for JUtilityPlugin {
         Self {
             params: Arc::new(JUtilityParams::default()),
             dsp: Box::new(std::array::from_fn(|_| UtilityStereo::new(44_100.0))),
-            scope_ring: Arc::new(FxScopeRing::default()),
-            scope_decim: 0,
         }
     }
 }
@@ -111,7 +106,6 @@ impl Plugin for JUtilityPlugin {
         editor::create(
             self.params.clone(),
             self.params.editor_state.clone(),
-            self.scope_ring.clone(),
         )
     }
 
@@ -125,7 +119,6 @@ impl Plugin for JUtilityPlugin {
             stage.set_sample_rate(buffer_config.sample_rate);
             stage.reset();
         }
-        self.scope_decim = 0;
         true
     }
 
@@ -133,7 +126,6 @@ impl Plugin for JUtilityPlugin {
         for stage in self.dsp.iter_mut() {
             stage.reset();
         }
-        self.scope_decim = 0;
     }
 
     fn process(
@@ -164,7 +156,7 @@ impl Plugin for JUtilityPlugin {
                 continue;
             };
             let (in_l, in_r) = (*s_l, *s_r);
-            let (out_l, out_r, act) = if enabled {
+            let (out_l, out_r, _) = if enabled {
                 let mut cur_l = in_l;
                 let mut cur_r = in_r;
                 let mut max_act = 0.0_f32;
@@ -180,13 +172,6 @@ impl Plugin for JUtilityPlugin {
             };
             *s_l = out_l;
             *s_r = out_r;
-
-            self.scope_decim = self.scope_decim.wrapping_add(1);
-            if self.scope_decim & 127 == 0 {
-                let pre_mono = 0.5 * (in_l.abs() + in_r.abs());
-                let post_mono = 0.5 * (out_l.abs() + out_r.abs());
-                self.scope_ring.push(pre_mono, post_mono, act);
-            }
         }
 
         ProcessStatus::Normal
@@ -257,9 +242,12 @@ mod tests {
             assert_eq!(act, 0.0);
         }
 
-        // Verify window sizing stays aligned with FxType::Utility design token
+        // Verify window sizing stays aligned with scopeless Utility design token
         let (w, h) = editor::utility_window_size();
-        assert!(w >= jishyn_ui::tokens::FX_UNIT_W as u32);
-        assert!(h > jishyn_ui::tokens::fx_unit_scope_height(jishyn_dsp::FxType::Utility) as u32);
+        assert_eq!((w, h), (224, 268));
+        assert_eq!(
+            jishyn_ui::tokens::fx_unit_scope_height(jishyn_dsp::FxType::Utility),
+            0.0
+        );
     }
 }

@@ -1,12 +1,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
-use jishyn_dsp::{utility_width_from_norm, FxType, UTILITY_WIDTH_DEFAULT_NORM};
+use jishyn_dsp::{utility_width_from_norm, UTILITY_WIDTH_DEFAULT_NORM};
 use jishyn_ui::controls::bold_label;
 use jishyn_ui::fx_units::{build_utility_fx_unit_body, UtilityUnitParams};
 use jishyn_ui::preview::render_ui_to_png;
-use jishyn_ui::scopes::FxSlotScopeSnapshot;
 use jishyn_ui::theme;
 use jishyn_ui::widgets::{KnobDimExt, LedToggleSwitch, RotaryKnob};
 use jishyn_ui::{tokens, NoopGuiContext, UiShellState};
@@ -119,12 +117,6 @@ fn main() -> Result<(), String> {
     let pal = theme::find_theme_by_name(&theme_name);
     let scale = (scale_pct as f64) / 100.0;
     let params = Arc::new(DemoParams::default());
-    let ring = Arc::new(FxScopeRing::default());
-    for i in 0..FX_SCOPE_LEN {
-        let phase = (i as f32 / FX_SCOPE_LEN as f32) * std::f32::consts::TAU * 2.0;
-        let env = (0.35 + 0.45 * phase.sin().abs()).clamp(0.0, 1.0);
-        ring.push(env * 0.85, env, 0.55);
-    }
 
     let (w, h) = match element.as_str() {
         "knob-states" => (220, 96),
@@ -192,9 +184,7 @@ fn main() -> Result<(), String> {
             }
             _ => {
                 let p_card = params.clone();
-                let p_scope = params.clone();
                 let g_card = Arc::new(NoopGuiContext);
-                let r_scope = ring.clone();
                 VStack::new(cx, move |cx| {
                     HStack::new(cx, |cx| {
                         LedToggleSwitch::new(
@@ -223,27 +213,6 @@ fn main() -> Result<(), String> {
                         g_card,
                         DemoUtilityParams,
                         None,
-                        move || {
-                            let mut pre = [0.0_f32; FX_SCOPE_LEN];
-                            let mut post = [0.0_f32; FX_SCOPE_LEN];
-                            let act = r_scope.read_snapshot(&mut pre, &mut post);
-                            FxSlotScopeSnapshot {
-                                enabled: p_scope.enabled.value(),
-                                fx_type: FxType::Utility,
-                                eff_p: [
-                                    p_scope.width.value(),
-                                    p_scope.pan.value(),
-                                    p_scope.gain.value(),
-                                    p_scope.mix.value(),
-                                ],
-                                utility_inv_l: p_scope.inv_l.value(),
-                                utility_inv_r: p_scope.inv_r.value(),
-                                pre,
-                                post,
-                                activity: act,
-                                ..FxSlotScopeSnapshot::default()
-                            }
-                        },
                         tokens::KNOB_FX_UNIT_2X2,
                     );
                 })

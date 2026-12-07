@@ -9,7 +9,6 @@ use nih_plug::prelude::{BoolParam, FloatParam, GuiContext, ParamSetter};
 use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::bold_label;
-use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
@@ -281,63 +280,69 @@ pub(crate) fn build_overlay_bool_pill<L, Params, FPick>(
     .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H));
 }
 
-/// Shared `Utility` FX Unit body (`ZStack` stereo cone scope + `Ø L`/`Ø R` corner pills + 4-knob footer),
+/// Shared `Utility` FX Unit body (`20 px` `Ø L`/`Ø R` toggle strip + `2×2` knob footer),
 /// used identically by both `JISHYN`'s 3-lane FX rack and the standalone `j-utility` plugin.
 #[allow(clippy::too_many_arguments)]
-pub fn build_utility_fx_unit_body<L, Params, U, FScope>(
+pub fn build_utility_fx_unit_body<L, Params, U>(
     cx: &mut Context,
     params_lens: L,
     params: Arc<Params>,
     gui_context: Arc<dyn GuiContext>,
     unit_params: U,
     mod_targets: Option<([ModDestination; 4], Arc<dyn ModUiHost>, u8)>,
-    scope_provider: FScope,
     knob_sz: f32,
 ) where
     L: Lens<Target = Arc<Params>> + Clone,
     Params: Send + Sync + 'static,
     U: UtilityUnitParams<Params>,
-    FScope: Fn() -> FxSlotScopeSnapshot + Send + Sync + 'static,
 {
-    let scope_h = tokens::fx_unit_scope_height(FxType::Utility);
     let defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::Utility);
 
-    let lens_scope = params_lens.clone();
-    let p_scope = params.clone();
-    let g_scope = gui_context;
+    let lens_strip = params_lens.clone();
+    let p_strip = params.clone();
+    let g_strip = gui_context;
 
     VStack::new(cx, move |cx| {
-        // Scope ZStack with translucent corner Ø L / Ø R buttons
-        ZStack::new(cx, move |cx| {
-            FxSlotVisualizer::new(cx, scope_provider)
-                .hoverable(false)
-                .width(Stretch(1.0))
-                .height(Stretch(1.0));
-
-            HStack::new(cx, move |cx| {
-                build_overlay_bool_pill(
+        // 20 px Ø L / Ø R phase-invert toggle strip (replaces removed Utility scope)
+        HStack::new(cx, move |cx| {
+            for (label, is_right) in [("Ø L", false), ("Ø R", true)] {
+                let p_btn = p_strip.clone();
+                let g_btn = g_strip.clone();
+                Button::new(
                     cx,
-                    lens_scope.clone(),
-                    p_scope.clone(),
-                    g_scope.clone(),
-                    "Ø L",
-                    move |p: &Arc<Params>| unit_params.inv_l(p),
-                );
-                Element::new(cx).width(Stretch(1.0)).hoverable(false);
-                build_overlay_bool_pill(cx, lens_scope, p_scope, g_scope, "Ø R", move |p: &Arc<Params>| {
-                    unit_params.inv_r(p)
-                });
-            })
-            .col_between(Pixels(tokens::SPACE_SM))
-            .position_type(PositionType::SelfDirected)
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H))
-            .top(Pixels(tokens::SPACE_SM))
-            .left(Pixels(tokens::SPACE_SM))
-            .right(Pixels(tokens::SPACE_SM));
+                    move |cx| {
+                        let setter = ParamSetter::new(g_btn.as_ref());
+                        let p = if is_right {
+                            unit_params.inv_r(&p_btn)
+                        } else {
+                            unit_params.inv_l(&p_btn)
+                        };
+                        let next = !p.value();
+                        setter.begin_set_parameter(p);
+                        setter.set_parameter(p, next);
+                        setter.end_set_parameter(p);
+                        cx.emit(UiKitEvent::ModUiChanged);
+                    },
+                    move |cx| bold_label(cx, label, "fx-subtab-lbl").hoverable(false),
+                )
+                .class("fx-mb-side-btn")
+                .toggle_class(
+                    "fx-subtab-active",
+                    lens_strip.clone().map(move |p| {
+                        if is_right {
+                            unit_params.inv_r(p).value()
+                        } else {
+                            unit_params.inv_l(p).value()
+                        }
+                    }),
+                )
+                .width(Stretch(1.0))
+                .height(Pixels(tokens::CONTROL_H));
+            }
         })
+        .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
-        .height(Pixels(scope_h));
+        .height(Pixels(tokens::CONTROL_H));
 
         // 2×2 knob grid: WIDTH, PAN, GAIN, MIX
         simple_units::build_2x2_knob_grid(

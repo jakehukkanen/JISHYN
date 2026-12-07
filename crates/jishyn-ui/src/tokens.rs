@@ -85,8 +85,7 @@ pub const FX_UNIT_SEAM_H: f32 = 6.0;
 pub const FX_UNIT_DRAG_REMOVE_MARGIN: f32 = 28.0;
 pub const FX_PICKER_W: f32 = 276.0;
 pub const FX_CTX_MENU_W: f32 = 182.0;
-pub const FX_UNIT_SCOPE_COMPACT_H: f32 = 44.0;
-pub const FX_UNIT_SCOPE_H: f32 = 58.0;
+pub const FX_UNIT_SCOPE_H: f32 = 64.0;
 pub const FX_UNIT_SCOPE_TALL_H: f32 = 80.0;
 pub const FX_UNIT_OVERLAY_PILL_H: f32 = 17.0;
 pub const FX_UNIT_OVERLAY_PILL_W: f32 = 30.0;
@@ -104,19 +103,15 @@ pub const STANDALONE_FX_HEADER_H: f32 = 34.0;
 #[inline]
 pub const fn fx_unit_scope_height(fx_type: FxType) -> f32 {
     match fx_type {
-        FxType::Off => 0.0,
-        FxType::Utility | FxType::JSatClipper | FxType::Distortion => FX_UNIT_SCOPE_COMPACT_H,
-        FxType::Filter
+        FxType::Off | FxType::Utility | FxType::Chorus | FxType::Delay | FxType::Reverb => 0.0,
+        FxType::JSatClipper
         | FxType::Limiter
-        | FxType::Reverb
+        | FxType::Filter
+        | FxType::MultibandDist
+        | FxType::Distortion
         | FxType::TubeResonator
-        | FxType::MultibandDist => FX_UNIT_SCOPE_TALL_H,
-        FxType::Chorus
-        | FxType::Flanger
-        | FxType::Phaser
-        | FxType::Delay
-        | FxType::Ott
-        | FxType::Diopser => FX_UNIT_SCOPE_H,
+        | FxType::Diopser => FX_UNIT_SCOPE_TALL_H,
+        FxType::Ott | FxType::Flanger | FxType::Phaser => FX_UNIT_SCOPE_H,
     }
 }
 
@@ -138,9 +133,9 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
         // Plain 4-knob 2x2 grid (150 - 40 = 110)
-        FxType::Utility | FxType::JSatClipper | FxType::Ott => grid_2x2_delta,
-        // 4-knob 2x2 grid + 20 px context dropdown strip (20 + 4 + 110 = 134)
-        FxType::Distortion | FxType::Diopser | FxType::Filter => {
+        FxType::JSatClipper | FxType::Ott => grid_2x2_delta,
+        // 4-knob 2x2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
+        FxType::Utility | FxType::Distortion | FxType::Diopser | FxType::Filter => {
             ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
         // 8-knob 2-tab 2x2 grid + 18 px tab bar (18 + 4 + 110 = 132)
@@ -157,13 +152,15 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         }
         FxType::Off => 0,
     };
-    // Header bar (34) + chassis top/bottom padding (20) + card padding (12) + card header (18)
-    // + 2 gaps (8) + scope + knob row (40) + extra_h + bottom margin
+    let scope_gap = if scope_h > 0 { SPACE_SM as u32 } else { 0 };
+    // Header bar (34) + chassis top/bottom padding (20) + card padding (12) + card header (20)
+    // + scope (if any) + body gaps + knob row (40) + extra_h + bottom margin
     let h = (STANDALONE_FX_HEADER_H as u32)
         + 20
         + (CARD_PAD as u32 * 2)
         + (FX_UNIT_HEADER_H as u32)
-        + (SPACE_SM as u32 * 2)
+        + (SPACE_SM as u32)
+        + scope_gap
         + scope_h
         + (FX_UNIT_KNOB_ROW_H as u32)
         + extra_h

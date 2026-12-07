@@ -32,163 +32,50 @@ pub fn paint_time_fx_scope(
     let ih = (bounds.h - 2.0 * pad_y).max(1.0);
     let bottom = iy + ih;
 
-    let p1 = snap.eff_p[0].clamp(0.0, 1.0);
     let p2 = snap.eff_p[1].clamp(0.0, 1.0);
     let p3 = snap.eff_p[2].clamp(0.0, 1.0);
-    let p7 = snap.eff_eq[2].clamp(0.0, 1.0);
 
-    match snap.fx_type {
-        FxType::Delay => {
-            let spacing = (0.08 + p1 * 0.14) * iw;
-            let fb = 0.25 + p2 * 0.65;
-            let mut amp = ih * 0.85;
-            let mut x = ix + 4.0 * dpx;
-            while x < ix + iw && amp > 2.0 * dpx {
-                let mut tap = vg::Path::new();
-                tap.move_to(x, bottom);
-                tap.line_to(x, bottom - amp);
-                let alpha = if p7 > 0.2 { 155 } else { 130 };
-                let mut tp = vg::Paint::color(vg::Color::rgba(
-                    ar,
-                    ag,
-                    ab,
-                    if enabled { alpha } else { 55 },
-                ));
-                tp.set_line_width(2.0 * dpx);
-                canvas.stroke_path(&tap, &tp);
-                x += spacing;
-                amp *= fb;
-            }
-        }
-        FxType::Reverb => {
-            let predelay_x = p7 * 0.22 * iw;
-            let span = (iw - predelay_x).max(1.0);
-            let mut tail = vg::Path::new();
-            let mut top_line = vg::Path::new();
-            tail.move_to(ix + predelay_x, bottom);
-            if snap.reverb_freeze {
-                let y = bottom - 0.72 * ih;
-                tail.line_to(ix + predelay_x, y);
-                tail.line_to(ix + iw, y);
-                top_line.move_to(ix + predelay_x, y);
-                top_line.line_to(ix + iw, y);
+    if snap.fx_type == FxType::Phaser {
+        let poles = jishyn_dsp::phaser_pole_count(snap.phaser_poles_idx);
+        let notches = (poles / 2).max(1) as f32;
+        let fb_mag = jishyn_dsp::phaser_feedback(snap.eff_eq[0]).abs();
+        let mid_y = iy + ih * 0.38;
+        let amp = (0.24 + p2 * 0.22 + fb_mag * 0.26) * ih;
+        let sharpness = 3.0 + fb_mag * 5.0;
+        let center_shift = (p3 - 0.5) * 0.7;
+        let mut notch_curve = vg::Path::new();
+        let mut notch_fill = vg::Path::new();
+        notch_fill.move_to(ix, bottom);
+        let steps = 72usize;
+        for i in 0..steps {
+            let t = i as f32 / (steps - 1) as f32;
+            let phase = ((t - center_shift) * notches + 0.25) * std::f32::consts::PI;
+            let dip = 1.0 - phase.sin().abs().powf(sharpness);
+            let y = (mid_y + (0.65 - dip) * amp).clamp(iy, bottom);
+            let x = ix + t * iw;
+            notch_fill.line_to(x, y);
+            if i == 0 {
+                notch_curve.move_to(x, y);
             } else {
-                let rt60_s = jishyn_dsp::reverb_decay_secs(p1);
-                let decay = (2.5 / rt60_s.sqrt()).clamp(0.15, 8.0);
-                let size_amp = 0.45 + p2 * 0.50;
-                for i in 0..32 {
-                    let t = i as f32 / 31.0;
-                    let env = (-t * decay).exp() * size_amp;
-                    let x = ix + predelay_x + t * span;
-                    let y = bottom - env.clamp(0.0, 1.0) * ih;
-                    tail.line_to(x, y);
-                    if i == 0 {
-                        top_line.move_to(x, y);
-                    } else {
-                        top_line.line_to(x, y);
-                    }
-                }
+                notch_curve.line_to(x, y);
             }
-            tail.line_to(ix + iw, bottom);
-            tail.close();
-            paint_vertical_gradient_fill(
-                canvas,
-                &tail,
-                ix,
-                iy,
-                bottom,
-                (ar, ag, ab),
-                if enabled { 36 } else { 12 },
-                if enabled { 6 } else { 2 },
-            );
-            let mut lp = vg::Paint::color(vg::Color::rgba(
-                ar,
-                ag,
-                ab,
-                if enabled { 190 } else { 70 },
-            ));
-            lp.set_line_width(1.6 * dpx);
-            canvas.stroke_path(&top_line, &lp);
         }
-        FxType::Chorus => {
-            let mid_y = iy + ih * 0.5;
-            let cycles = if snap.chorus_sync {
-                1.0 + (jishyn_dsp::chorus_sync_index(p1) as f32) * 0.5
-            } else {
-                1.0 + p1 * 3.5
-            };
-            let amp = (0.10 + p2 * 0.34) * ih;
-            let tap1_off = (p3 - 0.5) * 0.16 * ih;
-            let tap2_off = (snap.eff_eq[0].clamp(0.0, 1.0) - 0.5) * 0.16 * ih;
-            let mut lfo1 = vg::Path::new();
-            let mut lfo2 = vg::Path::new();
-            for i in 0..48 {
-                let t = i as f32 / 47.0;
-                let phase = t * cycles * std::f32::consts::TAU;
-                let y1 = (mid_y + tap1_off + phase.sin() * amp).clamp(iy + 2.0 * dpx, bottom - 2.0 * dpx);
-                let y2 = (mid_y + tap2_off + (phase + std::f32::consts::FRAC_PI_2).sin() * amp)
-                    .clamp(iy + 2.0 * dpx, bottom - 2.0 * dpx);
-                let x = ix + t * iw;
-                if i == 0 {
-                    lfo1.move_to(x, y1);
-                    lfo2.move_to(x, y2);
-                } else {
-                    lfo1.line_to(x, y1);
-                    lfo2.line_to(x, y2);
-                }
-            }
-            let mut lp2 =
-                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 70 } else { 30 }));
-            lp2.set_line_width(1.0 * dpx);
-            canvas.stroke_path(&lfo2, &lp2);
-            let mut lp1 =
-                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 125 } else { 55 }));
-            lp1.set_line_width(1.25 * dpx);
-            canvas.stroke_path(&lfo1, &lp1);
-        }
-        FxType::Phaser => {
-            let poles = jishyn_dsp::phaser_pole_count(snap.phaser_poles_idx);
-            let notches = (poles / 2).max(1) as f32;
-            let fb_mag = jishyn_dsp::phaser_feedback(snap.eff_eq[0]).abs();
-            let mid_y = iy + ih * 0.38;
-            let amp = (0.24 + p2 * 0.22 + fb_mag * 0.26) * ih;
-            let sharpness = 3.0 + fb_mag * 5.0;
-            let center_shift = (p3 - 0.5) * 0.7;
-            let mut notch_curve = vg::Path::new();
-            let mut notch_fill = vg::Path::new();
-            notch_fill.move_to(ix, bottom);
-            let steps = 72usize;
-            for i in 0..steps {
-                let t = i as f32 / (steps - 1) as f32;
-                let phase = ((t - center_shift) * notches + 0.25) * std::f32::consts::PI;
-                let dip = 1.0 - phase.sin().abs().powf(sharpness);
-                let y = (mid_y + (0.65 - dip) * amp).clamp(iy, bottom);
-                let x = ix + t * iw;
-                notch_fill.line_to(x, y);
-                if i == 0 {
-                    notch_curve.move_to(x, y);
-                } else {
-                    notch_curve.line_to(x, y);
-                }
-            }
-            notch_fill.line_to(ix + iw, bottom);
-            notch_fill.close();
-            paint_vertical_gradient_fill(
-                canvas,
-                &notch_fill,
-                ix,
-                iy,
-                bottom,
-                (ar, ag, ab),
-                if enabled { 30 } else { 10 },
-                if enabled { 4 } else { 2 },
-            );
-            let mut np =
-                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 130 } else { 55 }));
-            np.set_line_width(1.25 * dpx);
-            canvas.stroke_path(&notch_curve, &np);
-        }
-        _ => {}
+        notch_fill.line_to(ix + iw, bottom);
+        notch_fill.close();
+        paint_vertical_gradient_fill(
+            canvas,
+            &notch_fill,
+            ix,
+            iy,
+            bottom,
+            (ar, ag, ab),
+            if enabled { 30 } else { 10 },
+            if enabled { 4 } else { 2 },
+        );
+        let mut np =
+            vg::Paint::color(vg::Color::rgba(ar, ag, ab, if enabled { 130 } else { 55 }));
+        np.set_line_width(1.25 * dpx);
+        canvas.stroke_path(&notch_curve, &np);
     }
 
     paint_filled_waveform_trace(
@@ -209,8 +96,7 @@ pub fn paint_time_fx_scope(
     paint_scope_border(canvas, bounds, dpx, radius, pal, enabled);
 }
 
-/// Renders Utility's live stereo-field Mid/Side trapezoid (`WIDTH` cone, `PAN` tilt, `GAIN` height,
-/// and `Ø L` / `Ø R` phase inversion indicators).
+/// Renders Flanger's animated L/R comb-filter frequency response and stereo LFO phase dial.
 pub fn paint_flanger_scope(
     canvas: &mut Canvas,
     bounds: BoundingBox,

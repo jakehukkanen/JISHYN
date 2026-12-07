@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
     build_standalone_fx_shell, build_tabbed_fx_unit_body, create_standalone_fx_editor,
@@ -72,7 +71,6 @@ pub fn build_delay_ui(
     cx: &mut Context,
     params: Arc<JDelayParams>,
     _gui_context: Arc<dyn GuiContext>,
-    scope_ring: Arc<FxScopeRing>,
     initial_theme: ThemePalette,
     initial_scale_pct: u32,
     initial_tab: u8,
@@ -92,8 +90,6 @@ pub fn build_delay_ui(
         initial_scale_pct,
         persist_settings,
         move |cx| {
-            let p_scope = p_body.clone();
-            let ring = scope_ring.clone();
             build_tabbed_fx_unit_body(
                 cx,
                 FxType::Delay,
@@ -105,32 +101,7 @@ pub fn build_delay_ui(
                 StandaloneDelayParams,
                 tab_host.clone(),
                 None,
-                move || {
-                    let mut pre = [0.0_f32; FX_SCOPE_LEN];
-                    let mut post = [0.0_f32; FX_SCOPE_LEN];
-                    let act = ring.read_snapshot(&mut pre, &mut post);
-                    FxSlotScopeSnapshot {
-                        enabled: p_scope.enabled.value(),
-                        fx_type: FxType::Delay,
-                        eff_p: [
-                            p_scope.time.value(),
-                            p_scope.feedback.value(),
-                            p_scope.mod_amt.value(),
-                            p_scope.mix.value(),
-                        ],
-                        eff_eq: [
-                            p_scope.low_cut.value(),
-                            p_scope.high_cut.value(),
-                            p_scope.ping_pong.value(),
-                            p_scope.width.value(),
-                        ],
-                        pre,
-                        post,
-                        activity: act,
-                        stack: p_scope.stack.value().clamp(1, 4) as u8,
-                        ..FxSlotScopeSnapshot::default()
-                    }
-                },
+                FxSlotScopeSnapshot::default,
                 tokens::KNOB_FX_UNIT_2X2,
             );
         },
@@ -140,14 +111,12 @@ pub fn build_delay_ui(
 pub fn create(
     params: Arc<JDelayParams>,
     editor_state: Arc<ViziaState>,
-    scope_ring: Arc<FxScopeRing>,
 ) -> Option<Box<dyn Editor>> {
     create_standalone_fx_editor(editor_state, move |cx, gui_context, pal, scale_pct| {
         build_delay_ui(
             cx,
             params.clone(),
             gui_context,
-            scope_ring.clone(),
             pal,
             scale_pct,
             0,

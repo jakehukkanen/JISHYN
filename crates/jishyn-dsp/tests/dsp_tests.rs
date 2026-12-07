@@ -4017,7 +4017,7 @@ fn fx_bus_c_8_slots_lane_routing_topologies_and_filter_bus_guards() {
     mod_bus_c[ModDestination::BusCPan.index()] = 0.8; // Pan hard right
     let mut attenuated_l = 0.0_f32;
     let mut panned_r = 0.0_f32;
-    for _ in 0..400 {
+    for _ in 0..1_024 {
         let (l, r) = bus_c_rack.process_buses_sample(
             (0.0, 0.0),
             (0.0, 0.0),
@@ -5248,4 +5248,53 @@ fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
         hi_damped < hi_bright * 0.5,
         "Expected HI DAMP=500 Hz (with DAMP=100%) to attenuate 6 kHz tail: bright={hi_bright}, damped={hi_damped}"
     );
+}
+
+#[test]
+fn fx_scope_accum_uniform_speed_and_peak_hold() {
+    use jishyn_dsp::{FxScopeAccum, FxScopeRing, FX_SCOPE_HZ, FX_SCOPE_LEN};
+
+    assert!((FX_SCOPE_HZ - 50.0).abs() < 1e-6);
+    let window_secs = FX_SCOPE_LEN as f32 / FX_SCOPE_HZ;
+    assert!((window_secs - 5.12).abs() < 1e-5);
+
+    assert_eq!(FxScopeAccum::calc_samples_per_col(44_100.0), 882);
+    assert_eq!(FxScopeAccum::calc_samples_per_col(48_000.0), 960);
+    assert_eq!(FxScopeAccum::calc_samples_per_col(96_000.0), 1_920);
+    assert_eq!(FxScopeAccum::calc_samples_per_col(192_000.0), 3_840);
+
+    // Verify peak-hold captures a 1-sample transient anywhere inside the 960-sample 48 kHz column
+    // and pushes exactly once at sample 960 (not before).
+    let mut accum = FxScopeAccum::new(48_000.0);
+    assert_eq!(accum.samples_per_col(), 960);
+    let ring = FxScopeRing::new();
+    let mut pre = [0.0_f32; FX_SCOPE_LEN];
+    let mut post = [0.0_f32; FX_SCOPE_LEN];
+
+    for i in 0..959 {
+        let s = if i == 123 { 0.95 } else { 0.0 };
+        let out = if i == 123 { 0.72 } else { 0.0 };
+        let act = if i == 123 { 0.40 } else { 0.0 };
+        accum.push_stereo(s, -s * 0.5, out, out * 0.5, act, &ring);
+    }
+    let act_before = ring.read_snapshot(&mut pre, &mut post);
+    assert_eq!(act_before, 0.0);
+    assert!(pre.iter().all(|&v| v == 0.0));
+
+    // 960th sample triggers the column push with held peaks.
+    accum.push_stereo(0.0, 0.0, 0.0, 0.0, 0.0, &ring);
+    let act_after = ring.read_snapshot(&mut pre, &mut post);
+    assert!((act_after - 0.40).abs() < 1e-6);
+    assert!((pre[FX_SCOPE_LEN - 1] - 0.95).abs() < 1e-6);
+    assert!((post[FX_SCOPE_LEN - 1] - 0.72).abs() < 1e-6);
+
+    // Next 960 silent samples push a zeroed column (old peaks did not leak).
+    for _ in 0..960 {
+        accum.push_stereo(0.0, 0.0, 0.0, 0.0, 0.0, &ring);
+    }
+    let act_next = ring.read_snapshot(&mut pre, &mut post);
+    assert_eq!(act_next, 0.0);
+    assert_eq!(pre[FX_SCOPE_LEN - 1], 0.0);
+    assert_eq!(post[FX_SCOPE_LEN - 1], 0.0);
+    assert!((pre[FX_SCOPE_LEN - 2] - 0.95).abs() < 1e-6);
 }
