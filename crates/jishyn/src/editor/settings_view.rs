@@ -315,6 +315,45 @@ pub(super) fn build_settings_view(
 
                 HStack::new(cx, |cx| {
                     HStack::new(cx, |cx| {
+                        bold_label(
+                            cx,
+                            UiData::show_osc_wt_tab.map(|on| {
+                                if *on {
+                                    "WT SCOPE TAB: ON"
+                                } else {
+                                    "WT SCOPE TAB: OFF"
+                                }
+                            }),
+                            "tab-btn-label",
+                        )
+                        .width(Auto)
+                        .height(Auto)
+                        .hoverable(false);
+                    })
+                    .class("tab-btn")
+                    .checked(UiData::show_osc_wt_tab)
+                    .on_press(|cx| cx.emit(UiEvent::ToggleOscWtTab))
+                    .width(Pixels(142.0))
+                    .height(Pixels(26.0))
+                    .top(Stretch(1.0))
+                    .bottom(Stretch(1.0));
+
+                    bold_label(
+                        cx,
+                        "Shows an optional [WT] live wavetable scope tab inside each oscillator card (saved to config.json; zero draw cost when off).",
+                        "setting-desc",
+                    )
+                    .width(Stretch(1.0))
+                    .height(Auto)
+                    .top(Stretch(1.0))
+                    .bottom(Stretch(1.0));
+                })
+                .col_between(Pixels(14.0))
+                .width(Stretch(1.0))
+                .height(Pixels(34.0));
+
+                HStack::new(cx, |cx| {
+                    HStack::new(cx, |cx| {
                         GearSizeKnob::new(cx)
                             .width(Pixels(28.0))
                             .height(Pixels(28.0))

@@ -632,6 +632,9 @@ pub struct OscPluginParams {
     #[id = "pitch"]
     pub pitch: FloatParam,
 
+    #[id = "coarse"]
+    pub coarse: FloatParam,
+
     #[id = "pitch_mode"]
     pub pitch_mode: EnumParam<PitchModeParam>,
 
@@ -707,6 +710,28 @@ impl OscPluginParams {
             .with_value_to_string(Arc::new(|val| {
                 let clean = if val.abs() < 0.0005 { 0.0 } else { val };
                 format!("{clean:.2}")
+            }))
+            .with_string_to_value(Arc::new(|s| {
+                s.trim().trim_end_matches("st").trim().parse::<f32>().ok()
+            })),
+            coarse: FloatParam::new(
+                "Coarse",
+                0.0,
+                FloatRange::Linear {
+                    min: -64.0,
+                    max: 64.0,
+                },
+            )
+            .with_unit(" st")
+            .with_value_to_string(Arc::new(|val| {
+                let clean = if val.abs() < 0.005 { 0.0 } else { val };
+                if clean == 0.0 {
+                    "0".to_string()
+                } else if (clean - clean.round()).abs() < 0.005 {
+                    format!("{clean:+.0}")
+                } else {
+                    format!("{clean:+.2}")
+                }
             }))
             .with_string_to_value(Arc::new(|s| {
                 s.trim().trim_end_matches("st").trim().parse::<f32>().ok()
@@ -831,6 +856,7 @@ impl OscPluginParams {
             wt_pos: self.wt_pos.value(),
             pitch_mode: self.pitch_mode.value().into(),
             pitch_semitones: self.pitch.value(),
+            coarse_semitones: self.coarse.value(),
             ratio: self.ratio.value().clamp(0.0, 32.0),
             hz_offset: self.hz_offset.value(),
             phase_offset: (self.phase.value() / 360.0).rem_euclid(1.0).fract(),

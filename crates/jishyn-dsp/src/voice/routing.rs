@@ -118,6 +118,9 @@ fn apply_osc_modulation(
     out.pitch_semitones = (out.pitch_semitones
         + mod_offsets[ModDestination::osc_pitch(idx).index()] * 96.0)
         .clamp(-48.0, 48.0);
+    out.coarse_semitones = (out.coarse_semitones
+        + mod_offsets[ModDestination::osc_coarse(idx).index()] * 128.0)
+        .clamp(-128.0, 128.0);
     out.ratio = (out.ratio + mod_offsets[ModDestination::osc_ratio(idx).index()] * 32.0).max(0.0);
     let d_hz = mod_offsets[ModDestination::osc_hz_offset(idx).index()];
     if d_hz.abs() > 1e-6 {
