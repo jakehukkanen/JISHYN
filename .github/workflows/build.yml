@@ -1,4 +1,4 @@
-name: Build VST3 & CLAP Plugins
+name: Build VST3, CLAP & AUv2 Plugins
 
 on:
   push:
@@ -60,12 +60,34 @@ jobs:
         run: cargo test --workspace
 
       - name: Build release plugin library
+        if: runner.os != 'macOS'
         env:
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
         run: cargo build --release -p jishyn
 
-      - name: Package VST3 & CLAP bundles (macOS)
+      - name: Bundle VST3 & CLAP plugins (macOS)
         if: runner.os == 'macOS'
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
+        run: cargo xtask bundle-all --release
+
+      - name: Checkout AUv2 wrapper SDKs (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p .auv2-sdks
+          git clone --depth 1 https://github.com/free-audio/clap-wrapper.git .auv2-sdks/clap-wrapper
+          git -C .auv2-sdks/clap-wrapper fetch --depth 1 origin c3a2531a5e66572b4246fc64271e2103d0de37bb
+          git -C .auv2-sdks/clap-wrapper checkout c3a2531a5e66572b4246fc64271e2103d0de37bb
+          git clone --depth 1 https://github.com/free-audio/clap.git .auv2-sdks/clap
+          git -C .auv2-sdks/clap fetch --depth 1 origin 195b42a004144fab0b3cf95e9c067187d15365b7
+          git -C .auv2-sdks/clap checkout 195b42a004144fab0b3cf95e9c067187d15365b7
+          git clone --depth 1 https://github.com/apple/AudioUnitSDK.git .auv2-sdks/AudioUnitSDK
+          git -C .auv2-sdks/AudioUnitSDK fetch --depth 1 origin 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9
+          git -C .auv2-sdks/AudioUnitSDK checkout 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9
+
+      - name: Configure & build AUv2 components (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             FULL_VERSION="${GITHUB_REF_NAME#v}"
@@ -80,46 +102,47 @@ jobs:
           fi
           echo "Bundle version: $BUNDLE_VERSION (from '$FULL_VERSION')"
 
-          mkdir -p "dist/JISHYN.vst3/Contents/MacOS"
-          mkdir -p "dist/JISHYN.clap/Contents/MacOS"
-          cp target/release/libjishyn.dylib "dist/JISHYN.vst3/Contents/MacOS/JISHYN"
-          cp target/release/libjishyn.dylib "dist/JISHYN.clap/Contents/MacOS/JISHYN"
+          cmake -S nix/auv2 -B target/auv2-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCLAP_WRAPPER_DIR="$PWD/.auv2-sdks/clap-wrapper" \
+            -DCLAP_SDK_ROOT="$PWD/.auv2-sdks/clap" \
+            -DAUDIOUNIT_SDK_ROOT="$PWD/.auv2-sdks/AudioUnitSDK" \
+            -DJISHYN_CLAP_DIR="$PWD/target/bundled" \
+            -DJISHYN_BUNDLE_VERSION="$BUNDLE_VERSION"
 
-          cat > "dist/JISHYN.vst3/Contents/Info.plist" << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleDevelopmentRegion</key>
-            <string>English</string>
-            <key>CFBundleExecutable</key>
-            <string>JISHYN</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.jakehukkanen.jishyn.vst3</string>
-            <key>CFBundleInfoDictionaryVersion</key>
-            <string>6.0</string>
-            <key>CFBundleName</key>
-            <string>JISHYN</string>
-            <key>CFBundlePackageType</key>
-            <string>BNDL</string>
-            <key>CFBundleSignature</key>
-            <string>????</string>
-            <key>CFBundleVersion</key>
-            <string>${BUNDLE_VERSION}</string>
-            <key>CFBundleShortVersionString</key>
-            <string>${BUNDLE_VERSION}</string>
-            <key>CSResourcesFileMapped</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
+          cmake --build target/auv2-build --parallel "$(sysctl -n hw.ncpu)"
 
-          cp "dist/JISHYN.vst3/Contents/Info.plist" "dist/JISHYN.clap/Contents/Info.plist"
-          echo -n "BNDL????" > "dist/JISHYN.vst3/Contents/PkgInfo"
-          echo -n "BNDL????" > "dist/JISHYN.clap/Contents/PkgInfo"
+      - name: Sign & install AUv2 components (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist "$HOME/Library/Audio/Plug-Ins/Components"
+          for bundle in target/bundled/*.vst3 target/bundled/*.clap; do
+            name="$(basename "$bundle")"
+            cp -R "$bundle" "dist/$name"
+            codesign --force --deep --sign - "dist/$name"
+          done
 
-          codesign --force --deep --sign - "dist/JISHYN.vst3"
-          codesign --force --deep --sign - "dist/JISHYN.clap"
+          find target/auv2-build -maxdepth 4 -name "*.component" -type d | while read -r comp; do
+            name="$(basename "$comp")"
+            cp -R "$comp" "dist/$name"
+            plutil -lint "dist/$name/Contents/Info.plist"
+            codesign --force --deep --sign - "dist/$name"
+            cp -R "dist/$name" "$HOME/Library/Audio/Plug-Ins/Components/$name"
+          done
+
+          ls -1 dist/*.component
+
+      - name: Validate AUv2 components with auval (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i "JSHN" || true
+          perl -e 'alarm 60; exec @ARGV' auval -v aumu jshn JSHN
+          for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
+            perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN
+          done
 
       - name: Package VST3 & CLAP bundles (Windows)
         if: runner.os == 'Windows'
@@ -140,7 +163,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p release/stage
-          cp -R "dist/JISHYN.vst3" "dist/JISHYN.clap" release/stage/
+          cp -R dist/*.vst3 dist/*.clap dist/*.component release/stage/
           cp README.md docs/USER_GUIDE.md release/stage/
           cd release
           ditto -c -k --sequesterRsrc stage "${{ matrix.artifact_name }}.zip"

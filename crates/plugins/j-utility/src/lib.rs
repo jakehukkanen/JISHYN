@@ -179,7 +179,7 @@ impl Plugin for JUtilityPlugin {
 impl ClapPlugin for JUtilityPlugin {
     const CLAP_ID: &'static str = "com.jakehukkanen.j-utility";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("Zero-allocation Mid/Side Width, Stereo Balance, Gain & Phase Invert utility");
+        Some("Zero-allocation Mid/Side Width, Stereo Balance, Gain, and Phase Invert utility");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
