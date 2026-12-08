@@ -133,6 +133,15 @@ fn apply_osc_modulation(
         (out.detune + mod_offsets[ModDestination::osc_detune(idx).index()]).clamp(0.0, 1.0);
     out.spread =
         (out.spread + mod_offsets[ModDestination::osc_spread(idx).index()]).clamp(0.0, 1.0);
+    out.unison_blend = (out.unison_blend
+        + mod_offsets[ModDestination::osc_uni_blend(idx).index()])
+    .clamp(0.0, 1.0);
+    out.unison_wt_spread = (out.unison_wt_spread
+        + mod_offsets[ModDestination::osc_uni_wt_spread(idx).index()])
+    .clamp(0.0, 1.0);
+    out.unison_warp_spread = (out.unison_warp_spread
+        + mod_offsets[ModDestination::osc_uni_warp_spread(idx).index()])
+    .clamp(0.0, 1.0);
     out
 }
 
@@ -609,5 +618,33 @@ mod tests {
         offsets[ModDestination::Osc1Coarse.index()] = -1.0; // -128 st -> clamped to -128 st
         let clamped_low = apply_osc_modulation(&osc_p, &overrides, 0, &offsets);
         assert!((clamped_low.coarse_semitones + 128.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn apply_osc_modulation_routes_unison_spread_and_blend_destinations() {
+        assert_eq!(NUM_VOICE_MOD_DESTS, 108);
+        let params = SynthParams::default();
+        let overrides = VoiceControlOverrides::from_params(&params);
+        let osc_p = OscParams {
+            unison_blend: 0.5,
+            unison_wt_spread: 0.2,
+            unison_warp_spread: 0.3,
+            ..OscParams::default()
+        };
+        let mut offsets = [0.0_f32; NUM_VOICE_MOD_DESTS];
+        offsets[ModDestination::osc_uni_blend(0).index()] = 0.25;
+        offsets[ModDestination::osc_uni_wt_spread(0).index()] = 0.5;
+        offsets[ModDestination::osc_uni_warp_spread(0).index()] = 0.4;
+
+        let modulated = apply_osc_modulation(&osc_p, &overrides, 0, &offsets);
+        assert!((modulated.unison_blend - 0.75).abs() < 1e-5);
+        assert!((modulated.unison_wt_spread - 0.7).abs() < 1e-5);
+        assert!((modulated.unison_warp_spread - 0.7).abs() < 1e-5);
+
+        // Verify index roundtrip for all 108 voice mod destinations.
+        for idx in 0..NUM_VOICE_MOD_DESTS {
+            let dest = ModDestination::from_index(idx).expect("valid voice dest");
+            assert_eq!(dest.index(), idx);
+        }
     }
 }

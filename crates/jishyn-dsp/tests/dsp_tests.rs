@@ -5004,7 +5004,7 @@ fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
     for _ in 0..32 {
         let _ = osc_a.process_sample(0, &p_fold, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
     }
-    osc_a.on_note_on(false, &mut rng);
+    osc_a.on_note_on(false, false, &mut rng);
     let mut osc_b = OscillatorState::new();
     osc_b.phases = osc_a.phases;
     let (ra, _, _) =

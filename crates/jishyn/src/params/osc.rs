@@ -5,7 +5,7 @@ use std::sync::Arc;
 use jishyn_dsp::{
     DirectDest, FactoryWavetable, FilterBusDest, FilterParams, FilterRouting, FilterSlope,
     InsertMode, InsertParams, InsertPosition, NoiseParams, NoiseType, OscParams, OscPitchMode,
-    RoutingParams, WarpMode,
+    RoutingParams, UnisonRange, UnisonStack, WarpMode,
 };
 pub use jishyn_ui::fx_units::FilterModeParam;
 use nih_plug::prelude::*;
@@ -34,6 +34,73 @@ impl From<OscPitchMode> for PitchModeParam {
         match val {
             OscPitchMode::Semitones => PitchModeParam::Semitones,
             OscPitchMode::Ratio => PitchModeParam::Ratio,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnisonStackParam {
+    #[name = "Linear"]
+    Linear,
+    #[name = "Exp"]
+    Exp,
+    #[name = "Center"]
+    Center,
+    #[name = "Super"]
+    Super,
+    #[name = "Octave"]
+    Octave,
+    #[name = "Sub Oct"]
+    SubOct,
+    #[name = "Power"]
+    Power,
+    #[name = "Major"]
+    Major,
+    #[name = "Minor"]
+    Minor,
+    #[name = "Maj7"]
+    Maj7,
+    #[name = "Min7"]
+    Min7,
+    #[name = "Harmonic"]
+    Harmonic,
+    #[name = "Odd Harm"]
+    OddHarm,
+}
+
+impl From<UnisonStackParam> for UnisonStack {
+    fn from(val: UnisonStackParam) -> Self {
+        match val {
+            UnisonStackParam::Linear => UnisonStack::Linear,
+            UnisonStackParam::Exp => UnisonStack::Exp,
+            UnisonStackParam::Center => UnisonStack::Center,
+            UnisonStackParam::Super => UnisonStack::Super,
+            UnisonStackParam::Octave => UnisonStack::Octave,
+            UnisonStackParam::SubOct => UnisonStack::SubOct,
+            UnisonStackParam::Power => UnisonStack::Power,
+            UnisonStackParam::Major => UnisonStack::Major,
+            UnisonStackParam::Minor => UnisonStack::Minor,
+            UnisonStackParam::Maj7 => UnisonStack::Maj7,
+            UnisonStackParam::Min7 => UnisonStack::Min7,
+            UnisonStackParam::Harmonic => UnisonStack::Harmonic,
+            UnisonStackParam::OddHarm => UnisonStack::OddHarm,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnisonRangeParam {
+    #[name = "1 st"]
+    Fine,
+    #[name = "24 st"]
+    Wide,
+}
+
+impl From<UnisonRangeParam> for UnisonRange {
+    fn from(val: UnisonRangeParam) -> Self {
+        match val {
+            UnisonRangeParam::Fine => UnisonRange::Fine,
+            UnisonRangeParam::Wide => UnisonRange::Wide,
         }
     }
 }
@@ -671,6 +738,24 @@ pub struct OscPluginParams {
     #[id = "spread"]
     pub spread: FloatParam,
 
+    #[id = "uni_stack"]
+    pub uni_stack: EnumParam<UnisonStackParam>,
+
+    #[id = "uni_range"]
+    pub uni_range: EnumParam<UnisonRangeParam>,
+
+    #[id = "uni_blend"]
+    pub uni_blend: FloatParam,
+
+    #[id = "uni_wt_spread"]
+    pub uni_wt_spread: FloatParam,
+
+    #[id = "uni_warp_spread"]
+    pub uni_warp_spread: FloatParam,
+
+    #[id = "uni_rand"]
+    pub uni_rand: BoolParam,
+
     #[id = "pan"]
     pub pan: FloatParam,
 
@@ -831,6 +916,12 @@ impl OscPluginParams {
                 .with_unit(" %")
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
+            uni_stack: EnumParam::new("Unison Stack", UnisonStackParam::Linear),
+            uni_range: EnumParam::new("Unison Range", UnisonRangeParam::Fine),
+            uni_blend: percentage_param("Unison Blend", 0.75),
+            uni_wt_spread: percentage_param("Unison WT Spread", 0.0),
+            uni_warp_spread: percentage_param("Unison Warp Spread", 0.0),
+            uni_rand: BoolParam::new("Unison Rand", false),
             pan: FloatParam::new(
                 "Pan",
                 0.0,
@@ -868,6 +959,12 @@ impl OscPluginParams {
             unison: self.unison.value().clamp(1, 8) as usize,
             detune: self.detune.value(),
             spread: self.spread.value(),
+            unison_stack: self.uni_stack.value().into(),
+            unison_range: self.uni_range.value().into(),
+            unison_blend: self.uni_blend.value(),
+            unison_wt_spread: self.uni_wt_spread.value(),
+            unison_warp_spread: self.uni_warp_spread.value(),
+            unison_rand: self.uni_rand.value(),
             pan: self.pan.value(),
             level: self.level.value(),
             keytrack: self.keytrack.value(),
@@ -894,6 +991,20 @@ mod tests {
                 (roundtripped - st).abs() < 0.01,
                 "coarse roundtrip mismatch for {st}: '{text}' -> {roundtripped}"
             );
+        }
+    }
+
+    #[test]
+    fn mod_destination_voice_index_and_serde_roundtrip() {
+        use jishyn_dsp::{ModDestination, NUM_VOICE_MOD_DESTS};
+
+        assert_eq!(NUM_VOICE_MOD_DESTS, 108);
+        for idx in 0..NUM_VOICE_MOD_DESTS {
+            let dest = ModDestination::from_index(idx).expect("valid voice dest");
+            assert_eq!(dest.index(), idx);
+            let json = serde_json::to_string(&dest).expect("serialize");
+            let parsed: ModDestination = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(parsed, dest);
         }
     }
 }

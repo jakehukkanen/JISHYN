@@ -389,6 +389,18 @@ fn reset_dest_param_to_default(
         ModDestination::Osc2HzOffset => Some(&params.oscs[1].hz_offset),
         ModDestination::Osc3HzOffset => Some(&params.oscs[2].hz_offset),
         ModDestination::Osc4HzOffset => Some(&params.oscs[3].hz_offset),
+        ModDestination::Osc1UniBlend => Some(&params.oscs[0].uni_blend),
+        ModDestination::Osc2UniBlend => Some(&params.oscs[1].uni_blend),
+        ModDestination::Osc3UniBlend => Some(&params.oscs[2].uni_blend),
+        ModDestination::Osc4UniBlend => Some(&params.oscs[3].uni_blend),
+        ModDestination::Osc1UniWtSpread => Some(&params.oscs[0].uni_wt_spread),
+        ModDestination::Osc2UniWtSpread => Some(&params.oscs[1].uni_wt_spread),
+        ModDestination::Osc3UniWtSpread => Some(&params.oscs[2].uni_wt_spread),
+        ModDestination::Osc4UniWtSpread => Some(&params.oscs[3].uni_wt_spread),
+        ModDestination::Osc1UniWarpSpread => Some(&params.oscs[0].uni_warp_spread),
+        ModDestination::Osc2UniWarpSpread => Some(&params.oscs[1].uni_warp_spread),
+        ModDestination::Osc3UniWarpSpread => Some(&params.oscs[2].uni_warp_spread),
+        ModDestination::Osc4UniWarpSpread => Some(&params.oscs[3].uni_warp_spread),
         _ => None,
     };
     if let Some(p) = param {
