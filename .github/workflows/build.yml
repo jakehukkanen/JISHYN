@@ -134,7 +134,15 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 3
           auval -a | grep -i "JSHN" || true
-          sleep 2
+          if [ "$(auval -a 2>/dev/null | grep -c "JSHN" || true)" -lt 15 ]; then
+            echo "--- Missing component(s) diagnostic ---"
+            ls -la "$HOME/Library/Audio/Plug-Ins/Components"
+            for c in J-Chorus.component J-Phaser.component J-Utility.component; do
+              echo "=== $c Info.plist ==="
+              cat "$HOME/Library/Audio/Plug-Ins/Components/$c/Contents/Info.plist" || true
+              codesign -dvvv "$HOME/Library/Audio/Plug-Ins/Components/$c" 2>&1 || true
+            done
+          fi
           perl -e 'alarm 60; exec @ARGV' auval -v aumu jshn JSHN
           for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
             perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN
