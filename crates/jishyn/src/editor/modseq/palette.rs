@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use jishyn_dsp::{
-    AdsrParams, LfoPreset, MODSEQ_PALETTE_TILES, ModSeqStep, evaluate_adsr_preview,
-    evaluate_step_shape, fill_modseq_row_with_tile,
+    AdsrParams, LfoPreset, MODSEQ_PALETTE_TILES, ModSeqStep, evaluate_step_shape,
+    fill_modseq_row_with_tile, sample_adsr_preview_points,
 };
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
+use nih_plug_vizia::widgets::RawParamEvent;
 
-use super::super::UiEvent;
 use super::super::mod_bar::ModUiState;
+use super::super::{UiData, UiEvent};
 use crate::JishynPluginParams;
 
 #[inline]
@@ -460,13 +461,44 @@ impl AdsrPreviewScope {
             params,
             mod_ui,
         }
-        .build(cx, |_| {})
+        .build(cx, move |cx| {
+            let scope_lens = UiData::params.map(move |p| {
+                if env_idx == 0 {
+                    (
+                        p.amp_attack.value().to_bits(),
+                        p.amp_decay.value().to_bits(),
+                        p.amp_sustain.value().to_bits(),
+                        p.amp_release.value().to_bits(),
+                    )
+                } else {
+                    let env = &p.mod_envs[env_idx - 1];
+                    (
+                        env.attack.value().to_bits(),
+                        env.decay.value().to_bits(),
+                        env.sustain.value().to_bits(),
+                        env.release.value().to_bits(),
+                    )
+                }
+            });
+            Binding::new(cx, scope_lens, |cx, _| {
+                cx.needs_redraw();
+                Element::new(cx).hoverable(false);
+            });
+        })
     }
 }
 
 impl View for AdsrPreviewScope {
     fn element(&self) -> Option<&'static str> {
         Some("adsr-scope")
+    }
+
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|raw_param_event, _| {
+            if let RawParamEvent::ParametersChanged = raw_param_event {
+                cx.needs_redraw();
+            }
+        });
     }
 
     fn draw(&self, cx: &mut DrawContext, canvas: &mut Canvas) {
@@ -504,13 +536,11 @@ impl View for AdsrPreviewScope {
             self.params.mod_envs[self.env_idx - 1].to_dsp()
         };
 
-        let samples = 72usize;
+        let pts = sample_adsr_preview_points(&adsr);
         let mut fill_path = vg::Path::new();
         let mut stroke_path = vg::Path::new();
         fill_path.move_to(x0, y0 + h);
-        for i in 0..=samples {
-            let t = i as f32 / samples as f32;
-            let amp = evaluate_adsr_preview(&adsr, t);
+        for (i, &(t, amp)) in pts.iter().enumerate() {
             let px = x0 + t * w;
             let py = y0 + (1.0 - amp) * h;
             fill_path.line_to(px, py);
@@ -536,6 +566,7 @@ impl View for AdsrPreviewScope {
         let mut stroke_paint = vg::Paint::color(vg::Color::rgb(ar, ag, ab));
         stroke_paint.set_line_width(2.0 * dpx);
         stroke_paint.set_line_cap(vg::LineCap::Round);
+        stroke_paint.set_line_join(vg::LineJoin::Round);
         canvas.stroke_path(&stroke_path, &stroke_paint);
 
         let live_lvl = self
