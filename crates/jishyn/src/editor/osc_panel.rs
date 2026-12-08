@@ -700,7 +700,7 @@ fn build_osc_uni_tab(
                 UiData::params,
                 move |p| &get_osc(p, osc_idx).spread,
                 "SPREAD",
-                100,
+                101,
                 76.0,
                 ModDestination::osc_spread(osc_idx),
                 mod_ui,
