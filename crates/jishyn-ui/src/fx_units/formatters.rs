@@ -6,8 +6,9 @@ use std::sync::Arc;
 use jishyn_dsp::filter::cutoff_norm_to_hz;
 use jishyn_dsp::fx::tube_resonator::{TUBE_RES_MIDI_SPAN, TUBE_RES_MIN_MIDI};
 use jishyn_dsp::{
-    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, FxRackState, FxType, chorus_delay_ms,
-    chorus_delay_ms_to_norm, chorus_rate_hz, diopser_freq_hz, flanger_delay_ms, flanger_feedback,
+    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, DISTORTION_DRIVE_MAX_DB, DistortionMode, FilterMode,
+    FxRackState, FxType, InsertMode, WarpMode, chorus_delay_ms, chorus_delay_ms_to_norm,
+    chorus_rate_hz, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
     flanger_phase_deg, flanger_rate_hz, format_tube_res_tune, format_utility_pan, fx_high_cut_hz,
     fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
     mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, phaser_feedback,
@@ -54,6 +55,54 @@ pub fn parse_reverb_decay_secs(text: &str) -> Option<f32> {
     Some(reverb_decay_secs_to_norm(secs))
 }
 
+/// Formats a non-negative pre-gain in dB (matching `JSatClipper` / `Limiter`: `"+0.0 dB"`, `"+36.0 dB"`).
+#[inline]
+pub fn format_drive_db(db: f32) -> String {
+    let clean = if db.abs() < 0.05 { 0.0 } else { db };
+    format!("+{clean:.1} dB")
+}
+
+/// Mode-aware drive readout for `Distortion` and `MB Dist` FX Units (`dB` for gain modes, `%` for `Crush`).
+#[inline]
+pub fn format_distortion_drive_value(mode: DistortionMode, norm: f32) -> String {
+    let n = norm.clamp(0.0, 1.0);
+    mode.drive_gain_db(n)
+        .map(format_drive_db)
+        .unwrap_or_else(|| format!("{:.0}%", n * 100.0))
+}
+
+/// Mode-aware drive readout for `Insert Shapers` (`dB` for gain modes, `%` for `Off` / `Bitcrush`).
+#[inline]
+pub fn format_insert_drive_value(mode: InsertMode, norm: f32) -> String {
+    let n = norm.clamp(0.0, 1.0);
+    mode.drive_gain_db(n)
+        .map(format_drive_db)
+        .unwrap_or_else(|| format!("{:.0}%", n * 100.0))
+}
+
+/// Mode-aware drive readout for `Filter 1`/`2` and `Filter` FX Unit (`dB` when `use_db`, else `%`).
+#[inline]
+pub fn format_filter_drive_value(mode: FilterMode, norm: f32, use_db: bool) -> String {
+    let n = norm.clamp(0.0, 1.0);
+    if use_db {
+        format_drive_db(mode.drive_gain_db(n))
+    } else {
+        format!("{:.0}%", n * 100.0)
+    }
+}
+
+/// Mode-aware readout for `OSC 1–4` `WARP1`/`WARP2` (`dB` for gain-based shape warps when `use_db`, else `%`).
+#[inline]
+pub fn format_osc_warp_value(mode: WarpMode, norm: f32, use_db: bool) -> String {
+    let n = norm.clamp(0.0, 1.0);
+    if use_db {
+        if let Some(db) = mode.drive_gain_db(n) {
+            return format_drive_db(db);
+        }
+    }
+    format!("{:.0}%", n * 100.0)
+}
+
 #[inline]
 pub fn format_fx_slot_param_value(
     fx_ty: FxType,
@@ -73,7 +122,8 @@ pub fn format_fx_slot_param_value(
             }
         } else {
             match param_idx {
-                0 | 3 => format!("{:.0}%", n * 100.0),
+                0 => format_drive_db(distortion_drive_db(n)),
+                3 => format!("{:.0}%", n * 100.0),
                 1 => format!("{:+.0}%", (n - 0.5) * 200.0),
                 _ => format!("{:+.1} dB", mb_band_level_db(n)),
             }
@@ -142,7 +192,8 @@ pub fn format_fx_slot_param_value(
         },
         FxType::Distortion => match param_idx {
             0 | 2 => format!("{:+.0}%", (n - 0.5) * 200.0),
-            1 | 3 => format!("{:.0}%", n * 100.0),
+            1 => format_drive_db(distortion_drive_db(n)),
+            3 => format!("{:.0}%", n * 100.0),
             _ => String::new(),
         },
         FxType::Chorus => match param_idx {
@@ -174,6 +225,7 @@ pub fn format_fx_slot_param_value(
         },
         FxType::Filter => match param_idx {
             0 => format_hz(cutoff_norm_to_hz(n)),
+            2 => format_filter_drive_value(FilterMode::Lp, n, true),
             _ => format!("{:.0}%", n * 100.0),
         },
         FxType::Phaser => match param_idx {
@@ -419,7 +471,14 @@ pub fn parse_fx_slot_param_value(
             }
         } else {
             match param_idx {
-                0 | 3 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+                0 => {
+                    if strip_suffix_ci(text.trim(), "%").is_some() {
+                        parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0))
+                    } else {
+                        parse_db(text).map(|db| (db / DISTORTION_DRIVE_MAX_DB).clamp(0.0, 1.0))
+                    }
+                }
+                3 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
                 1 => parse_pct(text).map(|p| (p / 200.0 + 0.5).clamp(0.0, 1.0)),
                 _ => parse_db(text).map(|db| ((db + 24.0) / 36.0).clamp(0.0, 1.0)),
             }
@@ -489,7 +548,14 @@ pub fn parse_fx_slot_param_value(
         },
         FxType::Distortion => match param_idx {
             0 | 2 => parse_pct(text).map(|p| (p / 200.0 + 0.5).clamp(0.0, 1.0)),
-            1 | 3 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+            1 => {
+                if strip_suffix_ci(text.trim(), "%").is_some() {
+                    parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0))
+                } else {
+                    parse_db(text).map(|db| (db / DISTORTION_DRIVE_MAX_DB).clamp(0.0, 1.0))
+                }
+            }
+            3 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
             _ => None,
         },
         FxType::Chorus => match param_idx {
@@ -529,6 +595,14 @@ pub fn parse_fx_slot_param_value(
         },
         FxType::Filter => match param_idx {
             0 => parse_hz(text).map(|hz| invert_monotone(hz, cutoff_norm_to_hz)),
+            2 => {
+                if strip_suffix_ci(text.trim(), "%").is_some() {
+                    parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0))
+                } else {
+                    parse_db(text)
+                        .map(|db| ((10.0_f32.powf(db * 0.05) - 1.0) / 3.0).clamp(0.0, 1.0))
+                }
+            }
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         FxType::Phaser => match param_idx {
@@ -693,5 +767,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn drive_db_formatters_and_pct_fallback_parse() {
+        assert_eq!(format_drive_db(-0.01), "+0.0 dB");
+        assert_eq!(format_drive_db(0.0), "+0.0 dB");
+        assert_eq!(format_drive_db(36.0), "+36.0 dB");
+
+        assert_eq!(
+            format_distortion_drive_value(DistortionMode::ClassicA, 0.5),
+            "+18.0 dB"
+        );
+        assert_eq!(
+            format_distortion_drive_value(DistortionMode::Crush, 0.5),
+            "50%"
+        );
+        assert_eq!(
+            format_insert_drive_value(InsertMode::ClassicA, 0.25),
+            "+9.0 dB"
+        );
+        assert_eq!(
+            format_insert_drive_value(InsertMode::Bitcrush, 0.25),
+            "25%"
+        );
+        assert_eq!(format_insert_drive_value(InsertMode::Off, 0.25), "25%");
+
+        assert_eq!(
+            format_filter_drive_value(FilterMode::Lp, 1.0, true),
+            "+12.0 dB"
+        );
+        assert_eq!(
+            format_filter_drive_value(FilterMode::Scream, 1.0, true),
+            "+18.0 dB"
+        );
+        assert_eq!(
+            format_filter_drive_value(FilterMode::Scream, 0.5, false),
+            "50%"
+        );
+
+        assert_eq!(format_osc_warp_value(WarpMode::Tube, 0.5, false), "50%");
+        assert_eq!(format_osc_warp_value(WarpMode::Tube, 0.5, true), "+18.0 dB");
+        assert_eq!(format_osc_warp_value(WarpMode::Bitcrush, 0.5, true), "50%");
+        assert_eq!(format_osc_warp_value(WarpMode::Fm1, 0.5, true), "50%");
+
+        // `%` fallback parsing on dB-formatted drive slots
+        assert!(
+            (parse_fx_slot_param_value(FxType::Distortion, false, 0, 1, "50%").unwrap() - 0.5)
+                .abs()
+                < 1e-5
+        );
+        assert!(
+            (parse_fx_slot_param_value(FxType::MultibandDist, false, 1, 0, "50%").unwrap() - 0.5)
+                .abs()
+                < 1e-5
+        );
+        assert!(
+            (parse_fx_slot_param_value(FxType::Filter, false, 0, 2, "50%").unwrap() - 0.5).abs()
+                < 1e-5
+        );
     }
 }

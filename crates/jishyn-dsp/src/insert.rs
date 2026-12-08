@@ -4,8 +4,8 @@ use crate::filter::fast_tanh;
 use crate::oscillator::EngineMode;
 use crate::oversample::{Biquad, BiquadCoeffs, Oversampler4x};
 use crate::waveshaper::{
-    mech_clip, shape_parabolic, shape_sample, shape_sine, shape_soft_clip, tube_saturate,
-    DistortionMode,
+    distortion_drive_db, mech_clip, shape_parabolic, shape_sample, shape_sine, shape_soft_clip,
+    tube_saturate, DistortionMode,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +53,16 @@ impl InsertMode {
             17 => Self::HalfRectify,
             18 => Self::FullRectify,
             _ => Self::Off,
+        }
+    }
+
+    /// Returns the exact pre-gain in dB for gain-based insert shaper modes (`0.0..=36.0 dB`),
+    /// or `None` for non-gain modes (`Off`, `Bitcrush`).
+    #[inline]
+    pub fn drive_gain_db(self, drive: f32) -> Option<f32> {
+        match self {
+            Self::Off | Self::Bitcrush => None,
+            _ => Some(distortion_drive_db(drive)),
         }
     }
 }
@@ -214,8 +224,14 @@ pub fn evaluate_insert_curve(mode: InsertMode, x: f32, drive: f32) -> f32 {
         InsertMode::Off => x,
         InsertMode::Tube => tube_saturate(x, drive),
         InsertMode::Mech => mech_clip(x, drive),
-        InsertMode::TubeToMech => mech_clip(tube_saturate(x, drive) * 0.75, drive) * 0.85,
-        InsertMode::MechToTube => tube_saturate(mech_clip(x, drive) * 0.65, drive) * 0.90,
+        InsertMode::TubeToMech => {
+            let half = drive * 0.5;
+            mech_clip(tube_saturate(x, half) * 0.75, half) * 0.85
+        }
+        InsertMode::MechToTube => {
+            let half = drive * 0.5;
+            tube_saturate(mech_clip(x, half) * 0.65, half) * 0.90
+        }
         InsertMode::SineShaper => shape_sine(x, drive),
         InsertMode::Parabolic => shape_parabolic(x, drive),
         InsertMode::SoftClip => shape_soft_clip(x, drive),
@@ -298,13 +314,15 @@ impl InsertShaperState {
                 mech_clip(m, drive)
             }
             InsertMode::TubeToMech => {
-                let t = tube_saturate(dry, drive) * 0.75;
+                let half = drive * 0.5;
+                let t = tube_saturate(dry, half) * 0.75;
                 let m = high_shelf.process(low_shelf.process(t));
-                mech_clip(m, drive) * 0.85
+                mech_clip(m, half) * 0.85
             }
             InsertMode::MechToTube => {
-                let m = mech_clip(high_shelf.process(low_shelf.process(dry)), drive) * 0.65;
-                tube_saturate(m, drive) * 0.90
+                let half = drive * 0.5;
+                let m = mech_clip(high_shelf.process(low_shelf.process(dry)), half) * 0.65;
+                tube_saturate(m, half) * 0.90
             }
             _ => evaluate_insert_curve(mode, dry, drive),
         })
@@ -467,5 +485,27 @@ impl VoiceFeedbackState {
     pub fn store_post_filter(&mut self, l: f32, r: f32) {
         self.prev_l = fast_tanh(l * 0.5) * 2.0;
         self.prev_r = fast_tanh(r * 0.5) * 2.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insert_mode_drive_gain_db_and_cascades_finite() {
+        assert_eq!(InsertMode::Off.drive_gain_db(0.5), None);
+        assert_eq!(InsertMode::Bitcrush.drive_gain_db(0.5), None);
+        for idx in 1..=18 {
+            let mode = InsertMode::from_index(idx);
+            if mode == InsertMode::Bitcrush {
+                continue;
+            }
+            assert!((mode.drive_gain_db(0.0).unwrap() - 0.0).abs() < 1e-6);
+            assert!((mode.drive_gain_db(0.25).unwrap() - 9.0).abs() < 1e-5);
+            assert!((mode.drive_gain_db(1.0).unwrap() - 36.0).abs() < 1e-5);
+            let y = evaluate_insert_curve(mode, 0.5, 1.0);
+            assert!(y.is_finite() && y.abs() <= 2.0, "{mode:?} out of bounds: {y}");
+        }
     }
 }

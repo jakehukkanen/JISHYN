@@ -1,18 +1,20 @@
 //! Oscillator strip (`OSC 1` - `OSC 4`) builder in canonical 3-tier tabbed layout
 //! (`HEADER` / `PITCH STRIP` / `TABBED BODY [MAIN | UNI | optional WT]`).
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::WavetableBank;
+use jishyn_ui::fx_units::format_osc_warp_value;
 use nih_plug::prelude::{FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
     bold_label, build_categorized_enum_dropdown, build_flex_knob_cell_mod_dim,
-    build_inline_pill_cell, build_inline_pill_cell_mod, build_pitch_tuning_group,
-    build_ratio_tuning_row, build_wavetable_dropdown, step_wavetable, ArrowButton, ArrowDir,
-    EnumDropdownCategory,
+    build_flex_knob_cell_mod_dim_fmt, build_inline_pill_cell, build_inline_pill_cell_mod,
+    build_pitch_tuning_group, build_ratio_tuning_row, build_wavetable_dropdown, step_wavetable,
+    ArrowButton, ArrowDir, EnumDropdownCategory,
 };
 use super::mod_bar::ModUiState;
 use super::scope::WavetableScope;
@@ -484,6 +486,9 @@ fn build_osc_main_tab(
         // Top row: 46 px knobs — WT POS | WARP1 | WARP2 | LEVEL
         let p_r1 = params.clone();
         let u_r1 = mod_ui.clone();
+        let osc_warp_db_flag = cx
+            .data::<UiData>()
+            .map(|d| d.osc_warp_drive_db_flag.clone());
         HStack::new(cx, move |cx| {
             add_knob(
                 cx,
@@ -493,22 +498,66 @@ fn build_osc_main_tab(
                 p_r1.clone(),
                 u_r1.clone(),
             );
-            add_knob(
-                cx,
-                |o| &o.warp1_amount,
-                "WARP1",
-                ModDestination::osc_warp(osc_idx),
-                p_r1.clone(),
-                u_r1.clone(),
-            );
-            add_knob(
-                cx,
-                |o| &o.warp2_amount,
-                "WARP2",
-                ModDestination::osc_mod_depth(osc_idx),
-                p_r1.clone(),
-                u_r1.clone(),
-            );
+            {
+                let p_w1 = p_r1.clone();
+                let p_w1_fmt = p_r1.clone();
+                let u_w1 = u_r1.clone();
+                let flag_w1 = osc_warp_db_flag.clone();
+                VStack::new(cx, move |cx| {
+                    build_flex_knob_cell_mod_dim_fmt(
+                        cx,
+                        UiData::params,
+                        move |p| &p.oscs[osc_idx].warp1_amount,
+                        "WARP1",
+                        false,
+                        tokens::KNOB_FX_UNIT_2X2,
+                        ModDestination::osc_warp(osc_idx),
+                        u_w1,
+                        0,
+                        p_w1,
+                        osc_check,
+                        Arc::new(move |norm, _off| {
+                            let mode = p_w1_fmt.oscs[osc_idx].warp1_mode.value().into();
+                            let use_db = flag_w1
+                                .as_ref()
+                                .is_some_and(|f| f.load(Ordering::Relaxed));
+                            format_osc_warp_value(mode, norm, use_db)
+                        }),
+                    );
+                })
+                .width(Stretch(1.0))
+                .height(Auto);
+            }
+            {
+                let p_w2 = p_r1.clone();
+                let p_w2_fmt = p_r1.clone();
+                let u_w2 = u_r1.clone();
+                let flag_w2 = osc_warp_db_flag;
+                VStack::new(cx, move |cx| {
+                    build_flex_knob_cell_mod_dim_fmt(
+                        cx,
+                        UiData::params,
+                        move |p| &p.oscs[osc_idx].warp2_amount,
+                        "WARP2",
+                        false,
+                        tokens::KNOB_FX_UNIT_2X2,
+                        ModDestination::osc_mod_depth(osc_idx),
+                        u_w2,
+                        0,
+                        p_w2,
+                        osc_check,
+                        Arc::new(move |norm, _off| {
+                            let mode = p_w2_fmt.oscs[osc_idx].warp2_mode.value().into();
+                            let use_db = flag_w2
+                                .as_ref()
+                                .is_some_and(|f| f.load(Ordering::Relaxed));
+                            format_osc_warp_value(mode, norm, use_db)
+                        }),
+                    );
+                })
+                .width(Stretch(1.0))
+                .height(Auto);
+            }
             add_knob(
                 cx,
                 |o| &o.level,

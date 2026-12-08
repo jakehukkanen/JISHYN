@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::ModDestination;
+use jishyn_ui::fx_units::format_insert_drive_value;
 use nih_plug::prelude::GuiContext;
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    build_enum_dropdown, build_flex_knob_cell_mod_dim, build_sectioned_enum_dropdown,
-    EnumDropdownCategory,
+    build_enum_dropdown, build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt,
+    build_sectioned_enum_dropdown, EnumDropdownCategory,
 };
 use super::fx_scopes::InsertTransferScope;
 use super::mod_bar::ModUiState;
@@ -179,7 +180,8 @@ fn build_insert_card(
                 let m_drv = mod_ui.clone();
                 let p_mix = params.clone();
                 move |cx| {
-                    build_flex_knob_cell_mod_dim(
+                    let p_drv_fmt = p_drv.clone();
+                    build_flex_knob_cell_mod_dim_fmt(
                         cx,
                         UiData::params,
                         move |p| &p.routing.inserts[slot_idx].drive,
@@ -191,6 +193,10 @@ fn build_insert_card(
                         0,
                         p_drv,
                         slot_check,
+                        Arc::new(move |norm, _off| {
+                            let mode = p_drv_fmt.routing.inserts[slot_idx].mode.value().into();
+                            format_insert_drive_value(mode, norm)
+                        }),
                     );
 
                     build_flex_knob_cell_mod_dim(

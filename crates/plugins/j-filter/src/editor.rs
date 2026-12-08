@@ -111,6 +111,7 @@ pub fn build_filter_ui(
                     }
                 },
                 tokens::KNOB_FX_UNIT_2X2,
+                None,
             );
         },
     );

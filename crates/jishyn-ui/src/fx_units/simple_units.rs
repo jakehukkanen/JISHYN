@@ -22,7 +22,10 @@ use super::params::{
     DiopserStagesParam, DistortionModeParam, DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES,
     MB_DIST_MODE_ITEMS,
 };
-use super::{build_fx_toggle_btn, format_fx_slot_param_value, fx_slot_param_label};
+use super::{
+    build_fx_toggle_btn, format_distortion_drive_value, format_fx_slot_param_value,
+    fx_slot_param_label,
+};
 
 /// Shared equidistant `2×2` knob grid (`46 px` knobs at `W/3` & `2W/3`, `9.5 pt` titles)
 /// matching `docs/FX_UNIT_SPEC.md` §4.
@@ -45,7 +48,7 @@ pub(crate) fn build_2x2_knob_grid<L, Params, FEnabled, FPick>(
     FEnabled: Fn(&Params) -> &BoolParam + Copy + Send + Sync + 'static,
     FPick: Fn(&Params, usize) -> &FloatParam + Copy + Send + Sync + 'static,
 {
-    build_2x2_knob_grid_tab(
+    build_2x2_knob_grid_tab_with_override(
         cx,
         fx_type,
         is_subtab,
@@ -58,6 +61,7 @@ pub(crate) fn build_2x2_knob_grid<L, Params, FEnabled, FPick>(
         pick_enabled,
         pick_param,
         mod_targets,
+        None,
     );
 }
 
@@ -81,18 +85,60 @@ pub(crate) fn build_2x2_knob_grid_tab<L, Params, FEnabled, FPick>(
     FEnabled: Fn(&Params) -> &BoolParam + Copy + Send + Sync + 'static,
     FPick: Fn(&Params, usize) -> &FloatParam + Copy + Send + Sync + 'static,
 {
+    build_2x2_knob_grid_tab_with_override(
+        cx,
+        fx_type,
+        is_subtab,
+        mb_tab,
+        bipolar_mask,
+        defs,
+        knob_sz,
+        params_lens,
+        params,
+        pick_enabled,
+        pick_param,
+        mod_targets,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_2x2_knob_grid_tab_with_override<L, Params, FEnabled, FPick>(
+    cx: &mut Context,
+    fx_type: FxType,
+    is_subtab: bool,
+    mb_tab: u8,
+    bipolar_mask: [bool; 4],
+    defs: [f32; 4],
+    knob_sz: f32,
+    params_lens: L,
+    params: Arc<Params>,
+    pick_enabled: FEnabled,
+    pick_param: FPick,
+    mod_targets: Option<([ModDestination; 4], Arc<dyn ModUiHost>, u8)>,
+    override_fmt: Option<(usize, ValueFormatter)>,
+) where
+    L: Lens<Target = Arc<Params>> + Clone,
+    Params: Send + Sync + 'static,
+    FEnabled: Fn(&Params) -> &BoolParam + Copy + Send + Sync + 'static,
+    FPick: Fn(&Params, usize) -> &FloatParam + Copy + Send + Sync + 'static,
+{
     VStack::new(cx, move |cx| {
         for row in 0..2 {
             let lens_r = params_lens.clone();
             let p_r = params.clone();
             let mod_r = mod_targets.clone();
+            let ov_r = override_fmt.clone();
             HStack::new(cx, move |cx| {
                 for col in 0..2 {
                     let p_idx = row * 2 + col;
                     let title = fx_slot_param_label(fx_type, is_subtab, false, mb_tab, p_idx);
-                    let formatter: ValueFormatter = Arc::new(move |norm: f32, _off: Option<f32>| {
-                        format_fx_slot_param_value(fx_type, is_subtab, mb_tab, p_idx, norm)
-                    });
+                    let formatter: ValueFormatter = match &ov_r {
+                        Some((target_idx, fmt)) if *target_idx == p_idx => fmt.clone(),
+                        _ => Arc::new(move |norm: f32, _off: Option<f32>| {
+                            format_fx_slot_param_value(fx_type, is_subtab, mb_tab, p_idx, norm)
+                        }),
+                    };
                     let lens_k = lens_r.clone();
                     let p_dim = p_r.clone();
                     let mod_cell = mod_r
@@ -321,10 +367,16 @@ pub fn build_distortion_fx_unit_body<L, Params, U, FScope>(
         .width(Stretch(1.0))
         .height(Pixels(tokens::CONTROL_H));
 
-        build_2x2_knob_grid(
+        let p_drv_fmt = params.clone();
+        let drive_formatter: ValueFormatter = Arc::new(move |norm: f32, _off: Option<f32>| {
+            let mode = unit_params.mode(&p_drv_fmt).value().into();
+            format_distortion_drive_value(mode, norm)
+        });
+        build_2x2_knob_grid_tab_with_override(
             cx,
             FxType::Distortion,
             false,
+            0,
             [true, false, true, false],
             defs,
             knob_sz,
@@ -333,6 +385,7 @@ pub fn build_distortion_fx_unit_body<L, Params, U, FScope>(
             move |p| unit_params.enabled(p),
             move |p, idx| unit_params.param(p, idx),
             mod_targets,
+            Some((1, drive_formatter)),
         );
     })
     .row_between(Pixels(tokens::SPACE_SM))

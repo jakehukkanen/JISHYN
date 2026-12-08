@@ -479,6 +479,9 @@ pub(super) fn build_fx_unit_body(
                         std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
                     let p_scope = p_unit.clone();
                     let m_scope = m_unit.clone();
+                    let filter_drive_db_flag = cx
+                        .data::<UiData>()
+                        .map(|d| d.filter_drive_db_flag.clone());
                     build_filter_fx_unit_body(
                         cx,
                         UiData::params,
@@ -488,6 +491,7 @@ pub(super) fn build_fx_unit_body(
                         Some((mod_dests, m_unit, 0)),
                         move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,
+                        filter_drive_db_flag,
                     );
                     return;
                 }

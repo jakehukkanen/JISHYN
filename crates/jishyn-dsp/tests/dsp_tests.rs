@@ -3623,10 +3623,14 @@ fn distortion_all_modes_bounded_bias_asymmetry_linear_fold_and_idle() {
 
     // 2. Bias != 0 introduces even-harmonic asymmetry on odd-symmetric shapers (ClassicC, LinearFold, HardClip)
     for mode in [DistortionMode::ClassicC, DistortionMode::LinearFold, DistortionMode::HardClip] {
-        let sym_sum = shape_sample(mode, 0.45, 0.8, 0.0) + shape_sample(mode, -0.45, 0.8, 0.0);
-        let asym_sum = shape_sample(mode, 0.45, 0.8, 0.6) + shape_sample(mode, -0.45, 0.8, 0.6);
-        assert!(sym_sum.abs() < 1e-5, "{:?} should be odd-symmetric at bias=0: {}", mode, sym_sum);
-        assert!(asym_sum.abs() > 0.01, "{:?} should be asymmetric at bias=0.6: {}", mode, asym_sum);
+        let mut max_sym = 0.0_f32;
+        let mut max_asym = 0.0_f32;
+        for &x in &[0.15_f32, 0.30, 0.45, 0.65] {
+            max_sym = max_sym.max((shape_sample(mode, x, 0.8, 0.0) + shape_sample(mode, -x, 0.8, 0.0)).abs());
+            max_asym = max_asym.max((shape_sample(mode, x, 0.8, 0.6) + shape_sample(mode, -x, 0.8, 0.6)).abs());
+        }
+        assert!(max_sym < 1e-5, "{:?} should be odd-symmetric at bias=0: {}", mode, max_sym);
+        assert!(max_asym > 0.01, "{:?} should be asymmetric at bias=0.6: {}", mode, max_asym);
     }
 
     // 3. LinearFold exhibits multi-crossing wavefolding at high drive

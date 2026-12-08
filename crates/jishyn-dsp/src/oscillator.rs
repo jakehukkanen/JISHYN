@@ -2,7 +2,10 @@ use std::f32::consts::FRAC_PI_2;
 
 use crate::adaa::TanhAdaa2;
 use crate::wavetable::Wavetable;
-use crate::waveshaper::{shape_sample, shape_soft_clip, tube_saturate, DistortionMode};
+use crate::waveshaper::{
+    distortion_drive_db, distortion_drive_gain, shape_sample, shape_soft_clip, tube_saturate,
+    DistortionMode,
+};
 
 pub const MAX_UNISON: usize = 8;
 
@@ -108,6 +111,21 @@ impl WarpMode {
                 | Self::SineFold
                 | Self::Bitcrush
         )
+    }
+
+    /// Returns the exact pre-gain in dB (`0.0..=36.0 dB`) for gain-based oscillator waveshaper
+    /// warp modes, or `None` for `Bitcrush` and all non-shape warp modes.
+    #[inline]
+    pub fn drive_gain_db(self, amount: f32) -> Option<f32> {
+        match self {
+            Self::SoftClip
+            | Self::HardClip
+            | Self::Tube
+            | Self::Diode
+            | Self::LinearFold
+            | Self::SineFold => Some(distortion_drive_db(amount)),
+            _ => None,
+        }
     }
 }
 
@@ -445,73 +463,61 @@ impl OscShapeSlotState {
             return evaluate_osc_shape(mode, x, d);
         }
 
+        let g = distortion_drive_gain(d) as f64;
         let wet = match mode {
-            WarpMode::SoftClip => {
-                let g = (1.0 + d * 8.0) as f64;
-                self.adaa_tanh[u].process(x as f64 * g) as f32
-            }
+            WarpMode::SoftClip => self.adaa_tanh[u].process(x as f64 * g) as f32,
             WarpMode::Tube => {
-                let g = (1.0 + d * 19.0) as f64;
                 let tb = (d * 0.08) as f64;
                 (self.adaa_tanh[u].process(x as f64 * g + tb) - tb.tanh()) as f32
             }
-            WarpMode::HardClip => {
-                let g = (1.0 + d * 14.0) as f64;
-                self.eval_adaa1(
-                    u,
-                    x as f64 * g,
-                    |v| v.clamp(-1.0, 1.0),
-                    |v| if v.abs() <= 1.0 { 0.5 * v * v } else { v.abs() - 0.5 },
-                )
-            }
-            WarpMode::Diode => {
-                let g = (1.5 + d * 16.0) as f64;
-                self.eval_adaa1(
-                    u,
-                    x as f64 * g,
-                    |v| {
-                        if v >= 0.0 {
-                            (0.72 * v) / (0.32 + v)
-                        } else {
-                            (0.88 * v) / (0.42 - v)
-                        }
-                    },
-                    |v| {
-                        if v >= 0.0 {
-                            0.72 * (v - 0.32 * (v / 0.32).ln_1p())
-                        } else {
-                            0.88 * (-v - 0.42 * (-v / 0.42).ln_1p())
-                        }
-                    },
-                )
-            }
-            WarpMode::LinearFold => {
-                let g = (1.0 + d * 7.0) as f64;
-                self.eval_adaa1(
-                    u,
-                    x as f64 * g,
-                    |v| {
-                        let r = (v + 1.0).rem_euclid(4.0);
-                        if r <= 2.0 {
-                            r - 1.0
-                        } else {
-                            3.0 - r
-                        }
-                    },
-                    |v| {
-                        let r = (v + 1.0).rem_euclid(4.0);
-                        if r <= 2.0 {
-                            0.5 * r * r - r
-                        } else {
-                            let t = r - 2.0;
-                            t - 0.5 * t * t
-                        }
-                    },
-                )
-            }
+            WarpMode::HardClip => self.eval_adaa1(
+                u,
+                x as f64 * g,
+                |v| v.clamp(-1.0, 1.0),
+                |v| if v.abs() <= 1.0 { 0.5 * v * v } else { v.abs() - 0.5 },
+            ),
+            WarpMode::Diode => self.eval_adaa1(
+                u,
+                x as f64 * g,
+                |v| {
+                    if v >= 0.0 {
+                        (0.72 * v) / (0.32 + v)
+                    } else {
+                        (0.88 * v) / (0.42 - v)
+                    }
+                },
+                |v| {
+                    if v >= 0.0 {
+                        0.72 * (v - 0.32 * (v / 0.32).ln_1p())
+                    } else {
+                        0.88 * (-v - 0.42 * (-v / 0.42).ln_1p())
+                    }
+                },
+            ),
+            WarpMode::LinearFold => self.eval_adaa1(
+                u,
+                x as f64 * g,
+                |v| {
+                    let r = (v + 1.0).rem_euclid(4.0);
+                    if r <= 2.0 {
+                        r - 1.0
+                    } else {
+                        3.0 - r
+                    }
+                },
+                |v| {
+                    let r = (v + 1.0).rem_euclid(4.0);
+                    if r <= 2.0 {
+                        0.5 * r * r - r
+                    } else {
+                        let t = r - 2.0;
+                        t - 0.5 * t * t
+                    }
+                },
+            ),
             WarpMode::SineFold => {
-                let g = ((1.0 + d * 6.0) * FRAC_PI_2) as f64;
-                self.eval_adaa1(u, x as f64 * g, f64::sin, |v| -v.cos())
+                let gf = g * FRAC_PI_2 as f64;
+                self.eval_adaa1(u, x as f64 * gf, f64::sin, |v| -v.cos())
             }
             WarpMode::Bitcrush => {
                 let sr = sample_rate.max(1000.0);
@@ -1381,5 +1387,41 @@ mod tests {
             any_diff_from_deterministic,
             "retrig+uni_rand must scatter phases 1..MAX_UNISON"
         );
+    }
+
+    #[test]
+    fn warp_mode_drive_gain_db_and_hq_max_drive_finite() {
+        for mode in [
+            WarpMode::None,
+            WarpMode::BendMinus,
+            WarpMode::BendPlus,
+            WarpMode::Spectrum,
+            WarpMode::Fm1,
+            WarpMode::Rm1,
+            WarpMode::Bitcrush,
+        ] {
+            assert_eq!(mode.drive_gain_db(0.5), None);
+        }
+        for mode in [
+            WarpMode::SoftClip,
+            WarpMode::HardClip,
+            WarpMode::Tube,
+            WarpMode::Diode,
+            WarpMode::LinearFold,
+            WarpMode::SineFold,
+        ] {
+            assert!((mode.drive_gain_db(0.0).unwrap() - 0.0).abs() < 1e-6);
+            assert!((mode.drive_gain_db(0.5).unwrap() - 18.0).abs() < 1e-5);
+            assert!((mode.drive_gain_db(1.0).unwrap() - 36.0).abs() < 1e-5);
+
+            let mut state = OscShapeSlotState::new();
+            for i in 0..64 {
+                let x = ((i as f32) * 0.17).sin();
+                let y_hq = state.process_sample(0, mode, x, 1.0, EngineMode::Hq, 48_000.0);
+                let y_v = evaluate_osc_shape(mode, x, 1.0);
+                assert!(y_hq.is_finite(), "{mode:?} HQ non-finite at +36 dB");
+                assert!(y_v.is_finite(), "{mode:?} Vintage non-finite at +36 dB");
+            }
+        }
     }
 }

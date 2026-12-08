@@ -28,8 +28,10 @@ pub use chorus::{build_chorus_fx_unit_body, ChorusUnitParams};
 
 pub use filter::{build_filter_fx_unit_body, FilterUnitParams};
 pub use formatters::{
-    assert_all_params_text_roundtrip, format_fx_slot_param_value, format_hz, fx_slot_float_param,
-    fx_slot_param_s2v, fx_slot_param_v2s, parse_fx_slot_param_value,
+    assert_all_params_text_roundtrip, format_distortion_drive_value, format_drive_db,
+    format_filter_drive_value, format_fx_slot_param_value, format_hz, format_insert_drive_value,
+    format_osc_warp_value, fx_slot_float_param, fx_slot_param_s2v, fx_slot_param_v2s,
+    parse_fx_slot_param_value,
 };
 pub use limiter::{build_limiter_fx_unit_body, LimiterUnitParams};
 pub use multiband_dist::{

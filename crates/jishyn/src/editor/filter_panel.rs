@@ -1,10 +1,13 @@
 //! Dual per-voice multimode filter cards (`FILTER 1`, `FILTER 2`) with live frequency response scope
 //! and context-sensitive 4th parameter (`SCREAM`, `FREQ 2`, `DAMP`, or `MIX`).
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::ModDestination;
-use jishyn_ui::fx_units::{FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS};
+use jishyn_ui::fx_units::{
+    format_filter_drive_value, FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS,
+};
 use nih_plug::prelude::{GuiContext, Param};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
@@ -13,7 +16,7 @@ use nih_plug_vizia::widgets::RawParamEvent;
 
 use super::controls::{
     bold_label, build_enum_dropdown_with_override, build_flex_knob_cell_mod_dim,
-    build_sectioned_enum_dropdown,
+    build_flex_knob_cell_mod_dim_fmt, build_sectioned_enum_dropdown,
 };
 use super::mod_bar::ModUiState;
 use super::scope::{
@@ -425,7 +428,11 @@ pub(super) fn build_filter_panel(
                     params.clone(),
                     filter_check,
                 );
-                build_flex_knob_cell_mod_dim(
+                let p_drv_fmt = params.clone();
+                let filter_drive_db_flag = cx
+                    .data::<UiData>()
+                    .map(|d| d.filter_drive_db_flag.clone());
+                build_flex_knob_cell_mod_dim_fmt(
                     cx,
                     UiData::params,
                     move |p| &p.filters[filter_idx].drive,
@@ -437,6 +444,13 @@ pub(super) fn build_filter_panel(
                     0,
                     params.clone(),
                     filter_check,
+                    Arc::new(move |norm, _off| {
+                        let mode = p_drv_fmt.filters[filter_idx].mode.value().into();
+                        let use_db = filter_drive_db_flag
+                            .as_ref()
+                            .is_none_or(|f| f.load(Ordering::Relaxed));
+                        format_filter_drive_value(mode, norm, use_db)
+                    }),
                 );
                 build_filter_aux_knob_cell(
                     cx,
