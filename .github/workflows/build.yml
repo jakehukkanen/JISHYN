@@ -78,8 +78,12 @@ jobs:
           git clone --depth 1 https://github.com/free-audio/clap-wrapper.git .auv2-sdks/clap-wrapper
           git -C .auv2-sdks/clap-wrapper fetch --depth 1 origin c3a2531a5e66572b4246fc64271e2103d0de37bb
           git -C .auv2-sdks/clap-wrapper checkout c3a2531a5e66572b4246fc64271e2103d0de37bb
-          git clone --depth 1 --branch 1.2.10 https://github.com/free-audio/clap.git .auv2-sdks/clap
-          git clone --depth 1 --branch AudioUnitSDK-1.1.0 https://github.com/apple/AudioUnitSDK.git .auv2-sdks/AudioUnitSDK
+          git clone --depth 1 https://github.com/free-audio/clap.git .auv2-sdks/clap
+          git -C .auv2-sdks/clap fetch --depth 1 origin 195b42a004144fab0b3cf95e9c067187d15365b7
+          git -C .auv2-sdks/clap checkout 195b42a004144fab0b3cf95e9c067187d15365b7
+          git clone --depth 1 https://github.com/apple/AudioUnitSDK.git .auv2-sdks/AudioUnitSDK
+          git -C .auv2-sdks/AudioUnitSDK fetch --depth 1 origin 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9
+          git -C .auv2-sdks/AudioUnitSDK checkout 53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9
 
       - name: Configure & build AUv2 components (macOS)
         if: runner.os == 'macOS'

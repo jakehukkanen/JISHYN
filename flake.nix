@@ -66,6 +66,10 @@
             FULL_VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT_DIR/Cargo.toml" | head -n1)"
             BUNDLE_VERSION="''${FULL_VERSION%%-*}"
             BUNDLE_VERSION="''${BUNDLE_VERSION%%+*}"
+            if ! [[ "$BUNDLE_VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+              echo "error: cannot derive a numeric bundle version from '$FULL_VERSION'" >&2
+              exit 1
+            fi
 
             if [ "$UNIVERSAL" -eq 1 ]; then
               cargo xtask bundle-all-universal --release
@@ -95,6 +99,7 @@
               name="$(basename "$comp")"
               rm -rf "$OUT_DIR/$name"
               cp -R "$comp" "$OUT_DIR/$name"
+              plutil -lint "$OUT_DIR/$name/Contents/Info.plist"
               codesign --force --deep --sign - "$OUT_DIR/$name"
             done
 
@@ -103,7 +108,11 @@
 
             if [ "$RUN_AUVAL" -eq 1 ]; then
               mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-              cp -R "$OUT_DIR"/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
+              for comp in "$OUT_DIR"/*.component; do
+                name="$(basename "$comp")"
+                rm -rf "$HOME/Library/Audio/Plug-Ins/Components/$name"
+                cp -R "$comp" "$HOME/Library/Audio/Plug-Ins/Components/$name"
+              done
               killall -9 AudioComponentRegistrar 2>/dev/null || true
               sleep 3
               auval -a >/dev/null || true
