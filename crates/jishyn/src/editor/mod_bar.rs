@@ -657,12 +657,12 @@ impl ModUiState {
     pub fn fx_mb_tab(&self, bus: usize, slot: usize) -> u8 {
         self.mb_dist_tab[bus.min(NUM_FX_BUSES - 1)][slot.min(NUM_FX_SLOTS - 1)]
             .load(Ordering::Relaxed)
-            .min(3)
+            .min(4)
     }
 
     pub fn set_fx_mb_tab(&self, bus: usize, slot: usize, tab: u8) {
         self.mb_dist_tab[bus.min(NUM_FX_BUSES - 1)][slot.min(NUM_FX_SLOTS - 1)]
-            .store(tab.min(3), Ordering::Relaxed);
+            .store(tab.min(4), Ordering::Relaxed);
     }
 
     pub fn copy_fx_ui_state(

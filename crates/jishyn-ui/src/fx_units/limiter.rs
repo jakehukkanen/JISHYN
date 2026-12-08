@@ -1,5 +1,5 @@
-//! Shared `200 px` variable-height FX Unit view for `Limiter` (`ZStack` `80 px` scope +
-//! top-left `TP` pill + `18 px` `MAIN | ADV` tab bar + equidistant `2×2` knob grid).
+//! Shared `200 px` variable-height FX Unit view for `Limiter` (`80 px` scope +
+//! `18 px` `MAIN | ADV` tab bar + `20 px` `TRUE PEAK | DC BLOCK` strip + equidistant `2×2` knob grid).
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
 use super::simple_units::{build_2x2_knob_grid, FxSubTabHost};
-use super::build_overlay_bool_pill;
+use super::build_fx_toggle_btn;
 
 /// Parameter projection trait for the shared `Limiter` FX Unit view (with `TP` True Peak and `DC` toggles).
 pub trait LimiterUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
@@ -26,8 +26,8 @@ pub trait LimiterUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn param<'a>(&self, p: &'a Params, idx: usize) -> &'a FloatParam;
 }
 
-/// Shared `Limiter` FX Unit body (`80 px` `ZStack` scope + top-left `TP` pill + `18 px`
-/// `MAIN | ADV` tab bar + constant-height `2×2` knob grid).
+/// Shared `Limiter` FX Unit body (`80 px` scope + `18 px` `MAIN | ADV` tab bar +
+/// `20 px` `TRUE PEAK | DC BLOCK` strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
 pub fn build_limiter_fx_unit_body<L, R, Params, U, FScope>(
     cx: &mut Context,
@@ -59,42 +59,11 @@ pub fn build_limiter_fx_unit_body<L, R, Params, U, FScope>(
     let host_grid = tab_host;
 
     VStack::new(cx, move |cx| {
-        // 1. 80 px scope ZStack with top-left TP (True Peak) and top-right DC pills
-        ZStack::new(cx, move |cx| {
-            FxSlotVisualizer::new(cx, scope_provider)
-                .hoverable(false)
-                .width(Stretch(1.0))
-                .height(Stretch(1.0));
-
-            HStack::new(cx, move |cx| {
-                build_overlay_bool_pill(
-                    cx,
-                    lens_scope.clone(),
-                    p_scope.clone(),
-                    gui_context.clone(),
-                    "TP",
-                    move |p: &Arc<Params>| unit_params.true_peak(p),
-                );
-                Element::new(cx).width(Stretch(1.0)).hoverable(false);
-                build_overlay_bool_pill(
-                    cx,
-                    lens_scope,
-                    p_scope,
-                    gui_context,
-                    "DC",
-                    move |p: &Arc<Params>| unit_params.dc_block(p),
-                );
-            })
-            .col_between(Pixels(tokens::SPACE_SM))
-            .position_type(PositionType::SelfDirected)
+        // 1. Clean 80 px scope
+        FxSlotVisualizer::new(cx, scope_provider)
+            .hoverable(false)
             .width(Stretch(1.0))
-            .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H))
-            .top(Pixels(tokens::SPACE_SM))
-            .left(Pixels(tokens::SPACE_SM))
-            .right(Pixels(tokens::SPACE_SM));
-        })
-        .width(Stretch(1.0))
-        .height(Pixels(scope_h));
+            .height(Pixels(scope_h));
 
         // 2. 18 px MAIN | ADV tab bar
         HStack::new(cx, move |cx| {
@@ -138,7 +107,30 @@ pub fn build_limiter_fx_unit_body<L, R, Params, U, FScope>(
         .width(Stretch(1.0))
         .height(Pixels(tokens::PILL_H));
 
-        // 3. Constant-height 2×2 knob grid switching between MAIN (0..4) and ADV (4..8)
+        // 3. 20 px TRUE PEAK | DC BLOCK toggle strip
+        HStack::new(cx, move |cx| {
+            build_fx_toggle_btn(
+                cx,
+                lens_scope.clone(),
+                p_scope.clone(),
+                gui_context.clone(),
+                "TRUE PEAK",
+                move |p: &Arc<Params>| unit_params.true_peak(p),
+            );
+            build_fx_toggle_btn(
+                cx,
+                lens_scope,
+                p_scope,
+                gui_context,
+                "DC BLOCK",
+                move |p: &Arc<Params>| unit_params.dc_block(p),
+            );
+        })
+        .col_between(Pixels(tokens::SPACE_XS))
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::CONTROL_H));
+
+        // 4. Constant-height 2×2 knob grid switching between MAIN (0..4) and ADV (4..8)
         Binding::new(
             cx,
             rev_grid.map(move |_| host_grid.is_subtab()),

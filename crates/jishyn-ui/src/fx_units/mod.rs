@@ -63,7 +63,7 @@ pub fn fx_slot_param_label(
     param_idx: usize,
 ) -> &'static str {
     if fx_ty == FxType::MultibandDist {
-        return if mb_tab == 0 {
+        return if mb_tab == 0 || mb_tab == 4 {
             match param_idx {
                 0 => "LOW XOV",
                 1 => "HIGH XOV",
@@ -245,7 +245,7 @@ pub trait UtilityUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn inv_r<'a>(&self, p: &'a Params) -> &'a BoolParam;
 }
 
-pub(crate) fn build_overlay_bool_pill<L, Params, FPick>(
+pub(crate) fn build_fx_toggle_btn<L, Params, FPick>(
     cx: &mut Context,
     params_lens: L,
     params: Arc<Params>,
@@ -270,14 +270,13 @@ pub(crate) fn build_overlay_bool_pill<L, Params, FPick>(
         },
         move |cx| bold_label(cx, label, "fx-subtab-lbl").hoverable(false),
     )
-    .class("fx-scope-pill")
-    .class("fx-scope-flt-btn")
+    .class("fx-mb-side-btn")
     .toggle_class(
         "fx-subtab-active",
         params_lens.map(move |p| pick(p).value()),
     )
-    .width(Pixels(tokens::FX_UNIT_OVERLAY_PILL_W))
-    .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H));
+    .width(Stretch(1.0))
+    .height(Pixels(tokens::CONTROL_H));
 }
 
 /// Shared `Utility` FX Unit body (`20 px` `Ø L`/`Ø R` toggle strip + `2×2` knob footer),

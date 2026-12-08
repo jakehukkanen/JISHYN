@@ -298,7 +298,7 @@ pub fn paint_multiband_dist_scope(
             10
         } else if is_selected {
             72 + drive_boost / 2
-        } else if active_tab == 0 {
+        } else if active_tab == 0 || active_tab == 4 {
             34 + drive_boost / 2
         } else {
             18
@@ -310,7 +310,7 @@ pub fn paint_multiband_dist_scope(
             55
         } else if is_selected {
             245
-        } else if active_tab == 0 {
+        } else if active_tab == 0 || active_tab == 4 {
             195
         } else {
             115

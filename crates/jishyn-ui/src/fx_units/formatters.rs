@@ -64,7 +64,7 @@ pub fn format_fx_slot_param_value(
 ) -> String {
     let n = norm.clamp(0.0, 1.0);
     if fx_ty == FxType::MultibandDist {
-        return if mb_tab == 0 {
+        return if mb_tab == 0 || mb_tab == 4 {
             match param_idx {
                 0 => format_hz(mb_xover_low_hz(n)),
                 1 => format_hz(mb_xover_high_hz(n)),
@@ -410,7 +410,7 @@ pub fn parse_fx_slot_param_value(
     text: &str,
 ) -> Option<f32> {
     if fx_ty == FxType::MultibandDist {
-        return if mb_tab == 0 {
+        return if mb_tab == 0 || mb_tab == 4 {
             match param_idx {
                 0 => parse_hz(text).map(|hz| invert_monotone(hz, mb_xover_low_hz)),
                 1 => parse_hz(text).map(|hz| invert_monotone(hz, mb_xover_high_hz)),

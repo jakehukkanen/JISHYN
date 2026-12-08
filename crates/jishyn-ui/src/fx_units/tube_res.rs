@@ -1,5 +1,5 @@
-//! Shared `200 px` variable-height FX Unit view for `Tube Resonator` (`80 px` `ZStack`
-//! scope + top-left `[● FLT]` & top-right `DIRTY` pills + `18 px` `MAIN | LFO` tab bar +
+//! Shared `200 px` variable-height FX Unit view for `Tube Resonator` (`80 px` scope +
+//! `18 px` `MAIN | LFO` tab bar + `20 px` `[● FILTER] | [DIRTY LFO]` strip +
 //! equidistant `2×2` knob grid with semitone-snapped `TUNE` and `FLT`-linked dimming).
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
 
 use super::simple_units::FxSubTabHost;
-use super::{format_fx_slot_param_value, fx_slot_param_label};
+use super::{build_fx_toggle_btn, format_fx_slot_param_value, fx_slot_param_label};
 
 /// Parameter projection trait for the shared `Tube Resonator` FX Unit view.
 pub trait TubeResonatorUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
@@ -29,8 +29,8 @@ pub trait TubeResonatorUnitParams<Params: 'static>: Copy + Send + Sync + 'static
     fn param<'a>(&self, p: &'a Params, idx: usize) -> &'a FloatParam;
 }
 
-/// Shared `Tube Resonator` FX Unit body (`80 px` `ZStack` scope + `[● FLT]` / `DIRTY` pills
-/// + `18 px` `MAIN | LFO` tab bar + constant-height `2×2` knob grid).
+/// Shared `Tube Resonator` FX Unit body (`80 px` scope + `18 px` `MAIN | LFO` tab bar +
+/// `20 px` `[● FILTER] | [DIRTY LFO]` strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
 pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
     cx: &mut Context,
@@ -66,83 +66,11 @@ pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
     let host_grid = tab_host;
 
     VStack::new(cx, move |cx| {
-        // 1. 80 px scope ZStack with top-left [● FLT] and top-right DIRTY pills
-        ZStack::new(cx, move |cx| {
-            FxSlotVisualizer::new(cx, scope_provider)
-                .hoverable(false)
-                .width(Stretch(1.0))
-                .height(Stretch(1.0));
-
-            HStack::new(cx, move |cx| {
-                Button::new(
-                    cx,
-                    move |cx| {
-                        let setter = ParamSetter::new(g_flt.as_ref());
-                        let p = unit_params.filter_enabled(&p_flt);
-                        let next = !p.value();
-                        setter.begin_set_parameter(p);
-                        setter.set_parameter(p, next);
-                        setter.end_set_parameter(p);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    |cx| {
-                        HStack::new(cx, |cx| {
-                            Element::new(cx)
-                                .class("fx-flt-dot")
-                                .hoverable(false)
-                                .width(Pixels(5.0))
-                                .height(Pixels(5.0))
-                                .top(Stretch(1.0))
-                                .bottom(Stretch(1.0));
-                            bold_label(cx, "FLT", "fx-subtab-lbl").hoverable(false);
-                        })
-                        .col_between(Pixels(3.0))
-                        .child_space(Stretch(1.0))
-                        .hoverable(false)
-                    },
-                )
-                .class("fx-scope-pill")
-                .class("fx-scope-flt-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    lens_flt.map(move |p| unit_params.filter_enabled(p).value()),
-                )
-                .width(Pixels(38.0))
-                .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H));
-
-                Element::new(cx).width(Stretch(1.0)).hoverable(false);
-
-                Button::new(
-                    cx,
-                    move |cx| {
-                        let setter = ParamSetter::new(g_dirty.as_ref());
-                        let p = unit_params.dirty_lfo(&p_dirty);
-                        let next = !p.value();
-                        setter.begin_set_parameter(p);
-                        setter.set_parameter(p, next);
-                        setter.end_set_parameter(p);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    |cx| bold_label(cx, "DIRTY", "fx-subtab-lbl").hoverable(false),
-                )
-                .class("fx-scope-pill")
-                .class("fx-scope-flt-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    lens_dirty.map(move |p| unit_params.dirty_lfo(p).value()),
-                )
-                .width(Pixels(38.0))
-                .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H));
-            })
-            .position_type(PositionType::SelfDirected)
+        // 1. Clean 80 px scope
+        FxSlotVisualizer::new(cx, scope_provider)
+            .hoverable(false)
             .width(Stretch(1.0))
-            .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H))
-            .top(Pixels(tokens::SPACE_SM))
-            .left(Pixels(tokens::SPACE_SM))
-            .right(Pixels(tokens::SPACE_SM));
-        })
-        .width(Stretch(1.0))
-        .height(Pixels(scope_h));
+            .height(Pixels(scope_h));
 
         // 2. 18 px MAIN | LFO tab bar
         HStack::new(cx, move |cx| {
@@ -186,7 +114,57 @@ pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
         .width(Stretch(1.0))
         .height(Pixels(tokens::PILL_H));
 
-        // 3. Constant-height 2×2 knob grid switching between MAIN (0..4) and LFO (4..8)
+        // 3. 20 px [● FILTER] | [DIRTY LFO] toggle strip
+        HStack::new(cx, move |cx| {
+            Button::new(
+                cx,
+                move |cx| {
+                    let setter = ParamSetter::new(g_flt.as_ref());
+                    let p = unit_params.filter_enabled(&p_flt);
+                    let next = !p.value();
+                    setter.begin_set_parameter(p);
+                    setter.set_parameter(p, next);
+                    setter.end_set_parameter(p);
+                    cx.emit(UiKitEvent::ModUiChanged);
+                },
+                |cx| {
+                    HStack::new(cx, |cx| {
+                        Element::new(cx)
+                            .class("fx-flt-dot")
+                            .hoverable(false)
+                            .width(Pixels(5.0))
+                            .height(Pixels(5.0))
+                            .top(Stretch(1.0))
+                            .bottom(Stretch(1.0));
+                        bold_label(cx, "FILTER", "fx-subtab-lbl").hoverable(false);
+                    })
+                    .col_between(Pixels(4.0))
+                    .child_space(Stretch(1.0))
+                    .hoverable(false)
+                },
+            )
+            .class("fx-mb-side-btn")
+            .toggle_class(
+                "fx-subtab-active",
+                lens_flt.map(move |p| unit_params.filter_enabled(p).value()),
+            )
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::CONTROL_H));
+
+            build_fx_toggle_btn(
+                cx,
+                lens_dirty,
+                p_dirty,
+                g_dirty,
+                "DIRTY LFO",
+                move |p: &Arc<Params>| unit_params.dirty_lfo(p),
+            );
+        })
+        .col_between(Pixels(tokens::SPACE_XS))
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::CONTROL_H));
+
+        // 4. Constant-height 2×2 knob grid switching between MAIN (0..4) and LFO (4..8)
         Binding::new(
             cx,
             rev_grid.map(move |_| host_grid.is_subtab()),

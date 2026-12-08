@@ -37,6 +37,28 @@ pub enum DistortionModeParam {
     FullRectify,
 }
 
+impl DistortionModeParam {
+    /// Returns a 3-4 character abbreviation for compact multi-band summary readouts.
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::ClassicA => "ClsA",
+            Self::ClassicB => "ClsB",
+            Self::ClassicC => "ClsC",
+            Self::HardClip => "Hard",
+            Self::Tube => "Tube",
+            Self::DiodeA => "DioA",
+            Self::DiodeB => "DioB",
+            Self::Mech => "Mech",
+            Self::Sine => "Sine",
+            Self::LinearFold => "LinF",
+            Self::SineFold => "SinF",
+            Self::Crush => "Crsh",
+            Self::HalfRectify => "HRec",
+            Self::FullRectify => "FRec",
+        }
+    }
+}
+
 impl From<DistortionModeParam> for DistortionMode {
     fn from(v: DistortionModeParam) -> Self {
         match v {
@@ -370,5 +392,16 @@ mod tests {
     #[test]
     fn filter_categories_complete_and_ordered() {
         assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 15);
+    }
+
+    #[test]
+    fn distortion_short_labels_are_compact() {
+        for &(_, mode) in MB_DIST_MODE_ITEMS {
+            let short = mode.short_label();
+            assert!(
+                !short.is_empty() && short.len() <= 4,
+                "short_label({mode:?}) = {short:?} must be 1..=4 chars"
+            );
+        }
     }
 }
