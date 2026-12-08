@@ -40,7 +40,7 @@ struct StandaloneMbTabHost {
 impl StandaloneMbTabHost {
     fn new(initial_tab: u8) -> Self {
         Self {
-            tab: AtomicU8::new(initial_tab.min(3)),
+            tab: AtomicU8::new(initial_tab.min(4)),
         }
     }
 }
@@ -51,7 +51,7 @@ impl MultibandTabHost for StandaloneMbTabHost {
     }
 
     fn set_mb_tab(&self, tab: u8) {
-        self.tab.store(tab.min(3), Ordering::Relaxed);
+        self.tab.store(tab.min(4), Ordering::Relaxed);
     }
 }
 

@@ -22,7 +22,7 @@ use super::params::{
     DiopserStagesParam, DistortionModeParam, DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES,
     MB_DIST_MODE_ITEMS,
 };
-use super::{build_overlay_bool_pill, format_fx_slot_param_value, fx_slot_param_label};
+use super::{build_fx_toggle_btn, format_fx_slot_param_value, fx_slot_param_label};
 
 /// Shared equidistant `2×2` knob grid (`46 px` knobs at `W/3` & `2W/3`, `9.5 pt` titles)
 /// matching `docs/FX_UNIT_SPEC.md` §4.
@@ -173,41 +173,32 @@ pub fn build_clipper_fx_unit_body<L, Params, U, FScope>(
     let p_scope = params.clone();
 
     VStack::new(cx, move |cx| {
-        ZStack::new(cx, move |cx| {
-            FxSlotVisualizer::new(cx, scope_provider)
-                .hoverable(false)
-                .width(Stretch(1.0))
-                .height(Stretch(1.0));
-
-            HStack::new(cx, move |cx| {
-                build_overlay_bool_pill(
-                    cx,
-                    lens_scope.clone(),
-                    p_scope.clone(),
-                    gui_context.clone(),
-                    "PCM",
-                    move |p: &Arc<Params>| unit_params.pcm(p),
-                );
-                Element::new(cx).width(Stretch(1.0)).hoverable(false);
-                build_overlay_bool_pill(
-                    cx,
-                    lens_scope,
-                    p_scope,
-                    gui_context,
-                    "DC",
-                    move |p: &Arc<Params>| unit_params.dc_block(p),
-                );
-            })
-            .col_between(Pixels(tokens::SPACE_SM))
-            .position_type(PositionType::SelfDirected)
+        FxSlotVisualizer::new(cx, scope_provider)
+            .hoverable(false)
             .width(Stretch(1.0))
-            .height(Pixels(tokens::FX_UNIT_OVERLAY_PILL_H))
-            .top(Pixels(tokens::SPACE_SM))
-            .left(Pixels(tokens::SPACE_SM))
-            .right(Pixels(tokens::SPACE_SM));
+            .height(Pixels(scope_h));
+
+        HStack::new(cx, move |cx| {
+            build_fx_toggle_btn(
+                cx,
+                lens_scope.clone(),
+                p_scope.clone(),
+                gui_context.clone(),
+                "PCM",
+                move |p: &Arc<Params>| unit_params.pcm(p),
+            );
+            build_fx_toggle_btn(
+                cx,
+                lens_scope,
+                p_scope,
+                gui_context,
+                "DC BLOCK",
+                move |p: &Arc<Params>| unit_params.dc_block(p),
+            );
         })
+        .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
-        .height(Pixels(scope_h));
+        .height(Pixels(tokens::CONTROL_H));
 
         build_2x2_knob_grid(
             cx,

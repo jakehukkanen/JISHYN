@@ -87,8 +87,6 @@ pub const FX_PICKER_W: f32 = 276.0;
 pub const FX_CTX_MENU_W: f32 = 182.0;
 pub const FX_UNIT_SCOPE_H: f32 = 64.0;
 pub const FX_UNIT_SCOPE_TALL_H: f32 = 80.0;
-pub const FX_UNIT_OVERLAY_PILL_H: f32 = 17.0;
-pub const FX_UNIT_OVERLAY_PILL_W: f32 = 30.0;
 pub const FX_UNIT_KNOB_ROW_H: f32 = 40.0;
 pub const FX_UNIT_KNOB_ROW_2X2_H: f32 = 64.0;
 pub const FX_UNIT_2X2_INSET_X: f32 = 27.0;
@@ -133,22 +131,27 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
         // Plain 4-knob 2x2 grid (150 - 40 = 110)
-        FxType::JSatClipper | FxType::Ott => grid_2x2_delta,
+        FxType::Ott => grid_2x2_delta,
         // 4-knob 2x2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
-        FxType::Utility | FxType::Distortion | FxType::Diopser | FxType::Filter => {
-            ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
-        }
+        FxType::Utility
+        | FxType::JSatClipper
+        | FxType::Distortion
+        | FxType::Diopser
+        | FxType::Filter => ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 8-knob 2-tab 2x2 grid + 18 px tab bar (18 + 4 + 110 = 132)
-        FxType::Flanger | FxType::Delay | FxType::Limiter | FxType::TubeResonator => {
-            ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta
-        }
+        FxType::Flanger | FxType::Delay => ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 12-knob 3-tab 2x2 grid + 18 px tab bar + 20 px FREEZE strip
         FxType::Reverb
-        // 8-knob 2-tab 2x2 grid + 18 px tab bar + 20 px context strip
+        // 8-knob 2-tab 2x2 grid + 18 px tab bar + 20 px context/toggle strip
         | FxType::Chorus
-        | FxType::MultibandDist
+        | FxType::Limiter
+        | FxType::TubeResonator
         | FxType::Phaser => {
             ((PILL_H + SPACE_SM) as u32) + ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
+        }
+        // 5-tab 2x2 / 3-over-2 grid + all-bands algo dropdown + [L][S][M][S][H][S] strip + tab bar + context strip
+        FxType::MultibandDist => {
+            ((CONTROL_H + SPACE_SM) as u32) * 3 + ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
         FxType::Off => 0,
     };
@@ -166,4 +169,17 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         + extra_h
         + 4;
     (w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_fx_window_sizes_match_spec() {
+        assert_eq!(standalone_fx_window_size(FxType::JSatClipper), (224, 352));
+        assert_eq!(standalone_fx_window_size(FxType::Limiter), (224, 374));
+        assert_eq!(standalone_fx_window_size(FxType::TubeResonator), (224, 374));
+        assert_eq!(standalone_fx_window_size(FxType::MultibandDist), (224, 422));
+    }
 }

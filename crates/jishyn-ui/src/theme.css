@@ -889,55 +889,19 @@ scrollview:checked > scrollbar:active .thumb {
   opacity: 1;
 }
 
-.fx-scope-pill {
-  background-color: #211c1738;
-  border-width: 1px;
-  border-color: #463b3259;
-  border-radius: 3px;
-}
-
 .fx-subtab-lbl {
   font-size: 7.5;
   font-weight: bold;
   color: #a99582;
 }
 
-.fx-scope-flt-btn {
-  child-space: 1s;
-}
-
-.fx-scope-flt-btn:hover {
-  background-color: #211c17e6;
-  border-color: #f5b349b8;
-}
-
-.fx-scope-flt-btn .fx-subtab-lbl {
-  color: #a9958259;
-}
-
-.fx-scope-flt-btn:hover .fx-subtab-lbl {
-  color: #a99582e6;
-}
-
-.fx-scope-flt-btn.fx-subtab-active {
-  background-color: #59463159;
-}
-
-.fx-scope-flt-btn.fx-subtab-active .fx-subtab-lbl {
-  color: #ffd38280;
-}
-
-.fx-scope-flt-btn.fx-subtab-active:hover .fx-subtab-lbl {
-  color: #ffd382;
-}
-
 .fx-flt-dot {
   border-radius: 3px;
-  background-color: #84786c59;
+  background-color: #84786c;
 }
 
-.fx-scope-flt-btn.fx-subtab-active .fx-flt-dot {
-  background-color: #f5b349b8;
+.fx-mb-side-btn.fx-subtab-active .fx-flt-dot {
+  background-color: #f5b349;
 }
 
 .fx-mb-side-btn {

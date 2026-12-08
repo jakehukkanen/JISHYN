@@ -21,8 +21,8 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 ---
 
 ## 2. Scope Overlays & `ScrollView` Clipping
-- Place `FxSlotVisualizer` first inside a `ZStack` with `.hoverable(false)`.
-- Declare interactive overlays (corner pills, dropdowns, drag overlays) **after** the visualizer with `.position_type(PositionType::SelfDirected)`.
+- **Never place visible controls/pills on top of scopes:** Only transparent direct-manipulation overlays (such as `MultibandXoverDragOverlay`) may sit in a `ZStack` over `FxSlotVisualizer`. Place all toggle buttons, enable/solo pills, and mode selectors in dedicated `CONTROL_H` (`20.0 px`) strips below the scope or tab bar.
+- Place `FxSlotVisualizer` first inside any `ZStack` with `.hoverable(false)`, and declare transparent drag overlays **after** the visualizer with `.position_type(PositionType::SelfDirected)`.
 - **NEVER use `.z_index(...)` inside a `ScrollView`:** Vizia hoists `z_index > 0` elements into a global bucket above `ScrollView`'s clip rect, causing scrolled-out buttons to float over `BUS A/B/C` headers. `ZStack` declaration order already handles drawing and hit-testing.
 
 ---

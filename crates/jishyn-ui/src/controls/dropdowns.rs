@@ -73,12 +73,17 @@ pub struct ScrollDropdown {
     last_step: Instant,
     on_step: Box<dyn Fn(&mut EventContext, isize) + Send + Sync>,
     on_activate: Option<Box<dyn Fn(&mut EventContext) + Send + Sync>>,
+    can_scroll: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
 pub trait ScrollDropdownExt {
     fn on_activate<F>(self, cb: F) -> Self
     where
         F: Fn(&mut EventContext) + Send + Sync + 'static;
+
+    fn scroll_enabled<F>(self, pred: F) -> Self
+    where
+        F: Fn() -> bool + Send + Sync + 'static;
 }
 
 impl ScrollDropdownExt for Handle<'_, ScrollDropdown> {
@@ -87,6 +92,13 @@ impl ScrollDropdownExt for Handle<'_, ScrollDropdown> {
         F: Fn(&mut EventContext) + Send + Sync + 'static,
     {
         self.modify(move |sd| sd.on_activate = Some(Box::new(cb)))
+    }
+
+    fn scroll_enabled<F>(self, pred: F) -> Self
+    where
+        F: Fn() -> bool + Send + Sync + 'static,
+    {
+        self.modify(move |sd| sd.can_scroll = Some(Box::new(pred)))
     }
 }
 
@@ -102,6 +114,7 @@ impl ScrollDropdown {
             last_step: Instant::now() - Duration::from_millis(100),
             on_step: Box::new(on_step),
             on_activate: None,
+            can_scroll: None,
         }
         .build(cx, |cx| {
             build_inner(cx).width(Stretch(1.0)).height(Stretch(1.0));
@@ -123,6 +136,7 @@ impl View for ScrollDropdown {
             }
             WindowEvent::MouseScroll(_x, y) => {
                 if *y == 0.0
+                    || self.can_scroll.as_ref().is_some_and(|f| !f())
                     || crate::widgets::is_scroll_wheel_guarded(
                         cx.mouse().cursorx,
                         cx.mouse().cursory,
@@ -754,6 +768,64 @@ where
             )
         },
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_multi_sectioned_enum_dropdown<'a, L, E, FStep, FCanScroll, FSelect>(
+    cx: &'a mut Context,
+    text_lens: L,
+    can_scroll: FCanScroll,
+    on_step: FStep,
+    on_select: FSelect,
+    categories: &'static [EnumDropdownCategory<E>],
+) -> Handle<'a, ScrollDropdown>
+where
+    L: Lens<Target = String>,
+    E: Copy + Send + Sync + 'static,
+    FStep: Fn(&mut EventContext, isize) + Send + Sync + 'static,
+    FCanScroll: Fn() -> bool + Send + Sync + 'static,
+    FSelect: Fn(&mut EventContext, E) + Clone + Send + Sync + 'static,
+{
+    ScrollDropdown::new(cx, on_step, move |cx| {
+        Dropdown::new(
+            cx,
+            move |cx| {
+                HStack::new(cx, move |cx| {
+                    build_dropdown_trigger_labels(cx, text_lens);
+                })
+                .width(Stretch(1.0))
+                .height(Stretch(1.0))
+                .child_top(Pixels(0.0))
+                .child_bottom(Pixels(0.0))
+                .overflow(Overflow::Hidden)
+            },
+            move |cx| {
+                let on_select_popup = on_select.clone();
+                PopupScrollCapture::new(cx, move |cx| {
+                    ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
+                        VStack::new(cx, move |cx| {
+                            for cat in categories {
+                                bold_label(cx, cat.name, "dropdown-section-header")
+                                    .hoverable(false);
+                                for &(label, val) in cat.items {
+                                    let on_select_item = on_select_popup.clone();
+                                    bold_label(cx, label, "dropdown-item")
+                                        .class("dropdown-section-item")
+                                        .on_press(move |cx| {
+                                            on_select_item(cx, val);
+                                            cx.emit(PopupEvent::Close);
+                                        });
+                                }
+                            }
+                        })
+                        .class("dropdown-scroll-content");
+                    })
+                    .class("dropdown-scroll-compact");
+                });
+            },
+        )
+    })
+    .scroll_enabled(can_scroll)
 }
 
 #[allow(clippy::too_many_arguments)]
