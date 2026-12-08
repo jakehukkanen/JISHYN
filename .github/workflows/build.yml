@@ -132,7 +132,9 @@ jobs:
         timeout-minutes: 10
         run: |
           killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
           auval -a | grep -i "JSHN" || true
+          sleep 2
           perl -e 'alarm 60; exec @ARGV' auval -v aumu jshn JSHN
           for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
             perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN

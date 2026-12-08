@@ -104,6 +104,10 @@
             if [ "$RUN_AUVAL" -eq 1 ]; then
               mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
               cp -R "$OUT_DIR"/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
+              killall -9 AudioComponentRegistrar 2>/dev/null || true
+              sleep 3
+              auval -a >/dev/null || true
+              sleep 2
               auval -v aumu jshn JSHN
               for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
                 auval -v aufx "$sub" JSHN
