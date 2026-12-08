@@ -19,7 +19,9 @@ use super::scope::WavetableScope;
 use super::tokens;
 use super::widgets::LedToggleSwitch;
 use super::{OscCardTab, UiData, UiEvent};
-use crate::{JishynPluginParams, OscPluginParams, PitchModeParam, WarpModeParam};
+use crate::{
+    JishynPluginParams, OscPluginParams, PitchModeParam, UnisonStackParam, WarpModeParam,
+};
 
 fn osc0_enabled(p: &JishynPluginParams) -> bool {
     p.oscs[0].enabled.value()
@@ -128,6 +130,55 @@ const WARP_CATEGORIES: &[EnumDropdownCategory<WarpModeParam>] = &[
             ("Linear Fold", WarpModeParam::LinearFold),
             ("Sine Fold", WarpModeParam::SineFold),
             ("Bitcrush", WarpModeParam::Bitcrush),
+        ],
+    },
+];
+
+const UNI_STACK_ITEMS: &[(&str, UnisonStackParam)] = &[
+    ("Linear", UnisonStackParam::Linear),
+    ("Exp", UnisonStackParam::Exp),
+    ("Center", UnisonStackParam::Center),
+    ("Super", UnisonStackParam::Super),
+    ("Octave", UnisonStackParam::Octave),
+    ("Sub Oct", UnisonStackParam::SubOct),
+    ("Power", UnisonStackParam::Power),
+    ("Major", UnisonStackParam::Major),
+    ("Minor", UnisonStackParam::Minor),
+    ("Maj7", UnisonStackParam::Maj7),
+    ("Min7", UnisonStackParam::Min7),
+    ("Harmonic", UnisonStackParam::Harmonic),
+    ("Odd Harm", UnisonStackParam::OddHarm),
+];
+
+const UNI_STACK_ROOT_ITEMS: &[(&str, UnisonStackParam)] = &[];
+
+const UNI_STACK_CATEGORIES: &[EnumDropdownCategory<UnisonStackParam>] = &[
+    EnumDropdownCategory {
+        name: "Curves",
+        items: &[
+            ("Linear", UnisonStackParam::Linear),
+            ("Exp", UnisonStackParam::Exp),
+            ("Center", UnisonStackParam::Center),
+            ("Super", UnisonStackParam::Super),
+        ],
+    },
+    EnumDropdownCategory {
+        name: "Chords",
+        items: &[
+            ("Octave", UnisonStackParam::Octave),
+            ("Sub Oct", UnisonStackParam::SubOct),
+            ("Power", UnisonStackParam::Power),
+            ("Major", UnisonStackParam::Major),
+            ("Minor", UnisonStackParam::Minor),
+            ("Maj7", UnisonStackParam::Maj7),
+            ("Min7", UnisonStackParam::Min7),
+        ],
+    },
+    EnumDropdownCategory {
+        name: "Harmonics",
+        items: &[
+            ("Harmonic", UnisonStackParam::Harmonic),
+            ("Odd Harm", UnisonStackParam::OddHarm),
         ],
     },
 ];
@@ -365,8 +416,9 @@ pub(super) fn build_osc_panel(
                     }
                     OscCardTab::Uni => {
                         let p_uni = p_tab.clone();
+                        let g_uni = g_tab.clone();
                         let u_uni = u_tab.clone();
-                        build_osc_uni_tab(cx, osc_idx, p_uni, u_uni, osc_uni_check);
+                        build_osc_uni_tab(cx, osc_idx, p_uni, g_uni, u_uni, osc_uni_check);
                     }
                     OscCardTab::Wt => {
                         WavetableScope::new(
@@ -535,59 +587,78 @@ fn build_osc_uni_tab(
     cx: &mut Context,
     osc_idx: usize,
     params: Arc<JishynPluginParams>,
+    gui_context: Arc<dyn GuiContext>,
     mod_ui: Arc<ModUiState>,
     osc_uni_check: fn(&JishynPluginParams) -> bool,
 ) {
     VStack::new(cx, move |cx| {
-        // Top row: 46 px knobs — DETUNE | SPREAD (scaffold for #85's 4-knob UNI row)
-        let p_knobs = params.clone();
-        let u_knobs = mod_ui;
-        HStack::new(cx, move |cx| {
-            VStack::new(cx, {
-                let p_det = p_knobs.clone();
-                let u_det = u_knobs.clone();
-                move |cx| {
-                    build_flex_knob_cell_mod_dim(
-                        cx,
-                        UiData::params,
-                        move |p| &p.oscs[osc_idx].detune,
-                        "DETUNE",
-                        false,
-                        tokens::KNOB_FX_UNIT_2X2,
-                        ModDestination::osc_detune(osc_idx),
-                        u_det,
-                        0,
-                        p_det,
-                        osc_uni_check,
-                    );
-                }
-            })
-            .width(Stretch(1.0))
-            .height(Auto);
-
+        let add_knob = |cx: &mut Context,
+                        field: fn(&OscPluginParams) -> &FloatParam,
+                        title: &'static str,
+                        dest: ModDestination,
+                        p_k: Arc<JishynPluginParams>,
+                        ui_k: Arc<ModUiState>| {
             VStack::new(cx, move |cx| {
                 build_flex_knob_cell_mod_dim(
                     cx,
                     UiData::params,
-                    move |p| &p.oscs[osc_idx].spread,
-                    "SPREAD",
+                    move |p| field(&p.oscs[osc_idx]),
+                    title,
                     false,
                     tokens::KNOB_FX_UNIT_2X2,
-                    ModDestination::osc_spread(osc_idx),
-                    u_knobs,
+                    dest,
+                    ui_k,
                     0,
-                    p_knobs,
+                    p_k,
                     osc_uni_check,
                 );
             })
             .width(Stretch(1.0))
             .height(Auto);
+        };
+
+        // Top row: 46 px knobs — DETUNE | BLEND | WT POS | WARP SPRD
+        let p_knobs = params.clone();
+        let u_knobs = mod_ui.clone();
+        HStack::new(cx, move |cx| {
+            add_knob(
+                cx,
+                |o| &o.detune,
+                "DETUNE",
+                ModDestination::osc_detune(osc_idx),
+                p_knobs.clone(),
+                u_knobs.clone(),
+            );
+            add_knob(
+                cx,
+                |o| &o.uni_blend,
+                "BLEND",
+                ModDestination::osc_uni_blend(osc_idx),
+                p_knobs.clone(),
+                u_knobs.clone(),
+            );
+            add_knob(
+                cx,
+                |o| &o.uni_wt_spread,
+                "WT POS",
+                ModDestination::osc_uni_wt_spread(osc_idx),
+                p_knobs.clone(),
+                u_knobs.clone(),
+            );
+            add_knob(
+                cx,
+                |o| &o.uni_warp_spread,
+                "WARP SPRD",
+                ModDestination::osc_uni_warp_spread(osc_idx),
+                p_knobs,
+                u_knobs,
+            );
         })
         .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
         .height(Auto);
 
-        // Bottom strip (20 px): VOICES pill (scaffold for #85's 5-control strip)
+        // Bottom strip (20 px): VOICES [52] | STACK [104] | SPREAD [76] | RANGE [54] | RAND [46]
         HStack::new(cx, move |cx| {
             build_inline_pill_cell(
                 cx,
@@ -595,9 +666,85 @@ fn build_osc_uni_tab(
                 move |p| &get_osc(p, osc_idx).unison,
                 "VOICES",
                 8,
-                1.0,
+                52.0,
             )
             .class("stk-pill")
+            .height(Pixels(tokens::CONTROL_H));
+
+            let p_stack_dim = params.clone();
+            let p_spr_dim = params.clone();
+            let p_rng_dim = params.clone();
+            let p_rnd_dim = params.clone();
+            HStack::new(cx, move |cx| {
+                build_categorized_enum_dropdown(
+                    cx,
+                    params,
+                    gui_context,
+                    move |p| &get_osc(p, osc_idx).uni_stack,
+                    UNI_STACK_ITEMS,
+                    UNI_STACK_ROOT_ITEMS,
+                    UNI_STACK_CATEGORIES,
+                )
+                .width(Stretch(1.0))
+                .height(Pixels(tokens::CONTROL_H));
+            })
+            .toggle_class(
+                "dropdown-disabled",
+                UiData::mod_ui_rev.map(move |_| !osc_uni_check(&p_stack_dim)),
+            )
+            .width(Stretch(104.0))
+            .height(Pixels(tokens::CONTROL_H));
+
+            build_inline_pill_cell_mod(
+                cx,
+                UiData::params,
+                move |p| &get_osc(p, osc_idx).spread,
+                "SPREAD",
+                101,
+                76.0,
+                ModDestination::osc_spread(osc_idx),
+                mod_ui,
+                0,
+            )
+            .class("stk-pill")
+            .toggle_class(
+                "pill-dimmed",
+                UiData::mod_ui_rev.map(move |_| !osc_uni_check(&p_spr_dim)),
+            )
+            .height(Pixels(tokens::CONTROL_H));
+
+            LedToggleSwitch::new(
+                cx,
+                UiData::params,
+                move |p| &get_osc(p, osc_idx).uni_range,
+                "1 st",
+                "24 st",
+            )
+            .opacity(UiData::mod_ui_rev.map(move |_| {
+                if osc_uni_check(&p_rng_dim) {
+                    1.0
+                } else {
+                    0.45
+                }
+            }))
+            .width(Stretch(54.0))
+            .height(Pixels(tokens::CONTROL_H));
+
+            LedToggleSwitch::new(
+                cx,
+                UiData::params,
+                move |p| &get_osc(p, osc_idx).uni_rand,
+                "RAND",
+                "RAND",
+            )
+            .opacity(UiData::mod_ui_rev.map(move |_| {
+                if osc_uni_check(&p_rnd_dim) {
+                    1.0
+                } else {
+                    0.45
+                }
+            }))
+            .width(Stretch(46.0))
             .height(Pixels(tokens::CONTROL_H));
         })
         .col_between(Pixels(tokens::SPACE_XS))
@@ -626,6 +773,23 @@ mod tests {
             categorized.extend(cat.items.iter().map(|&(_, v)| v));
         }
         assert_eq!(flat.len(), WarpModeParam::variants().len());
+        assert_eq!(flat.len(), categorized.len());
+        flat.sort_by_key(|v| *v as usize);
+        categorized.sort_by_key(|v| *v as usize);
+        assert_eq!(flat, categorized);
+    }
+
+    #[test]
+    fn uni_stack_dropdown_categories_match_items_exactly() {
+        use nih_plug::prelude::Enum;
+
+        let mut flat: Vec<UnisonStackParam> = UNI_STACK_ITEMS.iter().map(|&(_, v)| v).collect();
+        let mut categorized: Vec<UnisonStackParam> =
+            UNI_STACK_ROOT_ITEMS.iter().map(|&(_, v)| v).collect();
+        for cat in UNI_STACK_CATEGORIES {
+            categorized.extend(cat.items.iter().map(|&(_, v)| v));
+        }
+        assert_eq!(flat.len(), UnisonStackParam::variants().len());
         assert_eq!(flat.len(), categorized.len());
         flat.sort_by_key(|v| *v as usize);
         categorized.sort_by_key(|v| *v as usize);

@@ -124,6 +124,110 @@ pub enum OscPitchMode {
     Ratio = 1,
 }
 
+/// Unison detune distribution curve or pitch-locked musical/harmonic chord stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnisonStack {
+    #[default]
+    Linear = 0,
+    Exp = 1,
+    Center = 2,
+    Super = 3,
+    Octave = 4,
+    SubOct = 5,
+    Power = 6,
+    Major = 7,
+    Minor = 8,
+    Maj7 = 9,
+    Min7 = 10,
+    Harmonic = 11,
+    OddHarm = 12,
+}
+
+impl UnisonStack {
+    /// Returns `(stack_semitones, curve_norm_pos)` for voice `u` at symmetric `norm_pos` in `[-1.0, 1.0]`.
+    #[inline]
+    pub fn voice_pitch_offset(self, u: usize, norm_pos: f32) -> (f32, f32) {
+        let idx = u.min(MAX_UNISON - 1);
+        match self {
+            Self::Linear => (0.0, norm_pos),
+            Self::Exp => (0.0, norm_pos.signum() * norm_pos.abs().powf(1.8)),
+            Self::Center => (0.0, norm_pos.signum() * norm_pos.abs().sqrt()),
+            Self::Super => {
+                // Classic supersaw non-uniform spacing: tight core + emphasized outer pairs.
+                let a = norm_pos.abs().clamp(0.0, 1.0);
+                let shaped = if a <= (1.0 / 3.0) {
+                    (a * 3.0) * 0.18
+                } else if a <= (2.0 / 3.0) {
+                    0.18 + ((a - 1.0 / 3.0) * 3.0) * 0.40
+                } else {
+                    0.58 + ((a - 2.0 / 3.0) * 3.0) * 0.42
+                };
+                (0.0, norm_pos.signum() * shaped)
+            }
+            Self::Octave => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 12.0, -12.0, 24.0, -24.0, 12.0, -12.0, 0.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::SubOct => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, -12.0, -12.0, -24.0, 12.0, -12.0, -24.0, 0.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Power => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 7.0, 12.0, -12.0, 19.0, 7.0, 24.0, -5.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Major => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 4.0, 7.0, 12.0, 16.0, 19.0, -12.0, 24.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Minor => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 3.0, 7.0, 12.0, 15.0, 19.0, -12.0, 24.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Maj7 => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 4.0, 7.0, 11.0, 12.0, 16.0, 19.0, 23.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Min7 => {
+                const SEMI: [f32; MAX_UNISON] = [0.0, 3.0, 7.0, 10.0, 12.0, 15.0, 19.0, 22.0];
+                (SEMI[idx], norm_pos)
+            }
+            Self::Harmonic => {
+                // 1x..8x harmonic series: 12 * log2(u + 1)
+                const SEMI: [f32; MAX_UNISON] = [
+                    0.0, 12.0, 19.01955, 24.0, 27.86314, 31.01955, 33.68826, 36.0,
+                ];
+                (SEMI[idx], norm_pos)
+            }
+            Self::OddHarm => {
+                // Odd harmonics 1x, 3x, 5x, ..., 15x: 12 * log2(2*u + 1)
+                const SEMI: [f32; MAX_UNISON] = [
+                    0.0, 19.01955, 27.86314, 33.68826, 38.039_1, 41.51318, 44.40528, 46.88269,
+                ];
+                (SEMI[idx], norm_pos)
+            }
+        }
+    }
+}
+
+/// Detune spread range scaling for unison voices (`Fine = ±1.0 st`, `Wide = ±24.0 st`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnisonRange {
+    #[default]
+    Fine = 0,
+    Wide = 1,
+}
+
+impl UnisonRange {
+    #[inline]
+    pub const fn max_semitones(self) -> f32 {
+        match self {
+            Self::Fine => 1.0,
+            Self::Wide => 24.0,
+        }
+    }
+}
+
 /// Maps normalized `[0.0, 1.0]` to symmetrically skewed `[-1000.0, +1000.0] Hz` (bias near `0.1–20 Hz`).
 #[inline]
 pub fn osc_hz_offset_from_norm(norm: f32) -> f32 {
@@ -158,6 +262,12 @@ pub struct OscParams {
     pub unison: usize,
     pub detune: f32,
     pub spread: f32,
+    pub unison_stack: UnisonStack,
+    pub unison_range: UnisonRange,
+    pub unison_blend: f32,
+    pub unison_wt_spread: f32,
+    pub unison_warp_spread: f32,
+    pub unison_rand: bool,
     pub pan: f32,
     pub level: f32,
     pub keytrack: bool,
@@ -182,6 +292,12 @@ impl Default for OscParams {
             unison: 1,
             detune: 0.2,
             spread: 0.5,
+            unison_stack: UnisonStack::Linear,
+            unison_range: UnisonRange::Fine,
+            unison_blend: 0.75,
+            unison_wt_spread: 0.0,
+            unison_warp_spread: 0.0,
+            unison_rand: false,
             pan: 0.0,
             level: 0.0,
             keytrack: true,
@@ -466,21 +582,29 @@ impl OscillatorState {
     }
 
     /// Handles oscillator phase initialization on NoteOn.
-    /// - When `retrig` is `true`: resets `phases[0]` to `0.0` (and small fixed spread offsets for
-    ///   unison voices `1..MAX_UNISON`) and clears the feedback filter state.
+    /// - When `retrig` is `true` and `uni_rand` is `false`: resets `phases[0]` to `0.0` (and small
+    ///   deterministic spread offsets for unison voices `1..MAX_UNISON`) and clears feedback state.
+    /// - When `retrig` is `true` and `uni_rand` is `true`: keeps `phases[0]` locked at `0.0` for
+    ///   consistent attack transients while scattering `phases[1..MAX_UNISON]` uniformly in `[0.0, 1.0)`.
     /// - When `retrig` is `false`: keeps phases free-running and offsets each unison voice using
     ///   `xorshift32` in `[0.0, 1.0)` so chords/unison voices have natural phase randomization.
-    pub fn on_note_on(&mut self, retrig: bool, rng_state: &mut u32) {
+    pub fn on_note_on(&mut self, retrig: bool, uni_rand: bool, rng_state: &mut u32) {
         self.reset_shape_state();
         if retrig {
             self.fb_lp_state = [0.0; 2];
             self.fb_dc_x1 = 0.0;
             self.fb_dc_y1 = 0.0;
             self.phases[0] = 0.0;
-            for (i, phase) in self.phases.iter_mut().enumerate().skip(1) {
-                // Deterministic symmetric unison phase spread around 0.0
-                let spread_offset = (i as f32 / MAX_UNISON as f32) * 0.12;
-                *phase = spread_offset.fract();
+            if uni_rand {
+                for phase in self.phases.iter_mut().skip(1) {
+                    *phase = xorshift32_next(rng_state);
+                }
+            } else {
+                for (i, phase) in self.phases.iter_mut().enumerate().skip(1) {
+                    // Deterministic symmetric unison phase spread around 0.0
+                    let spread_offset = (i as f32 / MAX_UNISON as f32) * 0.12;
+                    *phase = spread_offset.fract();
+                }
             }
         } else {
             for phase in &mut self.phases {
@@ -553,34 +677,12 @@ impl OscillatorState {
 
         let phase_offset = params.phase_offset.rem_euclid(1.0).fract();
 
-        let fm1_offset = if params.warp1_mode.is_fm() {
-            conditioned_mods[0] * params.warp1_amount.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let fm2_offset = if params.warp2_mode.is_fm() {
-            conditioned_mods[1] * params.warp2_amount.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-
         let unison_count = params.unison.clamp(1, MAX_UNISON);
-        let max_detune_semi = params.detune.clamp(0.0, 1.0) * 0.65; // up to ±65 cents
-
-        let rm_gains = [
-            if params.warp1_mode.is_rm() {
-                let depth = params.warp1_amount.clamp(0.0, 1.0);
-                (1.0 - depth) + depth * conditioned_mods[0]
-            } else {
-                1.0
-            },
-            if params.warp2_mode.is_rm() {
-                let depth = params.warp2_amount.clamp(0.0, 1.0);
-                (1.0 - depth) + depth * conditioned_mods[1]
-            } else {
-                1.0
-            },
-        ];
+        let max_detune_semi =
+            params.detune.clamp(0.0, 1.0) * params.unison_range.max_semitones();
+        let uni_wt_spread = params.unison_wt_spread.clamp(0.0, 1.0);
+        let uni_warp_spread = params.unison_warp_spread.clamp(0.0, 1.0);
+        let spread = params.spread.clamp(0.0, 1.0);
 
         for (s, mode) in [params.warp1_mode, params.warp2_mode].into_iter().enumerate() {
             if !mode.is_shape() && self.shape_state[s].last_mode != WarpMode::None {
@@ -588,23 +690,82 @@ impl OscillatorState {
             }
         }
 
+        // Precompute per-voice blend weights and energy-preserving RMS normalization.
+        let mut voice_weights = [1.0_f32; MAX_UNISON];
+        let uni_norm = if unison_count == 1 {
+            1.0_f32
+        } else {
+            let uni_blend = params.unison_blend.clamp(0.0, 1.0);
+            let w_center = 1.0 - (uni_blend - 0.5).max(0.0) * 1.4;
+            let w_side = (uni_blend * 2.0).min(1.0);
+            let min_dist = if unison_count.is_multiple_of(2) {
+                1.0 / (unison_count - 1) as f32
+            } else {
+                0.0
+            };
+            let mut sum_sq = 0.0_f32;
+            for (u, weight) in voice_weights[..unison_count].iter_mut().enumerate() {
+                let norm_pos = (u as f32 / (unison_count - 1) as f32) * 2.0 - 1.0;
+                let center_dist = norm_pos.abs();
+                let rel_dist = if unison_count == 2 {
+                    0.0
+                } else {
+                    ((center_dist - min_dist) / (1.0 - min_dist)).clamp(0.0, 1.0)
+                };
+                let w = w_center + (w_side - w_center) * rel_dist;
+                *weight = w;
+                sum_sq += w * w;
+            }
+            1.0 / sum_sq.sqrt().max(1e-6)
+        };
+
         let mut mono_sum = 0.0_f32;
         let mut left_sum = 0.0_f32;
         let mut right_sum = 0.0_f32;
 
-        // Normalization factor for unison energy
-        let uni_norm = 1.0 / (unison_count as f32).sqrt();
-
         for (u, phase) in self.phases[..unison_count].iter_mut().enumerate() {
-            let (detune_ratio, uni_pan) = if unison_count == 1 {
-                (1.0_f32, 0.0_f32)
+            let norm_pos = if unison_count == 1 {
+                0.0_f32
             } else {
-                // Symmetric distribution in [-1.0, 1.0]
-                let norm_pos = (u as f32 / (unison_count - 1) as f32) * 2.0 - 1.0;
-                let semi_det = norm_pos * max_detune_semi;
-                let ratio = (2.0_f32).powf(semi_det / 12.0);
-                let pan = norm_pos * params.spread.clamp(0.0, 1.0);
-                (ratio, pan)
+                (u as f32 / (unison_count - 1) as f32) * 2.0 - 1.0
+            };
+
+            let (detune_ratio, uni_pan, v_wt_pos, v_w1_amt, v_w2_amt) = if unison_count == 1 {
+                (
+                    1.0_f32,
+                    0.0_f32,
+                    params.wt_pos,
+                    params.warp1_amount,
+                    params.warp2_amount,
+                )
+            } else {
+                let (stack_semi, curve_pos) = params.unison_stack.voice_pitch_offset(u, norm_pos);
+                let detune_semi = curve_pos * max_detune_semi;
+                let ratio = (2.0_f32).powf((stack_semi + detune_semi) / 12.0);
+                let pan = norm_pos * spread;
+                let wt = (params.wt_pos + norm_pos * uni_wt_spread * 0.5).clamp(0.0, 1.0);
+                let w1 = if params.warp1_mode != WarpMode::None {
+                    (params.warp1_amount + norm_pos * uni_warp_spread * 0.5).clamp(0.0, 1.0)
+                } else {
+                    params.warp1_amount
+                };
+                let w2 = if params.warp2_mode != WarpMode::None {
+                    (params.warp2_amount + norm_pos * uni_warp_spread * 0.5).clamp(0.0, 1.0)
+                } else {
+                    params.warp2_amount
+                };
+                (ratio, pan, wt, w1, w2)
+            };
+
+            let fm1_offset = if params.warp1_mode.is_fm() {
+                conditioned_mods[0] * v_w1_amt.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let fm2_offset = if params.warp2_mode.is_fm() {
+                conditioned_mods[1] * v_w2_amt.clamp(0.0, 1.0)
+            } else {
+                0.0
             };
 
             let raw_inc = base_inc * detune_ratio;
@@ -617,27 +778,29 @@ impl OscillatorState {
 
             let mut sample = sample_with_dual_warp(
                 wavetable,
-                params.wt_pos,
+                v_wt_pos,
                 p_raw,
                 inc,
                 params.warp1_mode,
-                params.warp1_amount,
+                v_w1_amt,
                 fm1_offset,
                 params.warp2_mode,
-                params.warp2_amount,
+                v_w2_amt,
                 fm2_offset,
                 engine_mode,
             );
 
             // Amplitude-domain WARP1 -> WARP2 stages (RM and Shape) per unison voice.
-            for (s, (mode, amt, rm_gain)) in [
-                (params.warp1_mode, params.warp1_amount, rm_gains[0]),
-                (params.warp2_mode, params.warp2_amount, rm_gains[1]),
+            for (s, (mode, amt)) in [
+                (params.warp1_mode, v_w1_amt),
+                (params.warp2_mode, v_w2_amt),
             ]
             .into_iter()
             .enumerate()
             {
                 if mode.is_rm() {
+                    let depth = amt.clamp(0.0, 1.0);
+                    let rm_gain = (1.0 - depth) + depth * conditioned_mods[s];
                     sample *= rm_gain;
                 } else if mode.is_shape() {
                     sample = self.shape_state[s].process_sample(
@@ -653,14 +816,15 @@ impl OscillatorState {
 
             *phase = (*phase + inc).rem_euclid(1.0);
 
-            mono_sum += sample;
+            let weighted = sample * voice_weights[u];
+            mono_sum += weighted;
 
             // Constant-power-ish pan per unison voice
             let u_pan = uni_pan.clamp(-1.0, 1.0);
             let l_gain = ((1.0 - u_pan) * 0.5).sqrt();
             let r_gain = ((1.0 + u_pan) * 0.5).sqrt();
-            left_sum += sample * l_gain;
-            right_sum += sample * r_gain;
+            left_sum += weighted * l_gain;
+            right_sum += weighted * r_gain;
         }
 
         // Keep inactive unison phases advancing so raising Unison mid-note stays smooth,
@@ -908,5 +1072,314 @@ mod tests {
                 "coarse +64 above-Nyquist FM must diverge from sub-Nyquist FM"
             );
         }
+    }
+
+    fn goertzel_mag(samples: &[f32], freq_hz: f32, sr: f32) -> f32 {
+        let w = 2.0 * std::f32::consts::PI * freq_hz / sr;
+        let coeff = 2.0 * w.cos();
+        let (mut s1, mut s2) = (0.0_f32, 0.0_f32);
+        for &x in samples {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        let power = (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0);
+        power.sqrt() / (samples.len() as f32 * 0.5)
+    }
+
+    #[test]
+    fn unison_musical_stacks_produce_exact_pitch_locked_intervals_at_zero_detune() {
+        let bank = WavetableBank::new();
+        // BasicShapes frame 0.0 is a pure sine wave, ideal for exact spectral verification.
+        let wt = bank.factory_table(FactoryWavetable::BasicShapes);
+        let sr = 48_000.0_f32;
+        let base_hz = 200.0_f32;
+        let n = 4096usize;
+
+        let cases: &[(UnisonStack, usize, &[f32])] = &[
+            (UnisonStack::Octave, 2, &[0.0, 12.0]),
+            (UnisonStack::Power, 2, &[0.0, 7.0]),
+            (UnisonStack::Major, 3, &[0.0, 4.0, 7.0]),
+            (UnisonStack::Harmonic, 3, &[0.0, 12.0, 19.01955]),
+            (UnisonStack::OddHarm, 3, &[0.0, 19.01955, 27.86314]),
+        ];
+
+        for &(stack, voices, expected_semis) in cases {
+            let mut osc = OscillatorState::new();
+            let params = OscParams {
+                enabled: true,
+                wt_pos: 0.0,
+                unison: voices,
+                detune: 0.0,
+                unison_stack: stack,
+                unison_blend: 0.5, // equal weights across all voices
+                level: 1.0,
+                ..OscParams::default()
+            };
+            let mut buf = Vec::with_capacity(n);
+            for _ in 0..n {
+                let (mono, _, _) = osc.process_sample(
+                    0,
+                    &params,
+                    wt,
+                    base_hz,
+                    sr,
+                    EngineMode::Hq,
+                    [0.0; 2],
+                    [false; 2],
+                );
+                buf.push(mono);
+            }
+            for &semi in expected_semis {
+                let target_hz = base_hz * 2.0_f32.powf(semi / 12.0);
+                let mag = goertzel_mag(&buf, target_hz, sr);
+                assert!(
+                    mag > 0.2,
+                    "stack {stack:?} missing expected pitch at +{semi} st ({target_hz:.1} Hz): mag={mag}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unison_range_fine_vs_wide_scales_detune_spread() {
+        let bank = WavetableBank::new();
+        let wt = bank.factory_table(FactoryWavetable::BasicShapes);
+        let sr = 48_000.0_f32;
+        let base_hz = 220.0_f32;
+        let n = 4096usize;
+
+        for (range, expected_semi) in [(UnisonRange::Fine, 1.0_f32), (UnisonRange::Wide, 24.0_f32)] {
+            let mut osc = OscillatorState::new();
+            let params = OscParams {
+                enabled: true,
+                wt_pos: 0.0,
+                unison: 2,
+                detune: 1.0,
+                unison_stack: UnisonStack::Linear,
+                unison_range: range,
+                unison_blend: 0.5,
+                level: 1.0,
+                ..OscParams::default()
+            };
+            let mut buf = Vec::with_capacity(n);
+            for _ in 0..n {
+                let (mono, _, _) = osc.process_sample(
+                    0,
+                    &params,
+                    wt,
+                    base_hz,
+                    sr,
+                    EngineMode::Hq,
+                    [0.0; 2],
+                    [false; 2],
+                );
+                buf.push(mono);
+            }
+            let hi_hz = base_hz * 2.0_f32.powf(expected_semi / 12.0);
+            let lo_hz = base_hz * 2.0_f32.powf(-expected_semi / 12.0);
+            let mag_hi = goertzel_mag(&buf, hi_hz, sr);
+            let mag_lo = goertzel_mag(&buf, lo_hz, sr);
+            assert!(
+                mag_hi > 0.3 && mag_lo > 0.3,
+                "range {range:?} expected ±{expected_semi} st ({lo_hz:.1} / {hi_hz:.1} Hz), got lo={mag_lo}, hi={mag_hi}"
+            );
+        }
+    }
+
+    #[test]
+    fn unison_blend_rms_bounded_and_zero_isolates_center_voice() {
+        let bank = WavetableBank::new();
+        let wt = bank.factory_table(FactoryWavetable::BasicShapes);
+        let sr = 48_000.0_f32;
+        let base_hz = 220.0_f32;
+        let n = 4096usize;
+
+        // 1. RMS remains bounded across blend 0.0..=1.0 for odd and even voice counts.
+        for voices in [2usize, 3, 4, 7] {
+            for &blend in &[0.0_f32, 0.25, 0.5, 0.75, 1.0] {
+                let mut osc = OscillatorState::new();
+                let mut rng = 0x1234_5678;
+                osc.on_note_on(true, true, &mut rng);
+                let params = OscParams {
+                    enabled: true,
+                    wt_pos: 0.0,
+                    unison: voices,
+                    detune: 0.5,
+                    unison_blend: blend,
+                    level: 1.0,
+                    ..OscParams::default()
+                };
+                let mut sq = 0.0_f32;
+                for _ in 0..n {
+                    let (mono, l, r) = osc.process_sample(
+                        0,
+                        &params,
+                        wt,
+                        base_hz,
+                        sr,
+                        EngineMode::Hq,
+                        [0.0; 2],
+                        [false; 2],
+                    );
+                    assert!(mono.is_finite() && l.is_finite() && r.is_finite());
+                    sq += mono * mono;
+                }
+                let rms = (sq / n as f32).sqrt();
+                assert!(
+                    (0.25..=1.2).contains(&rms),
+                    "voices={voices} blend={blend} out-of-bounds RMS={rms}"
+                );
+            }
+        }
+
+        // 2. For 3 voices, BLEND = 0.0 isolates the center voice (0 st) and silences side voices.
+        let mut osc_uni = OscillatorState::new();
+        let mut osc_ref = OscillatorState::new();
+        let params_uni = OscParams {
+            enabled: true,
+            wt_pos: 0.33,
+            unison: 3,
+            detune: 1.0,
+            unison_range: UnisonRange::Wide,
+            unison_blend: 0.0,
+            level: 1.0,
+            ..OscParams::default()
+        };
+        let params_ref = OscParams {
+            unison: 1,
+            ..params_uni
+        };
+        let mut max_diff = 0.0_f32;
+        for _ in 0..1024 {
+            let (m_uni, _, _) = osc_uni.process_sample(
+                0,
+                &params_uni,
+                wt,
+                base_hz,
+                sr,
+                EngineMode::Hq,
+                [0.0; 2],
+                [false; 2],
+            );
+            let (m_ref, _, _) = osc_ref.process_sample(
+                0,
+                &params_ref,
+                wt,
+                base_hz,
+                sr,
+                EngineMode::Hq,
+                [0.0; 2],
+                [false; 2],
+            );
+            max_diff = max_diff.max((m_uni - m_ref).abs());
+        }
+        assert!(
+            max_diff < 1e-5,
+            "blend=0 with 3 voices must isolate center voice identically to unison=1: diff={max_diff}"
+        );
+    }
+
+    #[test]
+    fn unison_wt_spread_and_warp_spread_affect_multi_voice_and_noop_single_voice() {
+        let bank = WavetableBank::new();
+        let wt = bank.factory_table(FactoryWavetable::BasicShapesInterp);
+        let sr = 48_000.0_f32;
+        let base_hz = 220.0_f32;
+
+        let render = |params: OscParams| -> Vec<f32> {
+            let mut osc = OscillatorState::new();
+            (0..512)
+                .map(|_| {
+                    osc.process_sample(
+                        0,
+                        &params,
+                        wt,
+                        base_hz,
+                        sr,
+                        EngineMode::Hq,
+                        [0.0; 2],
+                        [false; 2],
+                    )
+                    .0
+                })
+                .collect()
+        };
+
+        // Single voice: spreads must be exact no-ops.
+        let base_1 = OscParams {
+            enabled: true,
+            wt_pos: 0.5,
+            warp1_mode: WarpMode::BendPlus,
+            warp1_amount: 0.4,
+            warp2_mode: WarpMode::SoftClip,
+            warp2_amount: 0.4,
+            unison: 1,
+            level: 1.0,
+            ..OscParams::default()
+        };
+        let spread_1 = OscParams {
+            unison_wt_spread: 1.0,
+            unison_warp_spread: 1.0,
+            ..base_1
+        };
+        let y_b1 = render(base_1);
+        let y_s1 = render(spread_1);
+        let diff_1 = y_b1
+            .iter()
+            .zip(&y_s1)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(diff_1 < 1e-6, "unison=1 must ignore spreads, diff={diff_1}");
+
+        // Multi-voice: wt_spread diverges from base.
+        let base_4 = OscParams {
+            unison: 4,
+            detune: 0.0,
+            ..base_1
+        };
+        let wt_4 = OscParams {
+            unison_wt_spread: 1.0,
+            ..base_4
+        };
+        let warp_4 = OscParams {
+            unison_warp_spread: 1.0,
+            ..base_4
+        };
+        let y_b4 = render(base_4);
+        let y_wt4 = render(wt_4);
+        let y_wp4 = render(warp_4);
+        let diff_wt = y_b4
+            .iter()
+            .zip(&y_wt4)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        let diff_wp = y_b4
+            .iter()
+            .zip(&y_wp4)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(diff_wt > 0.02, "unison_wt_spread must alter multi-voice output, diff={diff_wt}");
+        assert!(diff_wp > 0.02, "unison_warp_spread must alter multi-voice output, diff={diff_wp}");
+    }
+
+    #[test]
+    fn unison_rand_with_retrig_locks_voice0_and_scatters_others() {
+        let mut osc = OscillatorState::new();
+        let mut rng = 0xCAFE_BABE;
+        osc.on_note_on(true, true, &mut rng);
+        assert_eq!(osc.phases[0], 0.0, "phases[0] must stay locked at 0.0 on retrig+rand");
+        let mut any_diff_from_deterministic = false;
+        for (i, &p) in osc.phases.iter().enumerate().skip(1) {
+            assert!((0.0..1.0).contains(&p), "phase[{i}] out of [0,1): {p}");
+            let det = ((i as f32) / (MAX_UNISON as f32) * 0.12).fract();
+            if (p - det).abs() > 1e-3 {
+                any_diff_from_deterministic = true;
+            }
+        }
+        assert!(
+            any_diff_from_deterministic,
+            "retrig+uni_rand must scatter phases 1..MAX_UNISON"
+        );
     }
 }

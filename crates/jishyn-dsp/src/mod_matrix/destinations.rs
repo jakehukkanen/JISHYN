@@ -12,11 +12,11 @@ pub const FX_MOD_BUSES: usize = 3;
 pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
 pub const FX_MOD_PARAMS_PER_SLOT: usize = 16;
 
-/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`).
-pub const NUM_VOICE_MOD_DESTS: usize = 96;
+/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`, `OscUni*`).
+pub const NUM_VOICE_MOD_DESTS: usize = 108;
 /// FX-slot parameter destinations (`3 buses × 30 slots × 16 params = 1,440`).
 pub const NUM_FX_MOD_DESTS: usize = FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS * FX_MOD_PARAMS_PER_SLOT;
-/// Total modulatable destinations (`96 + 1,440 = 1,536`).
+/// Total modulatable destinations (`108 + 1,440 = 1,548`).
 pub const NUM_MOD_DESTS: usize = NUM_VOICE_MOD_DESTS + NUM_FX_MOD_DESTS;
 
 /// Modulation sources assignable in any matrix slot.
@@ -386,6 +386,18 @@ pub enum ModDestination {
     Osc2Coarse,
     Osc3Coarse,
     Osc4Coarse,
+    Osc1UniBlend,
+    Osc2UniBlend,
+    Osc3UniBlend,
+    Osc4UniBlend,
+    Osc1UniWtSpread,
+    Osc2UniWtSpread,
+    Osc3UniWtSpread,
+    Osc4UniWtSpread,
+    Osc1UniWarpSpread,
+    Osc2UniWarpSpread,
+    Osc3UniWarpSpread,
+    Osc4UniWarpSpread,
     FxSlotParam {
         bus: u8,
         slot: u8,
@@ -393,7 +405,7 @@ pub enum ModDestination {
     },
 }
 
-/// All 96 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
+/// All 108 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
 pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc1WtPos,
     ModDestination::Osc2WtPos,
@@ -491,6 +503,18 @@ pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc2Coarse,
     ModDestination::Osc3Coarse,
     ModDestination::Osc4Coarse,
+    ModDestination::Osc1UniBlend,
+    ModDestination::Osc2UniBlend,
+    ModDestination::Osc3UniBlend,
+    ModDestination::Osc4UniBlend,
+    ModDestination::Osc1UniWtSpread,
+    ModDestination::Osc2UniWtSpread,
+    ModDestination::Osc3UniWtSpread,
+    ModDestination::Osc4UniWtSpread,
+    ModDestination::Osc1UniWarpSpread,
+    ModDestination::Osc2UniWarpSpread,
+    ModDestination::Osc3UniWarpSpread,
+    ModDestination::Osc4UniWarpSpread,
 ];
 
 const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -590,6 +614,18 @@ const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "Osc2Coarse",
     "Osc3Coarse",
     "Osc4Coarse",
+    "Osc1UniBlend",
+    "Osc2UniBlend",
+    "Osc3UniBlend",
+    "Osc4UniBlend",
+    "Osc1UniWtSpread",
+    "Osc2UniWtSpread",
+    "Osc3UniWtSpread",
+    "Osc4UniWtSpread",
+    "Osc1UniWarpSpread",
+    "Osc2UniWarpSpread",
+    "Osc3UniWarpSpread",
+    "Osc4UniWarpSpread",
 ];
 
 const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -689,6 +725,18 @@ const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "OSC2 COARSE",
     "OSC3 COARSE",
     "OSC4 COARSE",
+    "OSC1 UNI BLEND",
+    "OSC2 UNI BLEND",
+    "OSC3 UNI BLEND",
+    "OSC4 UNI BLEND",
+    "OSC1 UNI WT",
+    "OSC2 UNI WT",
+    "OSC3 UNI WT",
+    "OSC4 UNI WT",
+    "OSC1 UNI WARP",
+    "OSC2 UNI WARP",
+    "OSC3 UNI WARP",
+    "OSC4 UNI WARP",
 ];
 
 impl ModDestination {
@@ -791,6 +839,18 @@ impl ModDestination {
             Self::Osc2Coarse => 93,
             Self::Osc3Coarse => 94,
             Self::Osc4Coarse => 95,
+            Self::Osc1UniBlend => 96,
+            Self::Osc2UniBlend => 97,
+            Self::Osc3UniBlend => 98,
+            Self::Osc4UniBlend => 99,
+            Self::Osc1UniWtSpread => 100,
+            Self::Osc2UniWtSpread => 101,
+            Self::Osc3UniWtSpread => 102,
+            Self::Osc4UniWtSpread => 103,
+            Self::Osc1UniWarpSpread => 104,
+            Self::Osc2UniWarpSpread => 105,
+            Self::Osc3UniWarpSpread => 106,
+            Self::Osc4UniWarpSpread => 107,
             Self::FxSlotParam { bus, slot, param } => {
                 let b = if (bus as usize) < FX_MOD_BUSES {
                     bus as usize
@@ -953,6 +1013,36 @@ impl ModDestination {
             1 => Self::Osc2Spread,
             2 => Self::Osc3Spread,
             _ => Self::Osc4Spread,
+        }
+    }
+
+    #[inline]
+    pub const fn osc_uni_blend(idx: usize) -> Self {
+        match idx {
+            0 => Self::Osc1UniBlend,
+            1 => Self::Osc2UniBlend,
+            2 => Self::Osc3UniBlend,
+            _ => Self::Osc4UniBlend,
+        }
+    }
+
+    #[inline]
+    pub const fn osc_uni_wt_spread(idx: usize) -> Self {
+        match idx {
+            0 => Self::Osc1UniWtSpread,
+            1 => Self::Osc2UniWtSpread,
+            2 => Self::Osc3UniWtSpread,
+            _ => Self::Osc4UniWtSpread,
+        }
+    }
+
+    #[inline]
+    pub const fn osc_uni_warp_spread(idx: usize) -> Self {
+        match idx {
+            0 => Self::Osc1UniWarpSpread,
+            1 => Self::Osc2UniWarpSpread,
+            2 => Self::Osc3UniWarpSpread,
+            _ => Self::Osc4UniWarpSpread,
         }
     }
 

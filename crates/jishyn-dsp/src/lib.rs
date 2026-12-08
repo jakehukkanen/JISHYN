@@ -71,7 +71,8 @@ pub use modseq::{
 pub use noise::{NoiseParams, NoiseState, NoiseType};
 pub use oscillator::{
     evaluate_osc_shape, osc_hz_offset_from_norm, osc_hz_offset_to_norm, sample_with_dual_warp,
-    warp_phase_bend, EngineMode, OscParams, OscPitchMode, OscillatorState, WarpMode, MAX_UNISON,
+    warp_phase_bend, EngineMode, OscParams, OscPitchMode, OscillatorState, UnisonRange,
+    UnisonStack, WarpMode, MAX_UNISON,
 };
 pub use voice::{PolyMode, SynthParams, TailVoice, Voice, VoiceBusOutput, VoiceControlOverrides};
 pub use wavetable::{

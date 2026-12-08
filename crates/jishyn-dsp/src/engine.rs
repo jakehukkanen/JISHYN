@@ -1079,7 +1079,11 @@ impl SynthEngine {
                 v.osc_out[i] = 0.0;
                 v.prev_osc_out[i] = 0.0;
             }
-            osc.on_note_on(params.oscs[i].retrig, rng_state);
+            osc.on_note_on(
+                params.oscs[i].retrig,
+                params.oscs[i].unison_rand,
+                rng_state,
+            );
         }
 
         v.noise.on_note_on(rng_state);
