@@ -874,3 +874,26 @@ impl OscPluginParams {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn osc_coarse_param_text_roundtrip() {
+        let osc = OscPluginParams::new(0);
+        for &st in &[-64.0_f32, -12.5, -0.25, 0.0, 0.25, 12.0, 64.0] {
+            let norm = osc.coarse.preview_normalized(st);
+            let text = osc.coarse.normalized_value_to_string(norm, true);
+            let parsed_norm = osc
+                .coarse
+                .string_to_normalized_value(&text)
+                .unwrap_or_else(|| panic!("failed to parse coarse text '{text}' for {st}"));
+            let roundtripped = osc.coarse.preview_plain(parsed_norm);
+            assert!(
+                (roundtripped - st).abs() < 0.01,
+                "coarse roundtrip mismatch for {st}: '{text}' -> {roundtripped}"
+            );
+        }
+    }
+}

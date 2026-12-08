@@ -252,9 +252,11 @@ impl View for WavetableScope {
         });
         let target_hz = osc_hz[self.osc_idx].max(1.0);
 
+        let presets: [Option<jishyn_dsp::FactoryWavetable>; 4] =
+            std::array::from_fn(|k| self.params.oscs[k].wt_select.value().factory_preset());
         let custom_guards: [Option<arc_swap::Guard<Arc<Wavetable>>>; 4] =
             std::array::from_fn(|k| {
-                if self.params.oscs[k].wt_select.value().factory_preset().is_none() {
+                if presets[k].is_none() {
                     Some(self.bank.osc_tables[k].load())
                 } else {
                     None
@@ -263,9 +265,12 @@ impl View for WavetableScope {
 
         let snaps: [ScopeOscSnapshot<'_>; 4] = std::array::from_fn(|k| {
             let o = &self.params.oscs[k];
-            let wt: &Wavetable = match o.wt_select.value().factory_preset() {
-                Some(preset) => self.bank.factory_table(preset),
-                None => custom_guards[k].as_deref().expect("custom guard loaded"),
+            let wt: &Wavetable = match (presets[k], custom_guards[k].as_deref()) {
+                (Some(preset), _) => self.bank.factory_table(preset),
+                (None, Some(custom)) => custom,
+                (None, None) => self
+                    .bank
+                    .factory_table(jishyn_dsp::FactoryWavetable::BasicShapes),
             };
             let wt_pos = (o.wt_pos.value() + tel.dest_offset(ModDestination::osc_wt_pos(k)))
                 .clamp(0.0, 1.0);

@@ -252,3 +252,15 @@ pub fn scan_presets(dir: Option<&str>) -> Vec<DirectoryFileEntry> {
 pub fn scan_wavetables(dir: Option<&str>) -> Vec<DirectoryFileEntry> {
     scan_extension(dir, "wav")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_deserialization_defaults_show_osc_wt_tab_false_when_absent() {
+        let legacy_json = r#"{"theme":"Studio Amber","ui_scale":100,"gear_radius":0.32}"#;
+        let cfg: JishynConfig = serde_json::from_str(legacy_json).expect("valid legacy config");
+        assert!(!cfg.show_osc_wt_tab);
+    }
+}

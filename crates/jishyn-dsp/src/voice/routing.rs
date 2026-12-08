@@ -586,3 +586,28 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
 
     bus_out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_osc_modulation_routes_osc_coarse_bipolar() {
+        let params = SynthParams::default();
+        let overrides = VoiceControlOverrides::from_params(&params);
+        let mut osc_p = OscParams {
+            coarse_semitones: 12.0,
+            ..OscParams::default()
+        };
+        let mut offsets = [0.0_f32; NUM_VOICE_MOD_DESTS];
+        offsets[ModDestination::Osc1Coarse.index()] = 0.5; // +64 st
+
+        let modulated = apply_osc_modulation(&osc_p, &overrides, 0, &offsets);
+        assert!((modulated.coarse_semitones - 76.0).abs() < 1e-4);
+
+        osc_p.coarse_semitones = -64.0;
+        offsets[ModDestination::Osc1Coarse.index()] = -1.0; // -128 st -> clamped to -128 st
+        let clamped_low = apply_osc_modulation(&osc_p, &overrides, 0, &offsets);
+        assert!((clamped_low.coarse_semitones + 128.0).abs() < 1e-4);
+    }
+}

@@ -405,7 +405,7 @@ impl ModUiState {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for osc in &params.oscs {
             Self::fnv1a_mix(&mut h, osc.enabled.value() as u64);
-            Self::fnv1a_mix(&mut h, (osc.unison.value() > 1) as u64);
+            Self::fnv1a_mix(&mut h, osc.unison.value() as u64);
             Self::fnv1a_mix(&mut h, osc.pitch_mode.value() as u64);
         }
         Self::fnv1a_mix(&mut h, params.noise.enabled.value() as u64);

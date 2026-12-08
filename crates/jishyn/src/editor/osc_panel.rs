@@ -132,6 +132,11 @@ const WARP_CATEGORIES: &[EnumDropdownCategory<WarpModeParam>] = &[
     },
 ];
 
+#[inline]
+fn get_osc(p: &Arc<JishynPluginParams>, idx: usize) -> &OscPluginParams {
+    &p.oscs[idx]
+}
+
 pub(super) fn build_osc_panel(
     cx: &mut Context,
     osc_idx: usize,
@@ -146,11 +151,6 @@ pub(super) fn build_osc_panel(
         2 => "OSC 3",
         _ => "OSC 4",
     };
-
-    #[inline]
-    fn get_osc(p: &Arc<JishynPluginParams>, idx: usize) -> &OscPluginParams {
-        &p.oscs[idx]
-    }
 
     let osc_check = osc_enabled_fn(osc_idx);
     let osc_uni_check = osc_uni_active_fn(osc_idx);
@@ -311,7 +311,7 @@ pub(super) fn build_osc_panel(
                                     UiData::params,
                                     move |p| &get_osc(p, osc_idx).coarse,
                                     "CRS",
-                                    128,
+                                    129,
                                     1.0,
                                     ModDestination::osc_coarse(osc_idx),
                                     mod_cell,
@@ -403,11 +403,6 @@ fn build_osc_main_tab(
     mod_ui: Arc<ModUiState>,
     osc_check: fn(&JishynPluginParams) -> bool,
 ) {
-    #[inline]
-    fn get_osc(p: &Arc<JishynPluginParams>, idx: usize) -> &OscPluginParams {
-        &p.oscs[idx]
-    }
-
     VStack::new(cx, move |cx| {
         let add_knob = |cx: &mut Context,
                         field: fn(&OscPluginParams) -> &FloatParam,
@@ -543,11 +538,6 @@ fn build_osc_uni_tab(
     mod_ui: Arc<ModUiState>,
     osc_uni_check: fn(&JishynPluginParams) -> bool,
 ) {
-    #[inline]
-    fn get_osc(p: &Arc<JishynPluginParams>, idx: usize) -> &OscPluginParams {
-        &p.oscs[idx]
-    }
-
     VStack::new(cx, move |cx| {
         // Top row: 46 px knobs — DETUNE | SPREAD (scaffold for #85's 4-knob UNI row)
         let p_knobs = params.clone();
