@@ -5298,3 +5298,164 @@ fn fx_scope_accum_uniform_speed_and_peak_hold() {
     assert_eq!(post[FX_SCOPE_LEN - 1], 0.0);
     assert!((pre[FX_SCOPE_LEN - 2] - 0.95).abs() < 1e-6);
 }
+
+#[test]
+fn adsr_preview_points_hit_exact_segment_endpoints() {
+    use jishyn_dsp::{ADSR_PREVIEW_POINTS, AdsrParams, sample_adsr_preview_points};
+
+    let cases = [
+        (0.001_f32, 0.002_f32, 0.65_f32, 8.0_f32),
+        (0.001, 0.02, 0.65, 2.0),
+        (0.005, 0.25, 0.70, 1.5),
+        (5.0, 5.0, 0.0, 8.0),
+        (0.001, 0.002, 1.0, 0.002),
+    ];
+
+    for (attack_s, decay_s, sustain, release_s) in cases {
+        let p = AdsrParams {
+            attack_s,
+            decay_s,
+            sustain,
+            release_s,
+        };
+        let pts = sample_adsr_preview_points(&p);
+        assert_eq!(pts.len(), ADSR_PREVIEW_POINTS);
+        assert_eq!(pts[0], (0.0, 0.0));
+        assert!((pts[24].1 - 1.0).abs() < 1e-6, "missed 1.0 peak for {p:?}");
+        assert!(
+            (pts[56].1 - sustain).abs() < 1e-6,
+            "missed sustain start for {p:?}"
+        );
+        assert!(
+            (pts[57].1 - sustain).abs() < 1e-6,
+            "missed sustain end for {p:?}"
+        );
+        assert_eq!(pts[89], (1.0, 0.0));
+
+        for w in pts.windows(2) {
+            assert!(w[0].0.is_finite() && w[0].1.is_finite());
+            assert!(w[1].0.is_finite() && w[1].1.is_finite());
+            assert!(w[0].0 >= 0.0 && w[1].0 <= 1.0);
+            assert!(w[0].1 >= 0.0 && w[0].1 <= 1.0);
+            assert!(w[1].1 >= 0.0 && w[1].1 <= 1.0);
+            assert!(w[1].0 >= w[0].0, "t_norm not monotonic for {p:?}");
+        }
+
+        // Per-segment amplitude monotonicity
+        for w in pts[0..=24].windows(2) {
+            assert!(w[1].1 >= w[0].1 - 1e-6, "attack not non-decreasing");
+        }
+        for w in pts[24..=56].windows(2) {
+            assert!(w[1].1 <= w[0].1 + 1e-6, "decay not non-increasing");
+        }
+        for w in pts[57..=89].windows(2) {
+            assert!(w[1].1 <= w[0].1 + 1e-6, "release not non-increasing");
+        }
+    }
+}
+
+#[test]
+fn adsr_dsp_and_preview_curve_parity() {
+    use jishyn_dsp::{AdsrParams, evaluate_adsr_preview};
+
+    let sr = 48_000.0_f32;
+    let p = AdsrParams {
+        attack_s: 0.05,
+        decay_s: 0.20,
+        sustain: 0.40,
+        release_s: 0.30,
+    };
+    let hold = 0.25 * (p.attack_s + p.decay_s + p.release_s).clamp(0.05, 1.0);
+    let total = p.attack_s + p.decay_s + hold + p.release_s;
+
+    let mut env = AmpAdsr::new();
+    env.reset_and_trigger();
+
+    // Advance halfway through Attack (0.025 s)
+    let half_atk_samples = (0.5 * p.attack_s * sr).round() as usize;
+    for _ in 0..half_atk_samples {
+        env.process(sr, p.attack_s, p.decay_s, p.sustain, p.release_s);
+    }
+    let preview_half_atk = evaluate_adsr_preview(&p, (0.5 * p.attack_s) / total);
+    assert!(
+        (env.level() - preview_half_atk).abs() < 1e-3,
+        "attack parity mismatch: dsp={} preview={}",
+        env.level(),
+        preview_half_atk
+    );
+
+    // Finish Attack -> reach Decay, then advance halfway through Decay (0.10 s)
+    for _ in 0..(half_atk_samples + 10) {
+        env.process(sr, p.attack_s, p.decay_s, p.sustain, p.release_s);
+        if env.stage() == AdsrStage::Decay {
+            break;
+        }
+    }
+    assert_eq!(env.stage(), AdsrStage::Decay);
+    let half_dec_samples = (0.5 * p.decay_s * sr).round() as usize;
+    for _ in 0..half_dec_samples {
+        env.process(sr, p.attack_s, p.decay_s, p.sustain, p.release_s);
+    }
+    let preview_half_dec = evaluate_adsr_preview(&p, (p.attack_s + 0.5 * p.decay_s) / total);
+    assert!(
+        (env.level() - preview_half_dec).abs() < 2e-3,
+        "decay parity mismatch: dsp={} preview={}",
+        env.level(),
+        preview_half_dec
+    );
+
+    // Settle into Sustain, then release and advance halfway through Release (0.15 s)
+    for _ in 0..((p.decay_s * sr) as usize) {
+        env.process(sr, p.attack_s, p.decay_s, p.sustain, p.release_s);
+    }
+    assert_eq!(env.stage(), AdsrStage::Sustain);
+    env.release();
+    let half_rel_samples = (0.5 * p.release_s * sr).round() as usize;
+    for _ in 0..half_rel_samples {
+        env.process(sr, p.attack_s, p.decay_s, p.sustain, p.release_s);
+    }
+    let preview_half_rel = evaluate_adsr_preview(
+        &p,
+        (p.attack_s + p.decay_s + hold + 0.5 * p.release_s) / total,
+    );
+    assert!(
+        (env.level() - preview_half_rel).abs() < 1e-3,
+        "release parity mismatch: dsp={} preview={}",
+        env.level(),
+        preview_half_rel
+    );
+}
+
+#[test]
+fn adsr_sustain_tracking_is_sample_rate_invariant() {
+    let rates = [1_500.0_f32, 48_000.0_f32, 96_000.0_f32];
+    let mut levels_after_2ms = [0.0_f32; 3];
+
+    for (idx, &sr) in rates.iter().enumerate() {
+        let mut env = AmpAdsr::new();
+        env.reset_and_trigger();
+        // Run 0.5 s at 0.8 sustain to settle cleanly into AdsrStage::Sustain
+        let settle_steps = (0.5 * sr).round() as usize;
+        for _ in 0..settle_steps {
+            env.process(sr, 0.001, 0.002, 0.8, 0.05);
+        }
+        assert_eq!(env.stage(), AdsrStage::Sustain);
+        assert!((env.level() - 0.8).abs() < 1e-3);
+
+        // Step sustain down to 0.2 and advance by 2 ms (tau = 2 ms -> ~1 - 1/e of step)
+        let steps_2ms = (0.002 * sr).round() as usize;
+        for _ in 0..steps_2ms {
+            env.process(sr, 0.001, 0.002, 0.2, 0.05);
+        }
+        levels_after_2ms[idx] = env.level();
+    }
+
+    let expected = 0.8 + (0.2 - 0.8) * (1.0 - (-1.0_f32).exp());
+    for (idx, &lvl) in levels_after_2ms.iter().enumerate() {
+        assert!(
+            (lvl - expected).abs() < 0.01,
+            "rate {} Hz diverged: got {lvl}, expected {expected}",
+            rates[idx]
+        );
+    }
+}
