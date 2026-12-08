@@ -145,6 +145,7 @@ pub struct OscParams {
     pub wt_pos: f32,
     pub pitch_mode: OscPitchMode,
     pub pitch_semitones: f32,
+    pub coarse_semitones: f32,
     pub ratio: f32,
     pub hz_offset: f32,
     /// Normalized phase offset `[0.0, 1.0)` corresponding to `0°..360°`.
@@ -169,6 +170,7 @@ impl Default for OscParams {
             wt_pos: 0.0,
             pitch_mode: OscPitchMode::Semitones,
             pitch_semitones: 0.0,
+            coarse_semitones: 0.0,
             ratio: 1.0,
             hz_offset: 0.0,
             phase_offset: 0.0,
@@ -510,13 +512,20 @@ impl OscillatorState {
 
         let osc_hz = match params.pitch_mode {
             OscPitchMode::Semitones => {
-                // Continuous pitch offset in semitones (-48.00..=+48.00 + modulation)
-                let semitone_offset = params.pitch_semitones.clamp(-96.0, 96.0);
+                // Combined pitch (-48..=+48) + coarse (-64..=+64) + modulation.
+                // Explicitly allows exceeding Nyquist internally so high-pitched FM/PM aliases back.
+                let semitone_offset =
+                    (params.pitch_semitones + params.coarse_semitones).clamp(-160.0, 160.0);
                 base_note_hz * (2.0_f32).powf(semitone_offset / 12.0)
             }
             OscPitchMode::Ratio => (base_note_hz * params.ratio.max(0.0) + params.hz_offset).max(0.0),
         };
-        let base_inc = (osc_hz / sr).clamp(0.0, 0.49);
+        let raw_base_inc = osc_hz / sr;
+        let base_inc = if raw_base_inc.is_finite() {
+            raw_base_inc.clamp(0.0, 64.0)
+        } else {
+            0.0
+        };
 
         // Condition modulation signals per warp slot (apply 1-pole feedback filter for B >= A)
         let slot_modes = [params.warp1_mode, params.warp2_mode];
@@ -598,7 +607,12 @@ impl OscillatorState {
                 (ratio, pan)
             };
 
-            let inc = (base_inc * detune_ratio).clamp(0.0, 0.49);
+            let raw_inc = base_inc * detune_ratio;
+            let inc = if raw_inc.is_finite() {
+                raw_inc.clamp(0.0, 64.0)
+            } else {
+                0.0
+            };
             let p_raw = (*phase + phase_offset).rem_euclid(1.0);
 
             let mut sample = sample_with_dual_warp(
@@ -797,4 +811,102 @@ pub fn sample_with_dual_warp(
         sum += sample_wavetable_mode(wavetable, wt_pos, p, phase_inc * inc_mult, engine_mode) * w;
     }
     sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wavetable::{FactoryWavetable, WavetableBank};
+
+    #[test]
+    fn coarse_and_above_nyquist_pm_wraps_cleanly_in_both_modes() {
+        let bank = WavetableBank::new();
+        let wt = bank.factory_table(FactoryWavetable::BasicShapes);
+        let sr = 48_000.0_f32;
+        let base_hz = 261.625_58_f32; // C3
+
+        for engine_mode in [EngineMode::Vintage2007, EngineMode::Hq] {
+            let mut mod_osc = OscillatorState::new();
+            let mut car_osc = OscillatorState::new();
+            let mod_p = OscParams {
+                enabled: true,
+                wt_pos: 0.33, // sine frame in BasicShapes
+                pitch_semitones: 48.0, // oct +4
+                coarse_semitones: 64.0, // coarse +64 -> +112 st (~168.8 kHz > Nyquist)
+                level: 0.0,
+                ..OscParams::default()
+            };
+            let car_p = OscParams {
+                enabled: true,
+                wt_pos: 0.33,
+                warp1_mode: WarpMode::Fm2,
+                warp1_amount: 0.75,
+                level: 1.0,
+                ..OscParams::default()
+            };
+
+            let mut mod_osc_clamped = OscillatorState::new();
+            let mut car_osc_clamped = OscillatorState::new();
+            let mod_p_sub = OscParams {
+                pitch_semitones: 48.0,
+                coarse_semitones: 0.0,
+                ..mod_p
+            };
+
+            let mut max_diff = 0.0_f32;
+            let mut energy = 0.0_f32;
+            for _ in 0..512 {
+                let (m_raw, _, _) = mod_osc.process_sample(
+                    1,
+                    &mod_p,
+                    wt,
+                    base_hz,
+                    sr,
+                    engine_mode,
+                    [0.0; 2],
+                    [false; 2],
+                );
+                let (c_raw, l, r) = car_osc.process_sample(
+                    0,
+                    &car_p,
+                    wt,
+                    base_hz,
+                    sr,
+                    engine_mode,
+                    [m_raw, 0.0],
+                    [true, false],
+                );
+                assert!(m_raw.is_finite() && c_raw.is_finite() && l.is_finite() && r.is_finite());
+                assert!(mod_osc.phases[0] >= 0.0 && mod_osc.phases[0] < 1.0);
+                energy += l * l;
+
+                let (m_sub, _, _) = mod_osc_clamped.process_sample(
+                    1,
+                    &mod_p_sub,
+                    wt,
+                    base_hz,
+                    sr,
+                    engine_mode,
+                    [0.0; 2],
+                    [false; 2],
+                );
+                let (_, l_sub, _) = car_osc_clamped.process_sample(
+                    0,
+                    &car_p,
+                    wt,
+                    base_hz,
+                    sr,
+                    engine_mode,
+                    [m_sub, 0.0],
+                    [true, false],
+                );
+                max_diff = max_diff.max((l - l_sub).abs());
+            }
+            assert!(energy > 1.0, "above-Nyquist FM output must be non-silent");
+            assert!(
+                max_diff > 0.05,
+                "coarse +64 above-Nyquist FM must diverge from sub-Nyquist FM"
+            );
+        }
+    }
 }

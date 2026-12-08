@@ -12,11 +12,11 @@ pub const FX_MOD_BUSES: usize = 3;
 pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
 pub const FX_MOD_PARAMS_PER_SLOT: usize = 16;
 
-/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`).
-pub const NUM_VOICE_MOD_DESTS: usize = 92;
+/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`).
+pub const NUM_VOICE_MOD_DESTS: usize = 96;
 /// FX-slot parameter destinations (`3 buses × 30 slots × 16 params = 1,440`).
 pub const NUM_FX_MOD_DESTS: usize = FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS * FX_MOD_PARAMS_PER_SLOT;
-/// Total modulatable destinations (`92 + 1,440 = 1,532`).
+/// Total modulatable destinations (`96 + 1,440 = 1,536`).
 pub const NUM_MOD_DESTS: usize = NUM_VOICE_MOD_DESTS + NUM_FX_MOD_DESTS;
 
 /// Modulation sources assignable in any matrix slot.
@@ -382,6 +382,10 @@ pub enum ModDestination {
     ModSeq6Row,
     ModSeq7Row,
     ModSeq8Row,
+    Osc1Coarse,
+    Osc2Coarse,
+    Osc3Coarse,
+    Osc4Coarse,
     FxSlotParam {
         bus: u8,
         slot: u8,
@@ -389,7 +393,7 @@ pub enum ModDestination {
     },
 }
 
-/// All 92 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
+/// All 96 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
 pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc1WtPos,
     ModDestination::Osc2WtPos,
@@ -483,6 +487,10 @@ pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::ModSeq6Row,
     ModDestination::ModSeq7Row,
     ModDestination::ModSeq8Row,
+    ModDestination::Osc1Coarse,
+    ModDestination::Osc2Coarse,
+    ModDestination::Osc3Coarse,
+    ModDestination::Osc4Coarse,
 ];
 
 const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -578,6 +586,10 @@ const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "ModSeq6Row",
     "ModSeq7Row",
     "ModSeq8Row",
+    "Osc1Coarse",
+    "Osc2Coarse",
+    "Osc3Coarse",
+    "Osc4Coarse",
 ];
 
 const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -673,6 +685,10 @@ const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "MS6 ROW",
     "MS7 ROW",
     "MS8 ROW",
+    "OSC1 COARSE",
+    "OSC2 COARSE",
+    "OSC3 COARSE",
+    "OSC4 COARSE",
 ];
 
 impl ModDestination {
@@ -771,6 +787,10 @@ impl ModDestination {
             Self::ModSeq6Row => 89,
             Self::ModSeq7Row => 90,
             Self::ModSeq8Row => 91,
+            Self::Osc1Coarse => 92,
+            Self::Osc2Coarse => 93,
+            Self::Osc3Coarse => 94,
+            Self::Osc4Coarse => 95,
             Self::FxSlotParam { bus, slot, param } => {
                 let b = if (bus as usize) < FX_MOD_BUSES {
                     bus as usize
@@ -873,6 +893,16 @@ impl ModDestination {
             1 => Self::Osc2Pitch,
             2 => Self::Osc3Pitch,
             _ => Self::Osc4Pitch,
+        }
+    }
+
+    #[inline]
+    pub const fn osc_coarse(idx: usize) -> Self {
+        match idx {
+            0 => Self::Osc1Coarse,
+            1 => Self::Osc2Coarse,
+            2 => Self::Osc3Coarse,
+            _ => Self::Osc4Coarse,
         }
     }
 

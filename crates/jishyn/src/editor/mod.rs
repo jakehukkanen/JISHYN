@@ -106,6 +106,19 @@ impl Data for BottomTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OscCardTab {
+    Main,
+    Uni,
+    Wt,
+}
+
+impl Data for OscCardTab {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CenterStageTab {
     Mod(ModSeqSubTab),
     Voice,
@@ -147,6 +160,8 @@ pub(crate) enum UiEvent {
     SelectViewMode(MainViewMode),
     SelectTab(BottomTab),
     SelectModSeqSubTab(ModSeqSubTab),
+    SelectOscTab(usize, OscCardTab),
+    ToggleOscWtTab,
     ModUiChanged,
     ModValChanged,
     SetGearRadius(f32),
@@ -189,6 +204,8 @@ pub(crate) struct UiData {
     pub active_tab: BottomTab,
     pub modseq_subtab: ModSeqSubTab,
     pub center_tab: CenterStageTab,
+    pub osc_tabs: [OscCardTab; 4],
+    pub show_osc_wt_tab: bool,
     pub mod_ui_rev: u64,
     pub mod_val_rev: u64,
     pub gear_radius: f32,
@@ -317,6 +334,32 @@ impl Model for UiData {
                     self.center_tab = CenterStageTab::Mod(*sub);
                 }
                 cx.emit(UiKitEvent::HideTooltip);
+                meta.consume();
+            }
+            UiEvent::SelectOscTab(osc_idx, tab) => {
+                if *osc_idx < 4 {
+                    let target = if *tab == OscCardTab::Wt && !self.show_osc_wt_tab {
+                        OscCardTab::Main
+                    } else {
+                        *tab
+                    };
+                    self.osc_tabs[*osc_idx] = target;
+                    cx.emit(UiKitEvent::HideTooltip);
+                }
+                meta.consume();
+            }
+            UiEvent::ToggleOscWtTab => {
+                self.show_osc_wt_tab = !self.show_osc_wt_tab;
+                if !self.show_osc_wt_tab {
+                    for tab in &mut self.osc_tabs {
+                        if *tab == OscCardTab::Wt {
+                            *tab = OscCardTab::Main;
+                        }
+                    }
+                }
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.show_osc_wt_tab = self.show_osc_wt_tab;
+                let _ = cfg.save();
                 meta.consume();
             }
             UiEvent::ModUiChanged => {
@@ -885,6 +928,8 @@ fn build_jishyn_ui_inner(
         active_tab: BottomTab::ModSeq,
         modseq_subtab: ModSeqSubTab::MSeq(0),
         center_tab: CenterStageTab::Mod(ModSeqSubTab::MSeq(0)),
+        osc_tabs: [OscCardTab::Main; 4],
+        show_osc_wt_tab: initial_cfg.show_osc_wt_tab,
         mod_ui_rev: 0,
         mod_val_rev: 0,
         gear_radius: initial_cfg.gear_radius.clamp(0.10, 0.60),

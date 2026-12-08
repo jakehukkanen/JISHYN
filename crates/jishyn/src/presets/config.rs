@@ -28,6 +28,8 @@ pub struct JishynConfig {
     pub ui_scale: u32,
     #[serde(default = "default_gear_radius")]
     pub gear_radius: f32,
+    #[serde(default)]
+    pub show_osc_wt_tab: bool,
 }
 
 impl Default for JishynConfig {
@@ -38,6 +40,7 @@ impl Default for JishynConfig {
             theme: default_theme_name(),
             ui_scale: default_ui_scale(),
             gear_radius: default_gear_radius(),
+            show_osc_wt_tab: false,
         }
     }
 }
@@ -248,4 +251,16 @@ pub fn scan_presets(dir: Option<&str>) -> Vec<DirectoryFileEntry> {
 #[cfg(test)]
 pub fn scan_wavetables(dir: Option<&str>) -> Vec<DirectoryFileEntry> {
     scan_extension(dir, "wav")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_deserialization_defaults_show_osc_wt_tab_false_when_absent() {
+        let legacy_json = r#"{"theme":"Studio Amber","ui_scale":100,"gear_radius":0.32}"#;
+        let cfg: JishynConfig = serde_json::from_str(legacy_json).expect("valid legacy config");
+        assert!(!cfg.show_osc_wt_tab);
+    }
 }
