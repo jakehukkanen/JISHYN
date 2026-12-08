@@ -80,6 +80,18 @@ impl FilterMode {
             Self::Scream | Self::Daft | Self::Comb | Self::Bandreject
         )
     }
+
+    /// Exact filter input drive pre-gain in dB matching `FilterState::process_stereo`.
+    #[inline]
+    pub fn drive_gain_db(self, drive: f32) -> f32 {
+        let d = drive.clamp(0.0, 1.0);
+        match self {
+            Self::Scream => d * 18.0,
+            Self::Daft => 20.0 * (1.0 + d * 2.8).log10(),
+            Self::Comb => 20.0 * (1.0 + d * 2.0).log10(),
+            _ => 20.0 * (1.0 + d * 3.0).log10(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,5 +196,20 @@ pub(super) fn soft_limit_state(x: f32) -> f32 {
         x
     } else {
         fast_tanh(x * 0.25) * 4.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_mode_drive_gain_db_matches_dsp_ranges() {
+        assert!((FilterMode::Lp.drive_gain_db(0.0) - 0.0).abs() < 1e-6);
+        assert!((FilterMode::Lp.drive_gain_db(1.0) - 20.0 * 4.0_f32.log10()).abs() < 1e-4);
+        assert!((FilterMode::Daft.drive_gain_db(1.0) - 20.0 * 3.8_f32.log10()).abs() < 1e-4);
+        assert!((FilterMode::Comb.drive_gain_db(1.0) - 20.0 * 3.0_f32.log10()).abs() < 1e-4);
+        assert!((FilterMode::Scream.drive_gain_db(0.5) - 9.0).abs() < 1e-5);
+        assert!((FilterMode::Scream.drive_gain_db(1.0) - 18.0).abs() < 1e-5);
     }
 }

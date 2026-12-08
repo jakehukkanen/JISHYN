@@ -348,6 +348,43 @@ pub fn build_flex_knob_cell_mod_dim<L, Params, DimParams, P, FMap, FDim>(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub fn build_flex_knob_cell_mod_dim_fmt<L, Params, DimParams, P, FMap, FDim>(
+    cx: &mut Context,
+    params: L,
+    params_to_param: FMap,
+    title: &'static str,
+    bipolar: bool,
+    knob_sz: f32,
+    dest: ModDestination,
+    mod_ui: Arc<dyn ModUiHost>,
+    tab_tag: u8,
+    dim_params: Arc<DimParams>,
+    dim_check: FDim,
+    value_formatter: ValueFormatter,
+) where
+    L: Lens<Target = Params> + Clone,
+    Params: 'static,
+    DimParams: Send + Sync + 'static,
+    P: Param + 'static,
+    FMap: Fn(&Params) -> &P + Copy + 'static,
+    FDim: Fn(&DimParams) -> bool + Send + Sync + 'static,
+{
+    knob_cell_frame(cx, title, Stretch(1.0), knob_sz, move |cx| {
+        RotaryKnob::new_with_mod_formatter(
+            cx,
+            params,
+            params_to_param,
+            bipolar,
+            dest,
+            mod_ui,
+            tab_tag,
+            value_formatter,
+        )
+        .enabled_by(dim_params, dim_check)
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn build_flex_knob_cell_mod_dim_tooltip<L, Params, DimParams, P, FMap, FDim, FTt>(
     cx: &mut Context,
     params: L,

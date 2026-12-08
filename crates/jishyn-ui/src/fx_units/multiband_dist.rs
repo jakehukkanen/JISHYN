@@ -19,7 +19,10 @@ use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
 
 use super::params::{DistortionModeParam, DISTORTION_MODE_CATEGORIES, MB_DIST_MODE_ITEMS};
-use super::{format_fx_slot_param_value, format_hz, fx_slot_param_label, mb_band_default_norm};
+use super::{
+    format_distortion_drive_value, format_fx_slot_param_value, format_hz, fx_slot_param_label,
+    mb_band_default_norm,
+};
 
 /// Parameter projection trait for the shared `MB Dist` FX Unit view.
 /// Implemented as a tiny `Copy` marker/coordinate struct by both standalone `j-mbdist`
@@ -160,9 +163,17 @@ fn build_mb_tab_knob_cell<L, Params, U>(
 {
     let mb_band = (1..=3).contains(&mb_tab).then(|| (mb_tab - 1) as usize);
     let title = fx_slot_param_label(FxType::MultibandDist, false, false, mb_tab, p_idx);
-    let formatter: ValueFormatter = Arc::new(move |norm: f32, _off: Option<f32>| {
-        format_fx_slot_param_value(FxType::MultibandDist, false, mb_tab, p_idx, norm)
-    });
+    let formatter: ValueFormatter = if let Some(band) = mb_band.filter(|_| p_idx == 0) {
+        let p_fmt = params.clone();
+        Arc::new(move |norm: f32, _off: Option<f32>| {
+            let mode = unit_params.band_mode(&p_fmt, band).value().into();
+            format_distortion_drive_value(mode, norm)
+        })
+    } else {
+        Arc::new(move |norm: f32, _off: Option<f32>| {
+            format_fx_slot_param_value(FxType::MultibandDist, false, mb_tab, p_idx, norm)
+        })
+    };
     let def_norm = if mb_band.is_some() {
         mb_band_default_norm(p_idx)
     } else {
@@ -550,15 +561,12 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
                         let mod_r1 = mod_g.clone();
                         HStack::new(cx, move |cx| {
                             for (band, title) in MAIN_DRV_LABELS.iter().copied().enumerate() {
+                                let p_drv_fmt = p_r1.clone();
                                 let drv_fmt: ValueFormatter =
                                     Arc::new(move |norm: f32, _off: Option<f32>| {
-                                        format_fx_slot_param_value(
-                                            FxType::MultibandDist,
-                                            false,
-                                            (band + 1) as u8,
-                                            0,
-                                            norm,
-                                        )
+                                        let mode =
+                                            unit_params.band_mode(&p_drv_fmt, band).value().into();
+                                        format_distortion_drive_value(mode, norm)
                                     });
                                 let mod_cell = mod_r1.as_ref().map(|(dests, host, tag)| {
                                     (dests[(band + 1) * 4], host.clone(), *tag)

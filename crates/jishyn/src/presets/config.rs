@@ -16,6 +16,10 @@ fn default_gear_radius() -> f32 {
     0.32
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JishynConfig {
     #[serde(default)]
@@ -30,6 +34,10 @@ pub struct JishynConfig {
     pub gear_radius: f32,
     #[serde(default)]
     pub show_osc_wt_tab: bool,
+    #[serde(default = "default_true")]
+    pub filter_drive_db: bool,
+    #[serde(default)]
+    pub osc_warp_drive_db: bool,
 }
 
 impl Default for JishynConfig {
@@ -41,6 +49,8 @@ impl Default for JishynConfig {
             ui_scale: default_ui_scale(),
             gear_radius: default_gear_radius(),
             show_osc_wt_tab: false,
+            filter_drive_db: true,
+            osc_warp_drive_db: false,
         }
     }
 }
@@ -262,5 +272,7 @@ mod tests {
         let legacy_json = r#"{"theme":"Studio Amber","ui_scale":100,"gear_radius":0.32}"#;
         let cfg: JishynConfig = serde_json::from_str(legacy_json).expect("valid legacy config");
         assert!(!cfg.show_osc_wt_tab);
+        assert!(cfg.filter_drive_db);
+        assert!(!cfg.osc_warp_drive_db);
     }
 }

@@ -16,7 +16,9 @@ pub mod voice;
 pub mod wavetable;
 pub mod waveshaper;
 
-pub use waveshaper::DistortionMode;
+pub use waveshaper::{
+    distortion_drive_db, distortion_drive_gain, DistortionMode, DISTORTION_DRIVE_MAX_DB,
+};
 
 pub use engine::{DcBlocker, SynthEngine, MAX_TAIL_VOICES, MAX_VOICES};
 pub use envelope::{

@@ -4,6 +4,21 @@ use std::f32::consts::FRAC_PI_2;
 
 use crate::filter::fast_tanh;
 
+/// Unified maximum pre-gain in dB across all gain-based waveshaping algorithms.
+pub const DISTORTION_DRIVE_MAX_DB: f32 = 36.0;
+
+/// Maps normalized distortion drive (`0.0..=1.0`) to unified pre-gain in dB (`0.0..=36.0 dB`).
+#[inline]
+pub fn distortion_drive_db(drive: f32) -> f32 {
+    drive.clamp(0.0, 1.0) * DISTORTION_DRIVE_MAX_DB
+}
+
+/// Maps normalized distortion drive (`0.0..=1.0`) to unified linear pre-gain (`10^(db / 20)`).
+#[inline]
+pub fn distortion_drive_gain(drive: f32) -> f32 {
+    10.0_f32.powf(distortion_drive_db(drive) * 0.05)
+}
+
 /// Master Distortion FX & shared waveshaper algorithm selector.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,46 +98,58 @@ impl DistortionMode {
             Self::FullRectify => "Full Rect",
         }
     }
+
+    /// Returns the exact pre-gain in dB for gain-based distortion modes (`0.0..=36.0 dB`),
+    /// or `None` for non-gain modes (`Crush`).
+    #[inline]
+    pub fn drive_gain_db(self, drive: f32) -> Option<f32> {
+        match self {
+            Self::Crush => None,
+            _ => Some(distortion_drive_db(drive)),
+        }
+    }
 }
 
 #[inline]
 pub fn tube_saturate(x: f32, drive: f32) -> f32 {
-    let gain = 1.0 + drive * 19.0;
-    let bias = drive * 0.08;
+    let gain = distortion_drive_gain(drive);
+    let bias = drive.clamp(0.0, 1.0) * 0.08;
     (x * gain + bias).tanh() - bias.tanh()
 }
 
 #[inline]
 pub fn mech_clip(x: f32, drive: f32) -> f32 {
-    let gain = 1.0 + drive * 29.0;
+    let d = drive.clamp(0.0, 1.0);
+    let gain = distortion_drive_gain(d);
     let s = x * gain;
     if s > 1.0 {
         1.0
     } else if s < -1.0 {
         -1.0
     } else {
-        let k = 0.15 * drive;
+        let k = 0.15 * d;
         s - k * (s * s * s)
     }
 }
 
 #[inline]
 pub fn shape_sine(x: f32, drive: f32) -> f32 {
-    let gain = 1.0 + drive * 6.0;
+    let gain = distortion_drive_gain(drive);
     (x * gain).sin() * 0.85
 }
 
 #[inline]
 pub fn shape_parabolic(x: f32, drive: f32) -> f32 {
-    let g = 1.0 + drive * 4.0;
+    let d = drive.clamp(0.0, 1.0);
+    let g = distortion_drive_gain(d);
     let u = x * g;
-    let asym = 0.25 * drive * u * u;
+    let asym = 0.25 * d * u * u;
     fast_tanh(u + asym) - 0.15 * fast_tanh(asym)
 }
 
 #[inline]
 pub fn shape_soft_clip(x: f32, drive: f32) -> f32 {
-    let g = 1.0 + drive * 8.0;
+    let g = distortion_drive_gain(drive);
     fast_tanh(x * g)
 }
 
@@ -184,10 +211,10 @@ pub fn linear_fold_core(u: f32) -> f32 {
 pub fn shape_sample(mode: DistortionMode, x: f32, drive: f32, bias: f32) -> f32 {
     let d = drive.clamp(0.0, 1.0);
     let b = bias.clamp(-1.0, 1.0);
+    let g = distortion_drive_gain(d);
 
     let y = match mode {
         DistortionMode::Tube => {
-            let g = 1.0 + d * 19.0;
             let tb = d * 0.08 + b * 0.45;
             (x * g + tb).tanh() - tb.tanh()
         }
@@ -196,7 +223,6 @@ pub fn shape_sample(mode: DistortionMode, x: f32, drive: f32, bias: f32) -> f32 
             mech_clip(x + bo, d) - mech_clip(bo, d)
         }
         DistortionMode::Sine => {
-            let g = 1.0 + d * 6.0;
             let bo = b * 0.35;
             ((x + bo) * g).sin() * 0.85 - (bo * g).sin() * 0.85
         }
@@ -207,48 +233,40 @@ pub fn shape_sample(mode: DistortionMode, x: f32, drive: f32, bias: f32) -> f32 
                 - ((bo.clamp(-1.5, 1.5) * levels).round() / levels)
         }
         DistortionMode::ClassicA => {
-            let g = 1.0 + d * 14.0;
             let tb = 0.14 * d * (1.0 - 0.65 * d) + b * 0.45;
             classic_a_core(x * g, tb)
         }
         DistortionMode::ClassicB => {
-            let g = 1.6 + d * 14.0;
             let tb = 0.22 + 0.16 * d + b * 0.45;
             classic_b_core(x * g, tb)
         }
         DistortionMode::ClassicC => {
-            let g = 1.0 + d * 16.0;
             let fold = 0.95 * ((d - 0.18).max(0.0) / 0.82);
             let bo = b * 0.45;
             classic_c_core(x * g + bo, fold) - classic_c_core(bo, fold)
         }
         DistortionMode::DiodeA => {
-            let g = 1.5 + d * 16.0;
             let bo = b * 0.45;
             diode_a_core(x * g + bo) - diode_a_core(bo)
         }
         DistortionMode::DiodeB => {
-            let g = 1.2 + d * 18.0;
             let bo = b * 0.45;
             diode_b_core(x * g + bo) - diode_b_core(bo)
         }
         DistortionMode::LinearFold => {
-            let g = 1.0 + d * 7.0;
             let bo = b * 0.35;
             linear_fold_core(x * g + bo) - linear_fold_core(bo)
         }
         DistortionMode::SineFold => {
-            let g = (1.0 + d * 6.0) * FRAC_PI_2;
+            let gf = g * FRAC_PI_2;
             let bo = b * 0.25;
-            ((x + bo) * g).sin() - (bo * g).sin()
+            ((x + bo) * gf).sin() - (bo * gf).sin()
         }
         DistortionMode::HardClip => {
-            let g = 1.0 + d * 14.0;
             let bo = b * 0.35;
             (x * g + bo).clamp(-1.0, 1.0) - bo.clamp(-1.0, 1.0)
         }
         DistortionMode::HalfRectify => {
-            let g = 1.0 + d * 6.0;
             let bo = b * 0.35;
             let eval = |u: f32| {
                 if u >= 0.0 {
@@ -260,7 +278,6 @@ pub fn shape_sample(mode: DistortionMode, x: f32, drive: f32, bias: f32) -> f32 
             eval(x * g + bo) - eval(bo)
         }
         DistortionMode::FullRectify => {
-            let g = 1.0 + d * 6.0;
             let bo = b * 0.35;
             let eval = |u: f32| (u.abs() * d + u * (1.0 - d)).tanh();
             eval(x * g + bo) - eval(bo)
@@ -286,5 +303,37 @@ pub fn legacy_distortion_submode_index(p0: f32) -> usize {
         2
     } else {
         3
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unified_drive_db_and_gain_math() {
+        assert!((distortion_drive_db(0.0) - 0.0).abs() < 1e-6);
+        assert!((distortion_drive_db(0.5) - 18.0).abs() < 1e-5);
+        assert!((distortion_drive_db(1.0) - 36.0).abs() < 1e-5);
+        assert!((distortion_drive_gain(0.0) - 1.0).abs() < 1e-6);
+        assert!((distortion_drive_gain(0.5) - 10.0_f32.powf(0.9)).abs() < 1e-4);
+        assert!((distortion_drive_gain(1.0) - 10.0_f32.powf(1.8)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn distortion_mode_drive_gain_db_and_finite_output() {
+        for mode in DistortionMode::ALL {
+            if mode == DistortionMode::Crush {
+                assert_eq!(mode.drive_gain_db(0.5), None);
+            } else {
+                assert!((mode.drive_gain_db(0.0).unwrap() - 0.0).abs() < 1e-6);
+                assert!((mode.drive_gain_db(0.5).unwrap() - 18.0).abs() < 1e-5);
+                assert!((mode.drive_gain_db(1.0).unwrap() - 36.0).abs() < 1e-5);
+            }
+            for x in [-1.0_f32, -0.25, 0.0, 0.25, 1.0] {
+                let y = shape_sample(mode, x, 1.0, 0.25);
+                assert!(y.is_finite(), "{mode:?} produced non-finite output at +36 dB");
+            }
+        }
     }
 }

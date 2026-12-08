@@ -2,6 +2,7 @@
 //! scope + `20 px` `[Mode ▼] [Slope ▼]` context strip + 3-over-2 knob grid:
 //! Row 1 = `CUTOFF`, `RES`, `FREQ 2`; Row 2 = dynamic `DRIVE` / `SCREAM`, `MIX`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::ModDestination;
@@ -21,7 +22,7 @@ use super::params::{
     FilterModeParam, FxFilterSlopeParam, FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS,
     FX_FILTER_SLOPE_ITEMS,
 };
-use super::{format_fx_slot_param_value, fx_slot_param_label};
+use super::{format_filter_drive_value, format_fx_slot_param_value, fx_slot_param_label};
 
 /// Parameter projection trait for the shared `Filter` FX Unit view.
 pub trait FilterUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
@@ -46,6 +47,7 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
     mod_targets: Option<([ModDestination; 5], Arc<dyn ModUiHost>, u8)>,
     scope_provider: FScope,
     knob_sz: f32,
+    drive_db_flag: Option<Arc<AtomicBool>>,
 ) where
     L: Lens<Target = Arc<Params>> + Clone,
     Params: Send + Sync + 'static,
@@ -177,10 +179,19 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
             // Row 2: 2 evenly spaced knobs (DRIVE/SCREAM, MIX)
             HStack::new(cx, move |cx| {
                 for p_idx in [2usize, 3] {
-                    let formatter: ValueFormatter =
+                    let formatter: ValueFormatter = if p_idx == 2 {
+                        let p_fmt = params.clone();
+                        let flag = drive_db_flag.clone();
+                        Arc::new(move |norm: f32, _off: Option<f32>| {
+                            let mode: FilterMode = unit_params.mode(&p_fmt).value().into();
+                            let use_db = flag.as_ref().is_none_or(|f| f.load(Ordering::Relaxed));
+                            format_filter_drive_value(mode, norm, use_db)
+                        })
+                    } else {
                         Arc::new(move |norm: f32, _off: Option<f32>| {
                             format_fx_slot_param_value(FxType::Filter, false, 0, p_idx, norm)
-                        });
+                        })
+                    };
                     let lens_k = params_lens.clone();
                     let lens_title = params_lens.clone();
                     let p_dim = params.clone();

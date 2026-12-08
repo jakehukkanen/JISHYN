@@ -162,6 +162,8 @@ pub(crate) enum UiEvent {
     SelectModSeqSubTab(ModSeqSubTab),
     SelectOscTab(usize, OscCardTab),
     ToggleOscWtTab,
+    ToggleFilterDriveDb,
+    ToggleOscWarpDriveDb,
     ModUiChanged,
     ModValChanged,
     SetGearRadius(f32),
@@ -206,6 +208,12 @@ pub(crate) struct UiData {
     pub center_tab: CenterStageTab,
     pub osc_tabs: [OscCardTab; 4],
     pub show_osc_wt_tab: bool,
+    pub filter_drive_db: bool,
+    pub osc_warp_drive_db: bool,
+    #[lens(ignore)]
+    pub filter_drive_db_flag: Arc<std::sync::atomic::AtomicBool>,
+    #[lens(ignore)]
+    pub osc_warp_drive_db_flag: Arc<std::sync::atomic::AtomicBool>,
     pub mod_ui_rev: u64,
     pub mod_val_rev: u64,
     pub gear_radius: f32,
@@ -359,6 +367,24 @@ impl Model for UiData {
                 }
                 let mut cfg = crate::presets::JishynConfig::load();
                 cfg.show_osc_wt_tab = self.show_osc_wt_tab;
+                let _ = cfg.save();
+                meta.consume();
+            }
+            UiEvent::ToggleFilterDriveDb => {
+                self.filter_drive_db = !self.filter_drive_db;
+                self.filter_drive_db_flag
+                    .store(self.filter_drive_db, std::sync::atomic::Ordering::Relaxed);
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.filter_drive_db = self.filter_drive_db;
+                let _ = cfg.save();
+                meta.consume();
+            }
+            UiEvent::ToggleOscWarpDriveDb => {
+                self.osc_warp_drive_db = !self.osc_warp_drive_db;
+                self.osc_warp_drive_db_flag
+                    .store(self.osc_warp_drive_db, std::sync::atomic::Ordering::Relaxed);
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.osc_warp_drive_db = self.osc_warp_drive_db;
                 let _ = cfg.save();
                 meta.consume();
             }
@@ -930,6 +956,14 @@ fn build_jishyn_ui_inner(
         center_tab: CenterStageTab::Mod(ModSeqSubTab::MSeq(0)),
         osc_tabs: [OscCardTab::Main; 4],
         show_osc_wt_tab: initial_cfg.show_osc_wt_tab,
+        filter_drive_db: initial_cfg.filter_drive_db,
+        osc_warp_drive_db: initial_cfg.osc_warp_drive_db,
+        filter_drive_db_flag: Arc::new(std::sync::atomic::AtomicBool::new(
+            initial_cfg.filter_drive_db,
+        )),
+        osc_warp_drive_db_flag: Arc::new(std::sync::atomic::AtomicBool::new(
+            initial_cfg.osc_warp_drive_db,
+        )),
         mod_ui_rev: 0,
         mod_val_rev: 0,
         gear_radius: initial_cfg.gear_radius.clamp(0.10, 0.60),
