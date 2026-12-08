@@ -106,7 +106,7 @@ jobs:
             -DJISHYN_CLAP_DIR="$PWD/target/bundled" \
             -DJISHYN_BUNDLE_VERSION="$BUNDLE_VERSION"
 
-          cmake --build target/auv2-build --parallel
+          cmake --build target/auv2-build --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Sign & install AUv2 components (macOS)
         if: runner.os == 'macOS'

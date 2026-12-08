@@ -89,7 +89,7 @@
               -DJISHYN_CLAP_DIR="$ROOT_DIR/target/bundled" \
               -DJISHYN_BUNDLE_VERSION="$BUNDLE_VERSION"
 
-            cmake --build "$BUILD_DIR" --parallel
+            cmake --build "$BUILD_DIR" --parallel "$(sysctl -n hw.ncpu)"
 
             find "$BUILD_DIR" -maxdepth 4 -name "*.component" -type d | while read -r comp; do
               name="$(basename "$comp")"
