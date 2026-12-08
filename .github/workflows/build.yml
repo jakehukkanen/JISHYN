@@ -81,8 +81,9 @@ jobs:
           git clone --depth 1 --branch 1.2.10 https://github.com/free-audio/clap.git .auv2-sdks/clap
           git clone --depth 1 --branch AudioUnitSDK-1.1.0 https://github.com/apple/AudioUnitSDK.git .auv2-sdks/AudioUnitSDK
 
-      - name: Build, sign & validate AUv2 components (macOS)
+      - name: Configure & build AUv2 components (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 15
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             FULL_VERSION="${GITHUB_REF_NAME#v}"
@@ -107,6 +108,9 @@ jobs:
 
           cmake --build target/auv2-build --parallel
 
+      - name: Sign & install AUv2 components (macOS)
+        if: runner.os == 'macOS'
+        run: |
           mkdir -p dist "$HOME/Library/Audio/Plug-Ins/Components"
           for bundle in target/bundled/*.vst3 target/bundled/*.clap; do
             name="$(basename "$bundle")"
@@ -121,9 +125,17 @@ jobs:
             cp -R "dist/$name" "$HOME/Library/Audio/Plug-Ins/Components/$name"
           done
 
-          auval -v aumu jshn JSHN
+          ls -1 dist/*.component
+
+      - name: Validate AUv2 components with auval (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -a | grep -i "JSHN" || true
+          perl -e 'alarm 60; exec @ARGV' auval -v aumu jshn JSHN
           for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
-            auval -v aufx "$sub" JSHN
+            perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN
           done
 
       - name: Package VST3 & CLAP bundles (Windows)
