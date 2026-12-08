@@ -649,7 +649,7 @@ mod tests {
 
         for fx_ty in all_fx {
             let tab_cases: &[(bool, u8)] = match fx_ty {
-                FxType::MultibandDist => &[(false, 0), (false, 1)],
+                FxType::MultibandDist => &[(false, 0), (false, 1), (false, 4)],
                 FxType::Reverb => &[(false, 0), (false, 1), (true, 0)],
                 _ => &[(false, 0), (true, 0)],
             };

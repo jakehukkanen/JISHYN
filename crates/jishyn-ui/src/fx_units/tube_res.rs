@@ -138,7 +138,7 @@ pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
                             .bottom(Stretch(1.0));
                         bold_label(cx, "FILTER", "fx-subtab-lbl").hoverable(false);
                     })
-                    .col_between(Pixels(4.0))
+                    .col_between(Pixels(tokens::SPACE_SM))
                     .child_space(Stretch(1.0))
                     .hoverable(false)
                 },
