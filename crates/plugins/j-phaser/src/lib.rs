@@ -203,7 +203,7 @@ impl Plugin for JPhaserPlugin {
 impl ClapPlugin for JPhaserPlugin {
     const CLAP_ID: &'static str = "com.jakehukkanen.j-phaser";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("Zero-allocation selectable-pole all-pass Phaser with manual Freq & bipolar feedback");
+        Some("Zero-allocation selectable-pole all-pass Phaser with manual Freq and bipolar feedback");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
