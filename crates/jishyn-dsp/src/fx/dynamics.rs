@@ -86,10 +86,25 @@ const OTT_KNEE_DB: f32 = 6.0;
 const OTT_TIME_DIV: f32 = 4.605_17;
 const OTT_RMS_WINDOW_S: f32 = 0.010;
 const OTT_MAX_UPWARD_BOOST_DB: f32 = 36.0;
+/// Power floor below which the detector is treated as silent (`-120 dB`).
+const OTT_DET_FLOOR_POW: f32 = 1e-12;
 
+/// Per-band OTT compressor.
+///
+/// Detector topology (fitted against 48 kHz 1x / 2x reference captures):
+/// - **Attack** runs on the instantaneous power `x²` in the linear power
+///   domain, so a loud onset lifts the detector within a few samples and the
+///   static gain curve cuts immediately. This prevents the pre-onset upward
+///   boost + makeup from passing the transient through at +15..+50 dB, which
+///   compounded across stacked stages (#100).
+/// - **Release** decays in the log domain toward a 10 ms RMS level, giving a
+///   dB-linear recovery that matches the reference release curves.
+/// - Gain is the static curve evaluated on the detector (no separate gain
+///   smoother).
 #[derive(Debug, Clone, Copy)]
 struct OttBandComp {
     rms_sq: f32,
+    env_pow: f32,
     gain_db: f32,
     pre_in_lin: f32,
     up_thresh_db: f32,
@@ -115,6 +130,7 @@ impl OttBandComp {
     ) -> Self {
         Self {
             rms_sq: 0.0,
+            env_pow: 0.0,
             gain_db: 0.0,
             pre_in_lin: 10.0_f32.powf(pre_in_db * 0.05),
             up_thresh_db,
@@ -129,12 +145,13 @@ impl OttBandComp {
 
     fn reset(&mut self) {
         self.rms_sq = 0.0;
+        self.env_pow = 0.0;
         self.gain_db = 0.0;
     }
 
     #[inline]
     fn is_idle(&self) -> bool {
-        self.rms_sq < 1e-12 && self.gain_db.abs() < 1e-3
+        self.rms_sq < 1e-12 && self.env_pow < OTT_DET_FLOOR_POW && self.gain_db.abs() < 1e-3
     }
 
     #[inline]
@@ -156,30 +173,38 @@ impl OttBandComp {
         let power = 0.5 * (bl * bl + br * br);
         self.rms_sq += rms_coeff * (power - self.rms_sq);
         self.rms_sq = flush_denormal(self.rms_sq.max(0.0));
-        let rms = self.rms_sq.sqrt();
 
-        let target_db = if rms > 1e-6 {
-            let rms_db = 20.0 * rms.log10();
-            let gate = ((rms_db + 108.0) / 12.0).clamp(0.0, 1.0);
+        // Attack: linear power domain on the instantaneous power.
+        // Release: log domain toward the 10 ms RMS power (dB-linear recovery).
+        if power > self.env_pow {
+            self.env_pow += atk_c * (power - self.env_pow);
+        } else if self.env_pow > 0.0 {
+            // Clamp the release target 30 dB under the silence floor so a decaying
+            // tail still crosses the floor in finite time (then reads as idle).
+            let target = self.rms_sq.max(OTT_DET_FLOOR_POW * 1e-3);
+            if target < self.env_pow {
+                self.env_pow *= (target / self.env_pow).powf(rel_c);
+            }
+            if self.env_pow < OTT_DET_FLOOR_POW * 1e-2 {
+                self.env_pow = 0.0;
+            }
+        }
+        self.env_pow = flush_denormal(self.env_pow);
+
+        self.gain_db = if self.env_pow > OTT_DET_FLOOR_POW {
+            let det_db = 10.0 * self.env_pow.log10();
+            let gate = ((det_db + 108.0) / 12.0).clamp(0.0, 1.0);
             let boost_db =
-                (ott_soft_over(self.up_thresh_db - rms_db, OTT_KNEE_DB) * self.up_slope * up_scale)
+                (ott_soft_over(self.up_thresh_db - det_db, OTT_KNEE_DB) * self.up_slope * up_scale)
                     .min(OTT_MAX_UPWARD_BOOST_DB)
                     * gate;
-            let cut_db = ott_soft_over(rms_db - self.down_thresh_db, OTT_KNEE_DB)
+            let cut_db = ott_soft_over(det_db - self.down_thresh_db, OTT_KNEE_DB)
                 * self.down_slope
                 * down_scale;
-            boost_db - cut_db
+            flush_denormal(boost_db - cut_db)
         } else {
             0.0
         };
-
-        let coeff = if target_db < self.gain_db {
-            atk_c
-        } else {
-            rel_c
-        };
-        self.gain_db += coeff * (target_db - self.gain_db);
-        self.gain_db = flush_denormal(self.gain_db);
 
         let total_db = self.gain_db + self.base_makeup_db + trim_db;
         let gain_lin = 10.0_f32.powf(total_db * 0.05);
@@ -209,13 +234,15 @@ impl OttStereo {
             low_split: [Lr4BandFilter::default(); 2],
             high_split: [Lr4BandFilter::default(); 2],
             low_ap: [Biquad::default(); 2],
+            // Thresholds sit +2 dB above the old RMS-detector fit because the
+            // power-attack detector reads between a sine's RMS and peak power.
             bands: [
                 // Low (< 88.3 Hz)
-                OttBandComp::new(5.2, -42.8, 0.76, -35.8, 0.985, 10.3, 0.0478, 0.282),
+                OttBandComp::new(5.2, -40.8, 0.76, -33.8, 0.985, 10.3, 0.0478, 0.282),
                 // Mid (88.3 - 2500 Hz)
-                OttBandComp::new(5.7, -43.8, 0.76, -32.2, 0.985, 5.7, 0.0224, 0.282),
+                OttBandComp::new(5.7, -41.8, 0.76, -30.2, 0.985, 5.7, 0.0224, 0.282),
                 // High (> 2500 Hz)
-                OttBandComp::new(5.2, -42.8, 0.76, -37.5, 1.000, 10.3, 0.0135, 0.132),
+                OttBandComp::new(5.2, -40.8, 0.76, -35.5, 1.000, 10.3, 0.0135, 0.132),
             ],
             rms_coeff: 0.0,
             last_time_scale: -1.0,
@@ -824,35 +851,113 @@ mod ott_tests {
                 let x = (w * i as f32).sin() * peak;
                 let (l, r, _) = ott.process(x, x, p, eq, extra);
                 max_abs = max_abs.max(l.abs().max(r.abs()));
-                max_upward_delta = max_upward_delta.max(ott.last_band_deltas()[band_idx]);
+                // The power detector starts from zero, so the first few ms of an
+                // onset (still ramping through the LR4 crossover) read as quiet;
+                // the audible result is bounded by the `max_abs` check below.
+                if i >= 480 {
+                    max_upward_delta = max_upward_delta.max(ott.last_band_deltas()[band_idx]);
+                }
             }
+            // Reference captures peak at -5..-16 dBFS on this onset; the old
+            // gain-smoothed detector let it through at up to +10 dBFS (#100).
             assert!(
-                max_abs < 3.5 && max_upward_delta < 0.15,
-                "Sudden -6 dBFS step at {freq} Hz had excessive upward-boost spike: peak={max_abs:.3}, max_up={max_upward_delta:.3}"
+                max_abs < 1.0 && max_upward_delta < 0.15,
+                "Sudden -6 dBFS step at {freq} Hz had excessive onset spike: peak={max_abs:.3}, max_up={max_upward_delta:.3}"
             );
         }
 
-        // TIME = 0.10x (0.0) converges faster than TIME = 10.0x (1.0) on a 500 Hz step
-        let measure_after_15ms = |time_norm: f32| -> f32 {
+        // TIME = 0.10x (0.0) converges faster than TIME = 10.0x (1.0) on a 500 Hz step.
+        // Uses a -24 dBFS step measured at 5 ms so neither side saturates the
+        // +/-24 dB delta scale (the power-domain attack cuts loud onsets fast at any TIME).
+        let measure_after_5ms = |time_norm: f32| -> f32 {
             let mut ott = OttStereo::new(SR);
             let mut pt = p;
             pt[1] = time_norm;
-            let peak = 10.0_f32.powf(-6.0 * 0.05);
+            let peak = 10.0_f32.powf(-24.0 * 0.05);
             let w = std::f32::consts::TAU * 500.0 / SR;
             let mut last_delta = 0.0_f32;
-            for i in 0..((0.015 * SR) as usize) {
+            for i in 0..((0.005 * SR) as usize) {
                 let x = (w * i as f32).sin() * peak;
                 let _ = ott.process(x, x, pt, eq, extra);
                 last_delta = ott.last_band_deltas()[1];
             }
             last_delta
         };
-        let fast_delta = measure_after_15ms(0.0);
-        let slow_delta = measure_after_15ms(1.0);
+        let fast_delta = measure_after_5ms(0.0);
+        let slow_delta = measure_after_5ms(1.0);
         assert!(
             fast_delta < slow_delta - 0.15,
-            "Fast TIME (0.10x) should reach stronger downward cut at 15 ms than slow TIME (10.0x): fast={fast_delta:.3}, slow={slow_delta:.3}"
+            "Fast TIME (0.10x) should reach stronger downward cut at 5 ms than slow TIME (10.0x): fast={fast_delta:.3}, slow={slow_delta:.3}"
         );
+    }
+
+    /// Deterministic drum-like loop: pitched kick + noise snare over a quiet pad.
+    fn drum_loop(len: usize) -> Vec<f32> {
+        let mut seed: u32 = 0x1234_5678;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+        };
+        let hit_len = (0.25 * SR) as usize;
+        (0..len)
+            .map(|i| {
+                let hit = i / hit_len;
+                let t = (i % hit_len) as f32 / SR;
+                let f = 45.0 + 15.0 * (-t / 0.03).exp();
+                let mut x = 0.6 * (std::f32::consts::TAU * f * t).sin() * (-t / 0.12).exp();
+                if hit % 2 == 1 {
+                    x += 0.3 * noise() * (-t / 0.05).exp();
+                }
+                x + 0.003 * (std::f32::consts::TAU * 440.0 * i as f32 / SR).sin()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ott_stacked_stages_with_out_gain_do_not_compound_transients() {
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+        let input = drum_loop((1.0 * SR) as usize);
+        let meas_start = (0.5 * SR) as usize;
+        let out_plus_6 = (6.0 + 18.0) / 36.0;
+
+        for time_scale in [0.15_f32, 1.0, 3.0] {
+            let mut p = FxSlotParams::default_params_for_type(FxType::Ott);
+            p[1] = ott_time_scale_to_norm(time_scale);
+            p[3] = out_plus_6;
+
+            let mut stages: [OttStereo; 4] = std::array::from_fn(|_| OttStereo::new(SR));
+            let mut stage_peaks = [0.0_f32; 4];
+            for (i, &x) in input.iter().enumerate() {
+                let (mut l, mut r) = (x, x);
+                for (k, st) in stages.iter_mut().enumerate() {
+                    let (nl, nr, _) = st.process(l, r, p, eq, extra);
+                    l = nl;
+                    r = nr;
+                    if i >= meas_start {
+                        stage_peaks[k] = stage_peaks[k].max(l.abs().max(r.abs()));
+                    }
+                }
+            }
+
+            let peaks_db = stage_peaks.map(|v| 20.0 * v.max(1e-9).log10());
+            println!("TIME {time_scale}x / OUT +6 dB stage peaks (dBFS): {peaks_db:?}");
+            // The old gain-smoothed detector reached +45..+63 dBFS here (#100).
+            for k in 1..4 {
+                assert!(
+                    peaks_db[k] <= peaks_db[k - 1] + 3.0,
+                    "TIME {time_scale}x / OUT +6 dB: stage {} peak {:.1} dBFS grew over stage {} ({:.1} dBFS); peaks={peaks_db:?}",
+                    k + 1,
+                    peaks_db[k],
+                    k,
+                    peaks_db[k - 1],
+                );
+            }
+            assert!(
+                peaks_db.iter().all(|&v| v < 9.0),
+                "TIME {time_scale}x / OUT +6 dB: stacked OTT peaked too hot; peaks={peaks_db:?}",
+            );
+        }
     }
 
     #[test]
