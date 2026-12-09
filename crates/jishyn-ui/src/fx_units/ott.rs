@@ -122,7 +122,7 @@ pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
                         let p_r1 = p_tab.clone();
                         let mod_r1 = mod_tab.clone();
                         HStack::new(cx, move |cx| {
-                            for col in 0..2 {
+                            for (col, &def_val) in eq_defs.iter().enumerate().take(2) {
                                 let p_idx = 4 + col;
                                 let title = fx_slot_param_label(FxType::Ott, true, false, 0, col);
                                 let formatter: ValueFormatter = Arc::new(move |norm: f32, _| {
@@ -133,7 +133,6 @@ pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
                                 let mod_cell = mod_r1
                                     .as_ref()
                                     .map(|(dests, host, tag)| (dests[p_idx], host.clone(), *tag));
-                                let def_val = eq_defs[col];
 
                                 VStack::new(cx, move |cx| {
                                     bold_label(cx, title, "knob-title")
