@@ -145,8 +145,8 @@ jobs:
           shopt -s nullglob
           vst3_bundles=(target/bundled/*.vst3)
           clap_bundles=(target/bundled/*.clap)
-          if [[ ${#vst3_bundles[@]} -eq 0 || ${#clap_bundles[@]} -eq 0 ]]; then
-            echo "::error::Expected both VST3 and CLAP bundles in target/bundled/ (found ${#vst3_bundles[@]} vst3, ${#clap_bundles[@]} clap)"
+          if [[ ${#vst3_bundles[@]} -eq 0 || ${#clap_bundles[@]} -eq 0 || ${#vst3_bundles[@]} -ne ${#clap_bundles[@]} ]]; then
+            echo "::error::Expected equal non-zero VST3 and CLAP bundles in target/bundled/ (found ${#vst3_bundles[@]} vst3, ${#clap_bundles[@]} clap)"
             exit 1
           fi
           for bundle in "${vst3_bundles[@]}" "${clap_bundles[@]}"; do
