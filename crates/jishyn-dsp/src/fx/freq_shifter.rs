@@ -60,13 +60,14 @@ pub fn freq_shift_keytrack_scale(note_hz: f32) -> f32 {
 }
 
 /// Formats a signed frequency-shift value in Hz (`0.0 Hz`, `+12.5 Hz`, `-1500 Hz`).
+/// Uses half-ULP rounding thresholds so `value -> string -> value -> string` is strictly idempotent.
 pub fn format_freq_shift_hz(hz: f32) -> String {
     let abs = hz.abs();
-    if abs < 0.05 {
+    if abs < 0.005 {
         "0.0 Hz".to_string()
-    } else if abs >= 100.0 {
+    } else if abs >= 99.95 {
         format!("{hz:+.0} Hz")
-    } else if abs >= 10.0 {
+    } else if abs >= 9.995 {
         format!("{hz:+.1} Hz")
     } else {
         format!("{hz:+.2} Hz")
@@ -653,6 +654,32 @@ mod tests {
         assert_eq!(parse_freq_shift_hz("+150 Hz"), Some(150.0));
         assert_eq!(parse_freq_shift_hz("-0.5 kHz"), Some(-500.0));
         assert_eq!(format_freq_shift_hz(0.0), "0.0 Hz");
+
+        // Strict clap-validator param-conversions idempotency (value -> text -> value -> text).
+        for step in 0..=1000 {
+            let norm = step as f32 / 1000.0;
+            let c_str1 = format_freq_shift_hz(freq_shift_coarse_hz(norm));
+            let c_norm2 = freq_shift_coarse_norm(parse_freq_shift_hz(&c_str1).unwrap());
+            let c_str2 = format_freq_shift_hz(freq_shift_coarse_hz(c_norm2));
+            assert_eq!(
+                c_str1, c_str2,
+                "coarse idempotency failed at norm={norm}: {c_str1} -> {c_norm2} -> {c_str2}"
+            );
+
+            let f_str1 = format_freq_shift_hz(freq_shift_fine_hz(norm));
+            let f_norm2 = freq_shift_fine_norm(parse_freq_shift_hz(&f_str1).unwrap());
+            let f_str2 = format_freq_shift_hz(freq_shift_fine_hz(f_norm2));
+            assert_eq!(
+                f_str1, f_str2,
+                "fine idempotency failed at norm={norm}: {f_str1} -> {f_norm2} -> {f_str2}"
+            );
+        }
+        // Regression test for exact clap-validator step (52/99 ≈ 0.5252525).
+        let exact = 52.0_f32 / 99.0;
+        let s1 = format_freq_shift_hz(freq_shift_fine_hz(exact));
+        let n2 = freq_shift_fine_norm(parse_freq_shift_hz(&s1).unwrap());
+        let s2 = format_freq_shift_hz(freq_shift_fine_hz(n2));
+        assert_eq!(s1, s2);
     }
 
     #[test]
