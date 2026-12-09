@@ -197,16 +197,16 @@ impl View for LedToggleSwitch {
         bg.rounded_rect(bounds.x, bounds.y, bounds.w, bounds.h, r);
 
         let housing_color = if self.hovered {
-            theme::vg_color(&pal.surface_hover, 255)
-        } else {
             theme::vg_color(&pal.surface_mid, 255)
+        } else {
+            theme::vg_color(&pal.surface_dark, 255)
         };
         canvas.fill_path(&bg, &vg::Paint::color(housing_color));
 
         let mut border = vg::Paint::color(if self.hovered {
             theme::vg_color(&pal.accent_primary, 255)
         } else {
-            theme::vg_color(&pal.border_dark, 255)
+            theme::vg_color(&pal.border_light, 255)
         });
         border.set_line_width(1.0 * dpx);
         canvas.stroke_path(&bg, &border);

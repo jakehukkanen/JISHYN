@@ -498,20 +498,20 @@ led-toggle:checked:hover .switch-label {
 }
 
 .tab-btn {
-  background-color: #352d27;
+  background-color: #26201b;
   border-width: 1px;
-  border-color: #4b4037;
+  border-color: #52463d;
   border-radius: 3px;
   child-space: 1s;
 }
 
 .tab-btn:hover {
-  background-color: #4a3f35;
+  background-color: #322a23;
   border-color: #f5b349;
 }
 
 .tab-btn:checked {
-  background-color: #5a4835;
+  background-color: #322a23;
   border-color: #f5b349;
 }
 
@@ -749,9 +749,23 @@ led-toggle:checked:hover .switch-label {
 
 .hardware-module.module-disabled dropdown,
 .hardware-module.module-disabled .compact-pill,
-.hardware-module.module-disabled .inline-pill.stk-pill {
+.hardware-module.module-disabled .inline-pill.stk-pill,
+.hardware-module.module-disabled .tab-btn {
   background-color: #1c1814;
   border-color: #39312a;
+}
+
+.hardware-module.module-disabled .tab-btn .tab-btn-label {
+  color: #84786c;
+}
+
+.hardware-module.module-disabled .tab-btn:checked {
+  background-color: #26201b;
+  border-color: #52463d;
+}
+
+.hardware-module.module-disabled .tab-btn:checked .tab-btn-label {
+  color: #a99582;
 }
 
 .dropdown-disabled dropdown,
@@ -905,15 +919,15 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .fx-mb-side-btn {
-  background-color: #211c17;
+  background-color: #26201b;
   border-width: 1px;
-  border-color: #463b32;
+  border-color: #52463d;
   border-radius: 3px;
   child-space: 1s;
 }
 
 .fx-mb-side-btn:hover {
-  background-color: #473828;
+  background-color: #322a23;
   border-color: #f5b349;
 }
 
@@ -922,7 +936,7 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .fx-mb-side-btn.fx-subtab-active {
-  background-color: #594631;
+  background-color: #322a23;
   border-color: #f5b349;
 }
 
@@ -931,7 +945,7 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .fx-mb-side-btn.fx-subtab-active:hover {
-  background-color: #5e4933;
+  background-color: #473828;
   border-color: #ffd382;
 }
 
