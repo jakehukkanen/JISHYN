@@ -185,47 +185,45 @@ fn build_insert_card(
                 let m_drv = mod_ui.clone();
                 let p_mix = params.clone();
                 move |cx| {
-                    let p_drv_fmt = p_drv.clone();
-                    VStack::new(cx, move |cx| {
-                        Label::new(
-                            cx,
-                            UiData::params.map(move |p| {
-                                if p.routing.inserts[slot_idx].mode.value()
-                                    == InsertModeParam::FreqShifter
-                                {
-                                    "SHIFT"
-                                } else {
-                                    "DRIVE"
-                                }
-                            }),
-                        )
-                        .class("knob-title")
-                        .font_weight(FontWeightKeyword::Bold)
-                        .width(Stretch(1.0))
-                        .height(Pixels(tokens::KNOB_TITLE_H))
-                        .child_space(Stretch(1.0));
+                    Binding::new(cx, UiData::mod_ui_rev, move |cx, _| {
+                        let is_fs = p_drv.routing.inserts[slot_idx].mode.value()
+                            == InsertModeParam::FreqShifter;
+                        let title = if is_fs { "SHIFT" } else { "DRIVE" };
+                        let p_drv_fmt = p_drv.clone();
+                        let p_drv_en = p_drv.clone();
+                        let m_drv_cell = m_drv.clone();
+                        VStack::new(cx, move |cx| {
+                            Label::new(cx, title)
+                                .class("knob-title")
+                                .font_weight(FontWeightKeyword::Bold)
+                                .width(Stretch(1.0))
+                                .height(Pixels(tokens::KNOB_TITLE_H))
+                                .child_space(Stretch(1.0));
 
-                        RotaryKnob::new_with_opt_mod_formatter(
-                            cx,
-                            UiData::params,
-                            move |p| &p.routing.inserts[slot_idx].drive,
-                            false,
-                            Some((ModDestination::insert_drive(slot_idx), m_drv, 0)),
-                            Some(Arc::new(move |norm, _off| {
-                                let mode = p_drv_fmt.routing.inserts[slot_idx].mode.value().into();
-                                format_insert_drive_value(mode, norm)
-                            })),
-                        )
-                        .enabled_by(p_drv, slot_check)
-                        .width(Pixels(tokens::KNOB_STD))
-                        .height(Pixels(tokens::KNOB_STD))
-                        .left(Stretch(1.0))
-                        .right(Stretch(1.0));
-                    })
-                    .class("knob-cell")
-                    .width(Stretch(1.0))
-                    .height(Auto)
-                    .row_between(Pixels(tokens::SPACE_XS));
+                            RotaryKnob::new_with_opt_mod_formatter(
+                                cx,
+                                UiData::params,
+                                move |p| &p.routing.inserts[slot_idx].drive,
+                                is_fs,
+                                Some((ModDestination::insert_drive(slot_idx), m_drv_cell, 0)),
+                                Some(Arc::new(move |norm, _off| {
+                                    let mode =
+                                        p_drv_fmt.routing.inserts[slot_idx].mode.value().into();
+                                    format_insert_drive_value(mode, norm)
+                                })),
+                            )
+                            .default_norm(is_fs.then_some(0.5))
+                            .enabled_by(p_drv_en, slot_check)
+                            .width(Pixels(tokens::KNOB_STD))
+                            .height(Pixels(tokens::KNOB_STD))
+                            .left(Stretch(1.0))
+                            .right(Stretch(1.0));
+                        })
+                        .class("knob-cell")
+                        .width(Stretch(1.0))
+                        .height(Auto)
+                        .row_between(Pixels(tokens::SPACE_XS));
+                    });
 
                     build_flex_knob_cell_mod_dim(
                         cx,

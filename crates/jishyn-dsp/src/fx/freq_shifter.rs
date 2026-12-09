@@ -182,7 +182,8 @@ impl HilbertChannel {
         ca2: &[f64; HILBERT_STAGES],
         cb2: &[f64; HILBERT_STAGES],
     ) -> (f32, f32) {
-        let mut xa = input as f64;
+        let x = if input.is_finite() { input as f64 } else { 0.0 };
+        let mut xa = x;
         for k in 0..HILBERT_STAGES {
             let a2 = ca2[k];
             let w2 = self.wa2[k];
@@ -195,7 +196,7 @@ impl HilbertChannel {
         let i_val = self.delay1;
         self.delay1 = xa;
 
-        let mut xb = input as f64;
+        let mut xb = x;
         for k in 0..HILBERT_STAGES {
             let a2 = cb2[k];
             let w2 = self.wb2[k];
@@ -369,6 +370,8 @@ impl FreqShifterStereo {
         keytrack: bool,
         keytrack_hz: f32,
     ) -> (f32, f32, f32) {
+        let in_l = if in_l.is_finite() { in_l } else { 0.0 };
+        let in_r = if in_r.is_finite() { in_r } else { 0.0 };
         if track_idle(&mut self.idle_samples, in_l, in_r) && self.idle_samples > 256 {
             return (0.0, 0.0, 0.0);
         }
@@ -650,5 +653,75 @@ mod tests {
         assert_eq!(parse_freq_shift_hz("+150 Hz"), Some(150.0));
         assert_eq!(parse_freq_shift_hz("-0.5 kHz"), Some(-500.0));
         assert_eq!(format_freq_shift_hz(0.0), "0.0 Hz");
+    }
+
+    #[test]
+    fn nan_and_inf_inputs_recover_cleanly() {
+        let sr = 48_000.0_f32;
+        let coarse = freq_shift_coarse_norm(150.0);
+
+        // 1. SsbShifterStereo: inject NaN / ±Inf, then verify clean finite recovery on a 1 kHz sine.
+        let mut ssb = SsbShifterStereo::new(sr);
+        for &(l, r) in &[
+            (f32::NAN, f32::INFINITY),
+            (f32::NEG_INFINITY, f32::NAN),
+            (f32::INFINITY, f32::NEG_INFINITY),
+        ] {
+            let (yl, yr) = ssb.process_sample(l, r, 150.0);
+            assert!(yl.is_finite() && yr.is_finite());
+        }
+        let mut ssb_out = Vec::with_capacity(4096);
+        for n in 0..8192 {
+            let x = (std::f32::consts::TAU * 1_000.0 * (n as f32) / sr).sin();
+            let (yl, yr) = ssb.process_sample(x, x, 150.0);
+            assert!(yl.is_finite() && yr.is_finite());
+            if n >= 4096 {
+                ssb_out.push(yl);
+            }
+        }
+        assert!(
+            goertzel_mag(&ssb_out, sr, 1_150.0) > 0.85,
+            "SsbShifterStereo did not recover after NaN/Inf"
+        );
+
+        // 2. FreqShifterStereo: inject NaN / ±Inf into LR4 + Hilbert path, then verify recovery.
+        let mut fx = FreqShifterStereo::new(sr);
+        for &(l, r) in &[
+            (f32::NAN, f32::INFINITY),
+            (f32::NEG_INFINITY, f32::NAN),
+            (f32::INFINITY, f32::NEG_INFINITY),
+        ] {
+            let (yl, yr, act) = fx.process(
+                l,
+                r,
+                [coarse, 0.5, 1.0, 0.5],
+                0.5,
+                [true, true, true],
+                false,
+                FREQ_SHIFT_KEYTRACK_REF_HZ,
+            );
+            assert!(yl.is_finite() && yr.is_finite() && act.is_finite());
+        }
+        let mut fx_out = Vec::with_capacity(4096);
+        for n in 0..8192 {
+            let x = (std::f32::consts::TAU * 1_000.0 * (n as f32) / sr).sin();
+            let (yl, yr, act) = fx.process(
+                x,
+                x,
+                [coarse, 0.5, 1.0, 0.5],
+                0.5,
+                [true, true, true],
+                false,
+                FREQ_SHIFT_KEYTRACK_REF_HZ,
+            );
+            assert!(yl.is_finite() && yr.is_finite() && act.is_finite());
+            if n >= 4096 {
+                fx_out.push(yl);
+            }
+        }
+        assert!(
+            goertzel_mag(&fx_out, sr, 1_150.0) > 0.85,
+            "FreqShifterStereo did not recover after NaN/Inf"
+        );
     }
 }
