@@ -105,6 +105,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 struct FxBusState {
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
+    last_stack_count: [u8; NUM_FX_SLOTS],
     scope_accum: [FxScopeAccum; NUM_FX_SLOTS],
 }
 
@@ -118,6 +119,7 @@ impl FxBusState {
         Self {
             bus_idx,
             stages,
+            last_stack_count: [0; NUM_FX_SLOTS],
             scope_accum: [FxScopeAccum::new(sr); NUM_FX_SLOTS],
         }
     }
@@ -143,6 +145,7 @@ impl FxBusState {
         for accum in &mut self.scope_accum {
             accum.reset();
         }
+        self.last_stack_count = [0; NUM_FX_SLOTS];
     }
 
     /// Synchronously provisions all active engines for `bus` (call off the audio thread).
@@ -244,6 +247,15 @@ impl FxBusState {
             };
 
             let stack_count = (slot.stack as usize).clamp(1, MAX_FX_STACK);
+            let prev_stack = (self.last_stack_count[slot_idx] as usize).min(MAX_FX_STACK);
+            if stack_count > prev_stack {
+                for stage in &mut self.stages[slot_idx][prev_stack..stack_count] {
+                    if stage.fx_type() == slot.fx_type {
+                        stage.reset();
+                    }
+                }
+            }
+            self.last_stack_count[slot_idx] = stack_count as u8;
             let mut needs_provision = false;
             for stage in self.stages[slot_idx].iter_mut().take(stack_count) {
                 if stage.fx_type() == slot.fx_type {
@@ -274,6 +286,8 @@ impl FxBusState {
             if needs_provision {
                 swap_queue.mark_needs_provision(self.bus_idx, slot_idx);
             }
+        } else {
+            self.last_stack_count[slot_idx] = 0;
         }
 
         let post_peak = l.abs().max(r.abs());

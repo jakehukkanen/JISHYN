@@ -144,8 +144,8 @@ impl OttBandComp {
         raw_l: f32,
         raw_r: f32,
         rms_coeff: f32,
-        sr: f32,
-        time_scale: f32,
+        atk_c: f32,
+        rel_c: f32,
         up_scale: f32,
         down_scale: f32,
         trim_db: f32,
@@ -173,8 +173,6 @@ impl OttBandComp {
             0.0
         };
 
-        let atk_c = 1.0 - (-OTT_TIME_DIV / (self.base_atk_s * time_scale * sr)).exp();
-        let rel_c = 1.0 - (-OTT_TIME_DIV / (self.base_rel_s * time_scale * sr)).exp();
         let coeff = if target_db < self.gain_db {
             atk_c
         } else {
@@ -197,6 +195,9 @@ pub struct OttStereo {
     low_ap: [Biquad; 2],
     bands: [OttBandComp; 3],
     rms_coeff: f32,
+    last_time_scale: f32,
+    atk_c: [f32; 3],
+    rel_c: [f32; 3],
     last_band_deltas: [f32; 3],
     sample_rate: f32,
     idle_samples: u32,
@@ -217,6 +218,9 @@ impl OttStereo {
                 OttBandComp::new(5.2, -42.8, 0.76, -37.5, 1.000, 10.3, 0.0135, 0.132),
             ],
             rms_coeff: 0.0,
+            last_time_scale: -1.0,
+            atk_c: [0.0; 3],
+            rel_c: [0.0; 3],
             last_band_deltas: [0.0; 3],
             sample_rate: 44_100.0,
             idle_samples: 1024,
@@ -225,10 +229,25 @@ impl OttStereo {
         s
     }
 
+    #[inline]
+    fn update_time_coeffs(&mut self, time_scale: f32) {
+        let sr = self.sample_rate.max(1_000.0);
+        for (i, band) in self.bands.iter().enumerate() {
+            self.atk_c[i] = 1.0 - (-OTT_TIME_DIV / (band.base_atk_s * time_scale * sr)).exp();
+            self.rel_c[i] = 1.0 - (-OTT_TIME_DIV / (band.base_rel_s * time_scale * sr)).exp();
+        }
+        self.last_time_scale = time_scale;
+    }
+
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(1_000.0) as f64;
         self.sample_rate = sr as f32;
         self.rms_coeff = 1.0 - (-1.0 / (OTT_RMS_WINDOW_S * self.sample_rate)).exp();
+        self.update_time_coeffs(if self.last_time_scale > 0.0 {
+            self.last_time_scale
+        } else {
+            1.0
+        });
         let ap_high = butterworth_allpass_coeffs(sr, 2500.0);
         for ch in 0..2 {
             self.low_split[ch].set_freq(sr, 88.3);
@@ -299,15 +318,19 @@ impl OttStereo {
         let (mid_l, high_l) = self.high_split[0].split(rest_l);
         let (mid_r, high_r) = self.high_split[1].split(rest_r);
 
-        let sr = self.sample_rate.max(1_000.0);
+        if (time_scale - self.last_time_scale).abs() > 1e-6 {
+            self.update_time_coeffs(time_scale);
+        }
         let rms_c = self.rms_coeff;
+        let atk_c = self.atk_c;
+        let rel_c = self.rel_c;
 
         let (wl0, wr0, d0, a0) = self.bands[0].process_band(
             low_l,
             low_r,
             rms_c,
-            sr,
-            time_scale,
+            atk_c[0],
+            rel_c[0],
             up_scale,
             down_scale,
             low_trim_db,
@@ -316,8 +339,8 @@ impl OttStereo {
             mid_l,
             mid_r,
             rms_c,
-            sr,
-            time_scale,
+            atk_c[1],
+            rel_c[1],
             up_scale,
             down_scale,
             mid_trim_db,
@@ -326,8 +349,8 @@ impl OttStereo {
             high_l,
             high_r,
             rms_c,
-            sr,
-            time_scale,
+            atk_c[2],
+            rel_c[2],
             up_scale,
             down_scale,
             high_trim_db,
@@ -934,6 +957,112 @@ mod ott_tests {
         assert!(
             max_abs < 0.5,
             "Growing OTT STK 1 -> 2 should preserve stage 0 envelope without spiking: max_abs={max_abs:.3}"
+        );
+    }
+
+    #[test]
+    fn fx_rack_stk_2_to_1_to_2_resets_reactivated_stage() {
+        let mut rack = FxRackState::new(SR);
+        let mut params = FxRackParams::default();
+        params.buses[0].enabled = true;
+        params.buses[0].slots[0] = FxSlotParams {
+            fx_type: FxType::Ott,
+            enabled: true,
+            stack: 2,
+            params: FxSlotParams::default_params_for_type(FxType::Ott),
+            eq_params: FxSlotParams::default_eq_params_for_type(FxType::Ott),
+            extra_params: FxSlotParams::default_extra_params_for_type(FxType::Ott),
+            ..FxSlotParams::default()
+        };
+        rack.prepare_for_params(&params);
+
+        let mod_zeros = [0.0_f32; NUM_MOD_DESTS];
+        // Prime both stages with loud 500 Hz tone
+        let peak = 10.0_f32.powf(-6.0 * 0.05);
+        let w = std::f32::consts::TAU * 500.0 / SR;
+        for i in 0..4800 {
+            let x = (w * i as f32).sin() * peak;
+            let _ = rack.process_buses_sample(
+                (x, x),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                &params,
+                &mod_zeros,
+                120.0,
+                None,
+            );
+        }
+
+        // Drop STK 2 -> 1 and flush silence through stage 0 so stage 0 settles to idle
+        // while stage 1 sits inactive in memory
+        params.buses[0].slots[0].stack = 1;
+        for _ in 0..24_000 {
+            let _ = rack.process_buses_sample(
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                &params,
+                &mod_zeros,
+                120.0,
+                None,
+            );
+        }
+
+        // Reactivate STK 1 -> 2 on pure silence: stage 1 must be reset so output is exact 0.0
+        params.buses[0].slots[0].stack = 2;
+        let (l, r) = rack.process_buses_sample(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &params,
+            &mod_zeros,
+            120.0,
+            None,
+        );
+        assert_eq!(l, 0.0, "Reactivated stage 1 leaked stale state on L: {l}");
+        assert_eq!(r, 0.0, "Reactivated stage 1 leaked stale state on R: {r}");
+    }
+
+    #[test]
+    fn ott_sample_rate_invariance_44k1_vs_96k() {
+        let p = FxSlotParams::default_params_for_type(FxType::Ott);
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+
+        let measure_sr = |sr: f32| -> (f32, f32) {
+            let mut ott = OttStereo::new(sr);
+            let peak = 10.0_f32.powf(-6.0 * 0.05);
+            let w = std::f32::consts::TAU * 500.0 / sr;
+            let n_15ms = (0.015 * sr).round() as usize;
+            let n_total = (0.45 * sr).round() as usize;
+            let n_meas = (0.35 * sr).round() as usize;
+            let mut delta_15ms = 0.0_f32;
+            let mut sum_sq = 0.0_f64;
+            let mut count = 0usize;
+            for i in 0..n_total {
+                let x = (w * i as f32).sin() * peak;
+                let (l, _, _) = ott.process(x, x, p, eq, extra);
+                if i == n_15ms {
+                    delta_15ms = ott.last_band_deltas()[1];
+                }
+                if i >= n_meas {
+                    sum_sq += (l as f64) * (l as f64);
+                    count += 1;
+                }
+            }
+            let rms_db = (20.0 * (sum_sq / count as f64).sqrt().log10()) as f32;
+            (rms_db, delta_15ms)
+        };
+
+        let (rms_44, atk_44) = measure_sr(44_100.0);
+        let (rms_96, atk_96) = measure_sr(96_000.0);
+        assert!(
+            (rms_44 - rms_96).abs() < 0.5,
+            "Steady-state RMS drifted across sample rates: 44.1k={rms_44:.2}, 96k={rms_96:.2}"
+        );
+        assert!(
+            (atk_44 - atk_96).abs() < 0.05,
+            "15 ms attack delta drifted across sample rates: 44.1k={atk_44:.3}, 96k={atk_96:.3}"
         );
     }
 }

@@ -95,6 +95,18 @@ impl Default for JOttPlugin {
     }
 }
 
+impl JOttPlugin {
+    #[inline]
+    fn sync_stack_count(&mut self, stack_count: usize) {
+        if stack_count > self.last_stack_count {
+            for stage in self.dsp[self.last_stack_count..stack_count].iter_mut() {
+                stage.reset();
+            }
+        }
+        self.last_stack_count = stack_count;
+    }
+}
+
 impl Plugin for JOttPlugin {
     const NAME: &'static str = "J-OTT";
     const VENDOR: &'static str = "Jake Hukkanen";
@@ -161,12 +173,7 @@ impl Plugin for JOttPlugin {
         }
         let enabled = self.params.enabled.value();
         let stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
-        if stack_count > self.last_stack_count {
-            for stage in self.dsp[self.last_stack_count..stack_count].iter_mut() {
-                stage.reset();
-            }
-        }
-        self.last_stack_count = stack_count;
+        self.sync_stack_count(stack_count);
         let p = [
             self.params.depth.value(),
             self.params.time.value(),
@@ -292,21 +299,17 @@ mod tests {
         let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
         let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
 
-        // Prime stage 1 with loud audio so its band deltas are non-zero
+        // Start at STK = 2, prime stage 1 with loud audio so its band deltas are non-zero
+        plugin.sync_stack_count(2);
         for i in 0..2048 {
             let x = (std::f32::consts::TAU * 500.0 * i as f32 / 44_100.0).sin() * 0.5;
             let _ = plugin.dsp[1].process(x, x, p, eq, extra);
         }
         assert!(plugin.dsp[1].last_band_deltas()[1].abs() > 0.05);
 
-        // Simulate stack dropping to 1 and later increasing back to 2 -> stage 1 resets cleanly
-        plugin.last_stack_count = 1;
-        let stack_count = 2usize;
-        if stack_count > plugin.last_stack_count {
-            for stage in plugin.dsp[plugin.last_stack_count..stack_count].iter_mut() {
-                stage.reset();
-            }
-        }
+        // Drop stack 2 -> 1 then reactivate 1 -> 2 via production helper -> stage 1 resets cleanly
+        plugin.sync_stack_count(1);
+        plugin.sync_stack_count(2);
         assert_eq!(plugin.dsp[1].last_band_deltas(), [0.0; 3]);
     }
 }
