@@ -1,5 +1,5 @@
 name = "j_freqshift_smoke"
-description = "PR #93: Verifies J-FreqShift standalone layout lint, SSB frequency shifting (+128 Hz), 3-band Mid bypass (unshifted 440 Hz), and external MIDI keytracking (C5 -> 2x shift)."
+description = "PR #93: Verifies J-FreqShift standalone layout lint, SSB frequency shifting (+128 Hz), 3-band Mid bypass (unshifted 440 Hz), and external MIDI keytracking (C5 -> 4x shift vs C3 ref)."
 
 [[steps]]
 action = "load_plugin"
