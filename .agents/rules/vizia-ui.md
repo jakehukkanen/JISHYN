@@ -29,3 +29,8 @@ description: Vizia GUI, femtovg, theme, token, and ScrollView/overlay convention
 - Pair `.child_top(Pixels(0.0))` with `.child_bottom(Stretch(1.0))` when sibling heights differ; match `.class("knob-cell")` / `.knob-title` across sibling columns and prefer `build_flex_knob_cell*` where narrow fixed widths clip labels.
 - Set `.min_height(Percentage(100.0))` on a `ScrollView`'s inner `VStack` whenever a trailing `Stretch(1.0)` drop/insert zone must fill remaining lane space.
 - All 14 FX slots in `JISHYN` render via shared `crates/jishyn-ui/src/fx_units/` views (no legacy rack fallback). Follow `docs/FX_UNIT_SPEC.md` for FX Unit layout/tokens, and wire all continuous knobs across all tabs to `ModDestination::fx_bus_slot_param(bus, slot, 0..16)`.
+
+## Verification
+
+- Any change under these paths requires the containerized `pluginchamber` gate on **both Linux and macOS** (`./scripts/dev-container.sh bundle-inspect --all && ./scripts/dev-container.sh chamber-scenarios`, plus targeted `chamber-mcp` / new `scenarios/*.toml` checks per `.agents/skills/pluginchamber/SKILL.md`).
+- macOS CGL `preview.rs` renders are a fast local visual aid only and never satisfy the `pluginchamber` gate; if Docker/Podman or `pluginchamber` is unavailable, stop and ask the user before pushing or opening a PR.
