@@ -444,7 +444,7 @@ pub(super) fn build_osc_panel(
         "module-disabled",
         UiData::mod_ui_rev.map(move |_| !osc_check(&p_dim)),
     )
-    .row_between(Pixels(tokens::SPACE_XS))
+    .row_between(Pixels(tokens::SPACE_SM))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
 }
@@ -482,6 +482,13 @@ fn build_osc_main_tab(
             .width(Stretch(1.0))
             .height(Auto);
         };
+
+        // Vertically center the 46 px knob row between the pitch strip (4 px above tab body)
+        // and the 20 px bottom control row, while keeping the bottom row flush to the 4 px card padding.
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Stretch(1.0))
+            .hoverable(false);
 
         // Top row: 46 px knobs — WT POS | WARP1 | WARP2 | LEVEL
         let p_r1 = params.clone();
@@ -571,6 +578,15 @@ fn build_osc_main_tab(
         .width(Stretch(1.0))
         .height(Auto);
 
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Stretch(1.0))
+            .hoverable(false);
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::SPACE_SM))
+            .hoverable(false);
+
         // Bottom row (20 px): [RETRIG] | [WARP1 dd] | [WARP2 dd] | [PHS]
         HStack::new(cx, move |cx| {
             LedToggleSwitch::new(
@@ -625,9 +641,9 @@ fn build_osc_main_tab(
         .width(Stretch(1.0))
         .height(Pixels(tokens::CONTROL_H));
     })
-    .row_between(Pixels(tokens::SPACE_XS))
-    .child_top(Stretch(1.0))
-    .child_bottom(Stretch(1.0))
+    .row_between(Pixels(0.0))
+    .child_top(Pixels(0.0))
+    .child_bottom(Pixels(0.0))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
 }
@@ -665,6 +681,13 @@ fn build_osc_uni_tab(
             .width(Stretch(1.0))
             .height(Auto);
         };
+
+        // Vertically center the 46 px knob row between the pitch strip (4 px above tab body)
+        // and the 20 px bottom strip, while keeping the bottom strip flush to the 4 px card padding.
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Stretch(1.0))
+            .hoverable(false);
 
         // Top row: 46 px knobs — DETUNE | BLEND | WT POS | WARP SPRD
         let p_knobs = params.clone();
@@ -706,6 +729,15 @@ fn build_osc_uni_tab(
         .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
         .height(Auto);
+
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Stretch(1.0))
+            .hoverable(false);
+        Element::new(cx)
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::SPACE_SM))
+            .hoverable(false);
 
         // Bottom strip (20 px): VOICES [52] | STACK [104] | SPREAD [76] | RANGE [54] | RAND [46]
         HStack::new(cx, move |cx| {
@@ -800,9 +832,9 @@ fn build_osc_uni_tab(
         .width(Stretch(1.0))
         .height(Pixels(tokens::CONTROL_H));
     })
-    .row_between(Pixels(tokens::SPACE_XS))
-    .child_top(Stretch(1.0))
-    .child_bottom(Stretch(1.0))
+    .row_between(Pixels(0.0))
+    .child_top(Pixels(0.0))
+    .child_bottom(Pixels(0.0))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
 }
