@@ -3,7 +3,7 @@ description = "Issue #53: Verifies Basic Shapes default, Basic Shapes Interp dro
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn"
 
 [[steps]]

@@ -1,0 +1,239 @@
+name = "j_convolution_smoke"
+description = "PR #95: Verifies J-Convolution standalone layout lint on MAIN/EQ tabs, energy-normalized impulse convolution (ruling out dry passthrough), REV toggle param, and empty->with_ir state reload persistence."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-convolution.clap"
+instance_id = "conv"
+
+[[steps]]
+action = "open_gui"
+instance_id = "conv"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::Convolution) = (224, 398)
+[[steps]]
+action = "assert_window_size"
+instance_id = "conv"
+width = 224
+height = 398
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "conv"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_none"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "conv_none"
+
+# Save initial empty (<None>) state so the state roundtrip genuinely unloads and reloads test_ir.wav
+[[steps]]
+action = "save_state"
+instance_id = "conv"
+slot = "empty"
+
+# 1. Set Mix = 100% wet, load synthetic 350 ms test_ir.wav from impulses_dir, and feed a 0 dB impulse.
+#    Dry passthrough would peak at 0.0 dB; energy-normalized convolution spreads it across 350 ms (peak ~ -38 dB, non-silent).
+[[steps]]
+action = "set_param"
+instance_id = "conv"
+param_id = "108124"
+normalized = 1.0
+
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:<None>"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 120.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:test_ir"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "set_input_signal"
+instance_id = "conv"
+kind = "impulse"
+level_db = 0.0
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "conv"
+expect_finite = true
+expect_silent = false
+max_peak_db = -20.0
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "conv"
+selector = "text:test_ir"
+expect_visible = true
+expect_text_contains = "test_ir"
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_loaded"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "conv_none"
+after_id = "conv_loaded"
+min_changed_pixels = 100
+
+# 2. Toggle REV (assert Reverse param = 1.0) and switch to EQ tab, verifying clean layout
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:REV"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 120.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+instance_id = "conv"
+param_id = "112803"
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:EQ"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "conv"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_eq"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "conv_loaded"
+after_id = "conv_eq"
+min_changed_pixels = 300
+
+# 3. Genuine state roundtrip: save with_ir -> load empty (<None>, verifying unload) -> load with_ir (forcing ConvLoaderWorker reload)
+[[steps]]
+action = "save_state"
+instance_id = "conv"
+slot = "with_ir"
+
+[[steps]]
+action = "load_state"
+instance_id = "conv"
+slot = "empty"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 300.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "conv"
+selector = "text:<None>"
+expect_visible = true
+expect_text_contains = "<None>"
+
+[[steps]]
+action = "load_state"
+instance_id = "conv"
+slot = "with_ir"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 400.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "conv"
+selector = "text:test_ir"
+expect_visible = true
+expect_text_contains = "test_ir"
+
+[[steps]]
+action = "assert_param"
+instance_id = "conv"
+param_id = "112803"
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "set_input_signal"
+instance_id = "conv"
+kind = "impulse"
+level_db = 0.0
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "conv"
+expect_finite = true
+expect_silent = false
+max_peak_db = -20.0

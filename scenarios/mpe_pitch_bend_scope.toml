@@ -3,7 +3,7 @@ description = "Verifies MPE per-voice pitch bend (+2 st on A4 -> ~493.88 Hz) and
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn"
 
 [[steps]]

@@ -1,0 +1,171 @@
+name = "j_ott_bands_scope"
+description = "PR #92: Verifies J-OTT standalone layout lint on MAIN and BANDS tabs, live 3-band scope animation, and bidirectional BANDS gain control over compressed audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-ott.clap"
+instance_id = "ott"
+
+[[steps]]
+action = "open_gui"
+instance_id = "ott"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::Ott) = (224, 334)
+[[steps]]
+action = "assert_window_size"
+instance_id = "ott"
+width = 224
+height = 334
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "ott"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "ott"
+id = "ott_main_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "ott_main_idle"
+
+# Feed broadband test noise and verify finite non-silent compressed output + live scope update
+[[steps]]
+action = "set_input_signal"
+instance_id = "ott"
+kind = "noise"
+level_db = -12.0
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 300.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "screenshot"
+instance_id = "ott"
+id = "ott_main_active"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "ott_main_idle"
+after_id = "ott_main_active"
+min_changed_pixels = 50
+
+# Switch to BANDS tab (2-over-3 knob layout: UPWD, DNWD, LOW, MID, HIGH) and verify clean layout
+[[steps]]
+action = "ui_click"
+instance_id = "ott"
+selector = "text:BANDS"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "ott"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "ott"
+id = "ott_bands_active"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "ott_bands_active"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "ott_main_active"
+after_id = "ott_bands_active"
+min_changed_pixels = 500
+
+# Cut LOW/MID/HIGH band gains (0.15 -> -12.6 dB) and verify audibly quieter RMS
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1050615218"
+normalized = 0.15
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1073137214"
+normalized = 0.15
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "99268837"
+normalized = 0.15
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+max_rms_db = -22.0
+
+# Boost LOW/MID/HIGH band gains (0.85 -> +12.6 dB) and verify audibly louder RMS
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1050615218"
+normalized = 0.85
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1073137214"
+normalized = 0.85
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "99268837"
+normalized = 0.85
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 400.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+min_rms_db = -16.0

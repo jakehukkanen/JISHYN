@@ -1,0 +1,148 @@
+name = "j_freqshift_smoke"
+description = "PR #93: Verifies J-FreqShift standalone layout lint, SSB frequency shifting (+128 Hz), 3-band Mid bypass (unshifted 440 Hz), and external MIDI keytracking (C5 -> 4x shift vs C3 ref)."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-freqshift.clap"
+instance_id = "freqshift"
+
+[[steps]]
+action = "open_gui"
+instance_id = "freqshift"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::FreqShifter) = (224, 352)
+[[steps]]
+action = "assert_window_size"
+instance_id = "freqshift"
+width = 224
+height = 352
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "freqshift"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "freqshift"
+id = "fs_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "fs_idle"
+
+# 1. Feed 440 Hz sine with Coarse = 0.7 (+128 Hz), Mix = 100% -> expect ~568 Hz (440 + 128)
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "792316079"
+normalized = 0.7
+
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "108124"
+normalized = 1.0
+
+[[steps]]
+action = "set_input_signal"
+instance_id = "freqshift"
+kind = "sine"
+freq_hz = 440.0
+level_db = -12.0
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+min_fundamental_hz = 560.0
+max_fundamental_hz = 576.0
+
+# 2. Disable Mid Band (93443307) where 440 Hz lives -> expect unshifted ~440 Hz passthrough
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "93443307"
+normalized = 0.0
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+min_fundamental_hz = 432.0
+max_fundamental_hz = 448.0
+
+# 3. Re-enable Mid Band, enable [KT] via UI click, send MIDI C5 (note 72 = 4x C3 ref 130.81 Hz) -> expect ~952 Hz (440 + 512)
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "93443307"
+normalized = 1.0
+
+[[steps]]
+action = "ui_click"
+instance_id = "freqshift"
+selector = "text:KT[0]"
+button = "left"
+
+[[steps]]
+action = "send_note"
+instance_id = "freqshift"
+channel = 0
+note = 72
+velocity = 0.9
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+min_fundamental_hz = 944.0
+max_fundamental_hz = 960.0
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "freqshift"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "freqshift"
+id = "fs_toggled"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "fs_idle"
+after_id = "fs_toggled"
+min_changed_pixels = 30
