@@ -58,9 +58,19 @@ pub(crate) fn slot_scope_snapshot(
         .clamp(0.0, 1.0),
     ];
 
+    let fx_type: jishyn_dsp::FxType = slot.fx_type.value().into();
+    let (conv_has_ir, conv_ir_secs, conv_waveform) = if fx_type == jishyn_dsp::FxType::Convolution {
+        let info = mod_ui
+            .conv_bank
+            .ui_info(bus_idx * jishyn_dsp::NUM_FX_SLOTS + slot_idx);
+        (info.has_ir, info.duration_secs, info.waveform_env)
+    } else {
+        (false, 0.0, [0.0; jishyn_dsp::CONV_WAVEFORM_BINS])
+    };
+
     FxSlotScopeSnapshot {
         enabled: slot.enabled.value(),
-        fx_type: slot.fx_type.value().into(),
+        fx_type,
         stack: slot.stack.value().clamp(1, 4) as u8,
         eff_p,
         eff_eq,
@@ -97,6 +107,9 @@ pub(crate) fn slot_scope_snapshot(
             slot.freq_shift_mid.value(),
             slot.freq_shift_high.value(),
         ],
+        conv_has_ir,
+        conv_ir_secs,
+        conv_waveform,
     }
 }
 

@@ -5,15 +5,16 @@ use std::sync::Arc;
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
-    build_chorus_fx_unit_body, build_clipper_fx_unit_body, build_diopser_fx_unit_body,
-    build_distortion_fx_unit_body, build_filter_fx_unit_body, build_freq_shifter_fx_unit_body,
-    build_limiter_fx_unit_body, build_multiband_dist_fx_unit_body, build_ott_fx_unit_body,
-    build_phaser_fx_unit_body, build_reverb_fx_unit_body, build_tabbed_fx_unit_body,
-    build_tube_res_fx_unit_body, build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams,
-    DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams, FilterUnitParams,
-    FreqShifterUnitParams, FxSubTabHost, LimiterUnitParams, MultibandDistUnitParams,
-    MultibandTabHost, OttUnitParams, PhaserUnitParams, ReverbTabHost, ReverbUnitParams,
-    TubeResonatorUnitParams, UtilityUnitParams,
+    build_chorus_fx_unit_body, build_clipper_fx_unit_body, build_convolution_fx_unit_body,
+    build_diopser_fx_unit_body, build_distortion_fx_unit_body, build_filter_fx_unit_body,
+    build_freq_shifter_fx_unit_body, build_limiter_fx_unit_body,
+    build_multiband_dist_fx_unit_body, build_ott_fx_unit_body, build_phaser_fx_unit_body,
+    build_reverb_fx_unit_body, build_tabbed_fx_unit_body, build_tube_res_fx_unit_body,
+    build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams, ConvolutionIrHost,
+    ConvolutionUnitParams, DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams,
+    FilterUnitParams, FreqShifterUnitParams, FxSubTabHost, LimiterUnitParams,
+    MultibandDistUnitParams, MultibandTabHost, OttUnitParams, PhaserUnitParams, ReverbTabHost,
+    ReverbUnitParams, TubeResonatorUnitParams, UtilityUnitParams,
 };
 use nih_plug::prelude::{BoolParam, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
@@ -703,6 +704,138 @@ pub(super) fn build_fx_unit_body(
                         g_unit,
                         JishynMbDistSlotParams { bus_idx, slot_idx },
                         tab_host,
+                        Some((mod_dests, m_unit, 0)),
+                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
+                        tokens::KNOB_FX_UNIT_2X2,
+                    );
+                    return;
+                }
+                if fx_type == FxType::Convolution {
+                    #[derive(Clone, Copy)]
+                    struct JishynConvolutionSlotParams {
+                        bus_idx: usize,
+                        slot_idx: usize,
+                    }
+                    impl ConvolutionUnitParams<JishynPluginParams> for JishynConvolutionSlotParams {
+                        fn enabled<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].enabled
+                        }
+                        fn reverse<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].conv_reverse
+                        }
+                        fn normalize<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].conv_normalize
+                        }
+                        fn param<'a>(
+                            &self,
+                            p: &'a JishynPluginParams,
+                            idx: usize,
+                        ) -> &'a FloatParam {
+                            p.fx_bus_slots(self.bus_idx)[self.slot_idx].param_at(idx)
+                        }
+                    }
+                    struct JishynConvolutionIrHost {
+                        bus_idx: usize,
+                        slot_idx: usize,
+                        params: Arc<JishynPluginParams>,
+                        mod_ui: Arc<ModUiState>,
+                    }
+                    impl ConvolutionIrHost for JishynConvolutionIrHost {
+                        fn active_ir_label(&self) -> String {
+                            let flat = self.bus_idx * jishyn_dsp::NUM_FX_SLOTS + self.slot_idx;
+                            let info = self.mod_ui.conv_bank.ui_info(flat);
+                            if info.has_ir {
+                                return info.name;
+                            }
+                            let key = crate::conv_slot_key(self.bus_idx, self.slot_idx);
+                            if let Ok(guard) = self.params.fx_conv_ir_paths.lock() {
+                                if let Some(path_str) =
+                                    guard.get(&key).filter(|s| !s.trim().is_empty())
+                                {
+                                    if let Some(stem) = std::path::Path::new(path_str)
+                                        .file_stem()
+                                        .and_then(|s| s.to_str())
+                                    {
+                                        return stem.to_string();
+                                    }
+                                }
+                            }
+                            "<None>".to_string()
+                        }
+                        fn active_ir_duration_secs(&self) -> f32 {
+                            let flat = self.bus_idx * jishyn_dsp::NUM_FX_SLOTS + self.slot_idx;
+                            self.mod_ui.conv_bank.ui_info(flat).duration_secs
+                        }
+                        fn impulse_tree(&self) -> jishyn_ui::controls::DirectoryTree {
+                            self.mod_ui.impulses_tree_snapshot()
+                        }
+                        fn expanded_folder(&self) -> Option<String> {
+                            self.mod_ui.expanded_ir_folder_snapshot()
+                        }
+                        fn open_folder(&self, cx: &mut EventContext, rel_path: &str) {
+                            cx.emit(super::super::UiEvent::OpenIrFolder(rel_path.to_string()));
+                        }
+                        fn toggle_folder(&self, cx: &mut EventContext, rel_path: &str) {
+                            cx.emit(super::super::UiEvent::ToggleIrFolder(rel_path.to_string()));
+                        }
+                        fn clear_ir(&self, cx: &mut EventContext) {
+                            cx.emit(super::super::UiEvent::ClearConvIr(
+                                self.bus_idx,
+                                self.slot_idx,
+                            ));
+                        }
+                        fn browse_ir_file(&self, cx: &mut EventContext) {
+                            cx.emit(super::super::UiEvent::BrowseConvIr(
+                                self.bus_idx,
+                                self.slot_idx,
+                            ));
+                        }
+                        fn select_ir_entry(
+                            &self,
+                            cx: &mut EventContext,
+                            entry: &jishyn_ui::controls::DirectoryFileEntry,
+                        ) {
+                            cx.emit(super::super::UiEvent::SetConvIr(
+                                self.bus_idx,
+                                self.slot_idx,
+                                entry.path.to_string_lossy().into_owned(),
+                            ));
+                        }
+                        fn step_ir(&self, cx: &mut EventContext, delta: i32) {
+                            cx.emit(super::super::UiEvent::StepConvIr(
+                                self.bus_idx,
+                                self.slot_idx,
+                                delta,
+                            ));
+                        }
+                    }
+
+                    let mod_dests: [ModDestination; 8] = std::array::from_fn(|k| {
+                        ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k)
+                    });
+                    let p_scope = p_unit.clone();
+                    let m_scope = m_unit.clone();
+                    let tab_host = Arc::new(JishynSubTabHost {
+                        bus_idx,
+                        slot_idx,
+                        mod_ui: m_unit.clone(),
+                    });
+                    let ir_host = Arc::new(JishynConvolutionIrHost {
+                        bus_idx,
+                        slot_idx,
+                        params: p_unit.clone(),
+                        mod_ui: m_unit.clone(),
+                    });
+                    build_convolution_fx_unit_body(
+                        cx,
+                        UiData::params,
+                        UiData::mod_ui_rev,
+                        UiData::impulses_dir_rev,
+                        p_unit,
+                        g_unit,
+                        JishynConvolutionSlotParams { bus_idx, slot_idx },
+                        tab_host,
+                        ir_host,
                         Some((mod_dests, m_unit, 0)),
                         move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,

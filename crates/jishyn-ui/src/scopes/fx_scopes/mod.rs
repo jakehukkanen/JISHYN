@@ -10,18 +10,21 @@ pub use dynamics::*;
 pub use spectral::*;
 pub use time_mod::*;
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use jishyn_dsp::mod_matrix::FX_SCOPE_LEN;
 use jishyn_dsp::{
-    DistortionMode, FilterMode, FxFilterSlope, FxType, MB_XOVER_HIGH_DEFAULT_NORM,
-    MB_XOVER_LOW_DEFAULT_NORM, mb_ordered_xover_hz, mb_xover_high_norm, mb_xover_low_norm,
+    CONV_WAVEFORM_BINS, DistortionMode, FilterMode, FxFilterSlope, FxType,
+    MB_XOVER_HIGH_DEFAULT_NORM, MB_XOVER_LOW_DEFAULT_NORM, mb_ordered_xover_hz, mb_xover_high_norm,
+    mb_xover_low_norm,
 };
 use nih_plug_vizia::vizia::prelude::*;
+use nih_plug_vizia::vizia::vg;
 use nih_plug_vizia::widgets::RawParamEvent;
 
-use crate::shell::{TooltipState, UiKitEvent};
+use crate::shell::{TooltipState, UiKitEvent, ensure_canvas_bold_font};
 use crate::theme;
 use crate::widgets::{ResizeCursorAxis, set_resize_cursor};
 
@@ -62,6 +65,12 @@ pub struct FxSlotScopeSnapshot {
     pub freq_shift_keytrack: bool,
     /// Active bands (`[Low, Mid, High]`) for `FreqShifter` scope display.
     pub freq_shift_bands: [bool; 3],
+    /// Whether an impulse response is currently loaded for `Convolution`.
+    pub conv_has_ir: bool,
+    /// Prepared impulse duration in seconds for `Convolution`.
+    pub conv_ir_secs: f32,
+    /// Downsampled peak waveform envelope for `Convolution`.
+    pub conv_waveform: [f32; CONV_WAVEFORM_BINS],
 }
 
 impl Default for FxSlotScopeSnapshot {
@@ -89,6 +98,9 @@ impl Default for FxSlotScopeSnapshot {
             ott_band_deltas: [0.0; 3],
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
+            conv_has_ir: false,
+            conv_ir_secs: 0.0,
+            conv_waveform: [0.0; CONV_WAVEFORM_BINS],
         }
     }
 }
@@ -112,6 +124,7 @@ pub fn fx_accent_rgb(fx_type: FxType) -> (u8, u8, u8) {
         FxType::MultibandDist => (255, 108, 72),
         FxType::Flanger => (156, 168, 255),
         FxType::FreqShifter => (116, 214, 245),
+        FxType::Convolution => (164, 178, 255),
     }
 }
 
@@ -128,6 +141,7 @@ pub(super) fn scope_elapsed_secs() -> f32 {
 /// powered by any plugin's `FxSlotScopeSnapshot` provider closure.
 pub struct FxSlotVisualizer {
     provider: Arc<dyn Fn() -> FxSlotScopeSnapshot + Send + Sync>,
+    bold_font: Cell<Option<vg::FontId>>,
 }
 
 impl FxSlotVisualizer {
@@ -137,6 +151,7 @@ impl FxSlotVisualizer {
     {
         Self {
             provider: Arc::new(provider),
+            bold_font: Cell::new(None),
         }
         .build(cx, |_| {})
     }
@@ -175,6 +190,10 @@ impl View for FxSlotVisualizer {
             FxType::Ott => paint_ott_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Distortion => paint_distortion_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Phaser => paint_time_fx_scope(canvas, bounds, dpx, &snap, &pal),
+            FxType::Convolution => {
+                let font = ensure_canvas_bold_font(canvas, &self.bold_font);
+                paint_convolution_scope(canvas, bounds, dpx, &snap, &pal, font);
+            }
             FxType::Off
             | FxType::Utility
             | FxType::Chorus

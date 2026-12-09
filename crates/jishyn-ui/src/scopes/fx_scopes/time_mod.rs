@@ -1,6 +1,9 @@
 //! Time-based and modulation FX scope painters (`Chorus`, `Phaser`, `Delay`, `Reverb`, `Flanger`).
 
-use jishyn_dsp::{FxType, evaluate_flanger_scope_response, flanger_rate_hz};
+use jishyn_dsp::{
+    CONV_WAVEFORM_BINS, FxType, conv_decay_pct, conv_predelay_ms, evaluate_flanger_scope_response,
+    flanger_rate_hz,
+};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
 
@@ -230,6 +233,168 @@ pub fn paint_flanger_scope(
             if enabled { 235 } else { 100 },
         ));
         canvas.fill_path(&dot, &dp);
+    }
+
+    f.end(canvas, pal);
+}
+
+/// Renders Convolution's loaded IR waveform envelope, active `DECAY` curve, `PRE-DLY` shaded lead,
+/// or a subtle `"NO IR LOADED"` placeholder when empty.
+pub fn paint_convolution_scope(
+    canvas: &mut Canvas,
+    bounds: BoundingBox,
+    dpx: f32,
+    snap: &FxSlotScopeSnapshot,
+    pal: &ThemePalette,
+    bold_font: Option<vg::FontId>,
+) {
+    let enabled = snap.enabled;
+    let f = ScopeFrame::begin(canvas, bounds, dpx, 4.0, 4.0, enabled, pal);
+    let accent = scope_trace_rgb(fx_accent_rgb(FxType::Convolution), pal, enabled);
+
+    // Subtle horizontal center axis
+    let mid_y = f.iy + f.ih * 0.5;
+    let mut axis = vg::Path::new();
+    axis.move_to(f.ix, mid_y);
+    axis.line_to(f.ix + f.iw, mid_y);
+    let mut axis_p = vg::Paint::color(theme::vg_color(
+        &pal.scope_grid,
+        if enabled { 95 } else { 40 },
+    ));
+    axis_p.set_line_width(1.0 * dpx);
+    canvas.stroke_path(&axis, &axis_p);
+
+    if !snap.conv_has_ir {
+        if let Some(font) = bold_font {
+            let mut tp = vg::Paint::color(theme::vg_color(
+                &pal.text_muted,
+                if enabled { 170 } else { 85 },
+            ));
+            tp.set_font(&[font]);
+            tp.set_font_size(9.5 * dpx);
+            tp.set_text_align(vg::Align::Center);
+            tp.set_text_baseline(vg::Baseline::Middle);
+            let _ = canvas.fill_text(f.ix + f.iw * 0.5, mid_y, "NO IR LOADED", &tp);
+        }
+        f.end(canvas, pal);
+        return;
+    }
+
+    let pd_ms = conv_predelay_ms(snap.eff_p[2]);
+    let ir_ms = (snap.conv_ir_secs * 1000.0).max(1.0);
+    let pd_frac = (pd_ms / (pd_ms + ir_ms)).clamp(0.0, 0.45);
+    let wf_x = f.ix + pd_frac * f.iw;
+    let wf_w = (f.iw - pd_frac * f.iw).max(2.0);
+
+    // Pre-delay shaded lead region + vertical marker
+    if pd_frac > 0.005 {
+        let mut pd_rect = vg::Path::new();
+        pd_rect.rect(f.ix, f.iy, wf_x - f.ix, f.ih);
+        let pd_fill = vg::Paint::color(vg::Color::rgba(
+            accent.0,
+            accent.1,
+            accent.2,
+            if enabled { 22 } else { 8 },
+        ));
+        canvas.fill_path(&pd_rect, &pd_fill);
+
+        let mut pd_line = vg::Path::new();
+        pd_line.move_to(wf_x, f.iy);
+        pd_line.line_to(wf_x, f.bottom);
+        let mut pd_stroke = vg::Paint::color(vg::Color::rgba(
+            accent.0,
+            accent.1,
+            accent.2,
+            if enabled { 150 } else { 60 },
+        ));
+        pd_stroke.set_line_width(1.1 * dpx);
+        canvas.stroke_path(&pd_line, &pd_stroke);
+    }
+
+    // Mirrored IR waveform polygon
+    let half_h = f.ih * 0.44;
+    let mut fill_path = vg::Path::new();
+    let mut top_trace = vg::Path::new();
+    let mut bot_trace = vg::Path::new();
+
+    for (i, &w) in snap
+        .conv_waveform
+        .iter()
+        .enumerate()
+        .take(CONV_WAVEFORM_BINS)
+    {
+        let t = i as f32 / (CONV_WAVEFORM_BINS - 1) as f32;
+        let x = wf_x + t * wf_w;
+        let amp = w.clamp(0.0, 1.0) * half_h;
+        let yt = mid_y - amp;
+        if i == 0 {
+            fill_path.move_to(x, yt);
+            top_trace.move_to(x, yt);
+        } else {
+            fill_path.line_to(x, yt);
+            top_trace.line_to(x, yt);
+        }
+    }
+    for i in (0..CONV_WAVEFORM_BINS).rev() {
+        let t = i as f32 / (CONV_WAVEFORM_BINS - 1) as f32;
+        let x = wf_x + t * wf_w;
+        let amp = snap.conv_waveform[i].clamp(0.0, 1.0) * half_h;
+        let yb = mid_y + amp;
+        fill_path.line_to(x, yb);
+        if i == CONV_WAVEFORM_BINS - 1 {
+            bot_trace.move_to(x, yb);
+        } else {
+            bot_trace.line_to(x, yb);
+        }
+    }
+    fill_path.close();
+
+    let act_boost = (snap.activity.clamp(0.0, 1.0) * 45.0) as u8;
+    let fill_p = vg::Paint::color(vg::Color::rgba(
+        accent.0,
+        accent.1,
+        accent.2,
+        if enabled {
+            58u8.saturating_add(act_boost)
+        } else {
+            20
+        },
+    ));
+    canvas.fill_path(&fill_path, &fill_p);
+
+    let mut stroke_p = vg::Paint::color(vg::Color::rgba(
+        accent.0,
+        accent.1,
+        accent.2,
+        if enabled { 220 } else { 95 },
+    ));
+    stroke_p.set_line_width(1.15 * dpx);
+    canvas.stroke_path(&top_trace, &stroke_p);
+    canvas.stroke_path(&bot_trace, &stroke_p);
+
+    // Active DECAY envelope curve overlay
+    let decay_norm = snap.eff_p[1].clamp(0.0, 1.0);
+    if decay_norm < 0.995 {
+        let frac = (conv_decay_pct(decay_norm) / 100.0).clamp(0.05, 1.0);
+        let k = 6.907_755_4 * (1.0 / frac - 1.0);
+        let mut env_path = vg::Path::new();
+        let steps = 48usize;
+        for i in 0..steps {
+            let t = i as f32 / (steps - 1) as f32;
+            let x = wf_x + t * wf_w;
+            let y = mid_y - (-k * t).exp() * half_h;
+            if i == 0 {
+                env_path.move_to(x, y);
+            } else {
+                env_path.line_to(x, y);
+            }
+        }
+        let mut env_p = vg::Paint::color(theme::vg_color(
+            &pal.text_primary,
+            if enabled { 175 } else { 70 },
+        ));
+        env_p.set_line_width(1.1 * dpx);
+        canvas.stroke_path(&env_path, &env_p);
     }
 
     f.end(canvas, pal);

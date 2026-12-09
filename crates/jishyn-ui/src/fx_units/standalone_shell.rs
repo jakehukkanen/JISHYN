@@ -28,6 +28,8 @@ pub const STANDALONE_FX_CONFIG_FILE: &str = "standalone-fx.json";
 pub struct StandaloneFxConfig {
     pub theme: String,
     pub ui_scale: u32,
+    #[serde(default)]
+    pub impulses_dir: Option<String>,
 }
 
 impl Default for StandaloneFxConfig {
@@ -35,6 +37,7 @@ impl Default for StandaloneFxConfig {
         Self {
             theme: "Studio Amber".to_string(),
             ui_scale: 100,
+            impulses_dir: None,
         }
     }
 }
@@ -42,6 +45,21 @@ impl Default for StandaloneFxConfig {
 impl StandaloneFxConfig {
     fn config_file_path() -> Option<PathBuf> {
         theme::ecosystem_config_dir().map(|d| d.join(STANDALONE_FX_CONFIG_FILE))
+    }
+
+    /// Resolves `impulses_dir` from `standalone-fx.json`, falling back to `JISHYN`'s `config.json`
+    /// so users who already configured an Impulses Directory in `JISHYN` share it automatically.
+    pub fn effective_impulses_dir(&self) -> Option<String> {
+        if let Some(dir) = self.impulses_dir.as_ref().filter(|s| !s.trim().is_empty()) {
+            return Some(dir.clone());
+        }
+        let jishyn_cfg = theme::ecosystem_config_dir()?.join("config.json");
+        let raw = std::fs::read_to_string(jishyn_cfg).ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        val.get("impulses_dir")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(ToString::to_string)
     }
 
     pub fn load() -> Self {

@@ -26,6 +26,8 @@ pub struct JishynConfig {
     pub presets_dir: Option<String>,
     #[serde(default)]
     pub wavetables_dir: Option<String>,
+    #[serde(default)]
+    pub impulses_dir: Option<String>,
     #[serde(default = "default_theme_name")]
     pub theme: String,
     #[serde(default = "default_ui_scale")]
@@ -45,6 +47,7 @@ impl Default for JishynConfig {
         Self {
             presets_dir: None,
             wavetables_dir: None,
+            impulses_dir: None,
             theme: default_theme_name(),
             ui_scale: default_ui_scale(),
             gear_radius: default_gear_radius(),
@@ -231,6 +234,10 @@ pub fn scan_preset_tree(dir: Option<&str>) -> DirectoryTree {
 }
 
 pub fn scan_wavetable_tree(dir: Option<&str>) -> DirectoryTree {
+    scan_directory_tree(dir, "wav")
+}
+
+pub fn scan_impulse_tree(dir: Option<&str>) -> DirectoryTree {
     scan_directory_tree(dir, "wav")
 }
 

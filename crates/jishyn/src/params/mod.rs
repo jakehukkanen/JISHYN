@@ -1,5 +1,6 @@
 //! `nih-plug` parameter definitions, nested racks, and persisted plugin state.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -156,6 +157,10 @@ pub(super) fn fx_level_param(name: &str) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
+pub fn conv_slot_key(bus_idx: usize, slot_idx: usize) -> String {
+    format!("{bus_idx}_{slot_idx}")
+}
+
 #[derive(Params)]
 pub struct JishynPluginParams {
     #[persist = "editor-state"]
@@ -163,6 +168,9 @@ pub struct JishynPluginParams {
 
     #[persist = "wavetable_paths"]
     pub wavetable_paths: Arc<Mutex<[String; 4]>>,
+
+    #[persist = "fx_conv_ir_paths"]
+    pub fx_conv_ir_paths: Arc<Mutex<BTreeMap<String, String>>>,
 
     #[persist = "mod_matrix"]
     pub mod_matrix: PersistedArcSwap<ModMatrixState>,
@@ -383,6 +391,7 @@ impl Default for JishynPluginParams {
                 String::new(),
                 String::new(),
             ])),
+            fx_conv_ir_paths: Arc::new(Mutex::new(BTreeMap::new())),
             mod_matrix: PersistedArcSwap::default(),
             modseq_steps: PersistedArcSwap::default(),
             fx_rack_order: PersistedArcSwap(Arc::new(ArcSwap::from_pointee(

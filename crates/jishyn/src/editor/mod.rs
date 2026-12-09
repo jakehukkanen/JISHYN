@@ -176,13 +176,21 @@ pub(crate) enum UiEvent {
     StepPreset(isize),
     PickPresetsDir,
     PickWavetablesDir,
+    PickImpulsesDir,
     ClearPresetsDir,
     ClearWavetablesDir,
+    ClearImpulsesDir,
     RescanDirectories,
     ToggleWtFolder(String),
     TogglePresetFolder(String),
+    ToggleIrFolder(String),
     OpenWtFolder(String),
     OpenPresetFolder(String),
+    OpenIrFolder(String),
+    SetConvIr(usize, usize, String),
+    ClearConvIr(usize, usize),
+    BrowseConvIr(usize, usize),
+    StepConvIr(usize, usize, i32),
     SyncExternalState,
     PresetDirtyChanged,
     ToggleModMenuPicker,
@@ -226,6 +234,7 @@ pub(crate) struct UiData {
     pub pending_preset_cursor: Option<(std::path::PathBuf, String)>,
     pub presets_dir_rev: u64,
     pub wavetables_dir_rev: u64,
+    pub impulses_dir_rev: u64,
     pub cached_presets_tree: CachedDirTree,
     #[lens(ignore)]
     pub cached_presets_flat: Arc<Vec<crate::presets::DirectoryFileEntry>>,
@@ -236,6 +245,7 @@ pub(crate) struct UiData {
     pub expanded_wt_folder: Option<String>,
     pub presets_dir_display: String,
     pub wavetables_dir_display: String,
+    pub impulses_dir_display: String,
     pub mod_menu: ModContextMenuState,
     pub fx_menu: FxOverlayMenuState,
 }
@@ -247,6 +257,11 @@ impl UiData {
         self.current_preset_display_name =
             crate::presets::format_preset_display_name(&name, dirty);
         self.current_preset_name = name;
+    }
+
+    pub(crate) fn refresh_impulses_cache(&mut self, dir: Option<&str>) {
+        let tree = crate::presets::scan_impulse_tree(dir);
+        self.mod_ui.set_impulses_tree(tree);
     }
 }
 
@@ -551,17 +566,139 @@ impl Model for UiData {
                 self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
                 meta.consume();
             }
+            UiEvent::PickImpulsesDir => {
+                let mod_ui = self.mod_ui.clone();
+                let start_dir = crate::presets::JishynConfig::load().impulses_dir;
+                std::thread::spawn(move || {
+                    let mut dlg = rfd::FileDialog::new();
+                    if let Some(dir) = start_dir.filter(|s| !s.trim().is_empty()) {
+                        dlg = dlg.set_directory(dir);
+                    }
+                    if let Some(folder) = dlg.pick_folder() {
+                        let mut cfg = crate::presets::JishynConfig::load();
+                        cfg.impulses_dir = Some(folder.to_string_lossy().into_owned());
+                        let _ = cfg.save();
+                        mod_ui.notify_external_sync(None);
+                    }
+                });
+                meta.consume();
+            }
+            UiEvent::ClearImpulsesDir => {
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.impulses_dir = None;
+                let _ = cfg.save();
+                self.impulses_dir_display = "(Not Set)".to_string();
+                self.mod_ui.set_expanded_ir_folder(None);
+                self.refresh_impulses_cache(None);
+                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
+                meta.consume();
+            }
             UiEvent::RescanDirectories => {
                 let cfg = crate::presets::JishynConfig::load();
                 self.presets_dir_display = format_dir_display(cfg.presets_dir.as_deref());
                 self.wavetables_dir_display = format_dir_display(cfg.wavetables_dir.as_deref());
+                self.impulses_dir_display = format_dir_display(cfg.impulses_dir.as_deref());
                 self.refresh_presets_cache(cfg.presets_dir.as_deref());
                 self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
+                self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
                 self.expanded_preset_folder = None;
                 self.expanded_wt_folder = None;
+                self.mod_ui.set_expanded_ir_folder(None);
                 self.presets_dir_rev = self.presets_dir_rev.wrapping_add(1);
                 self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
+                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
                 cx.emit(UiKitEvent::ReloadThemes);
+                meta.consume();
+            }
+            UiEvent::ToggleIrFolder(folder) => {
+                let cur = self.mod_ui.expanded_ir_folder_snapshot();
+                let next = if cur.as_deref() == Some(folder.as_str()) {
+                    folder.rsplit_once('/').map(|(p, _)| p.to_string())
+                } else {
+                    Some(folder.clone())
+                };
+                self.mod_ui.set_expanded_ir_folder(next);
+                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
+                meta.consume();
+            }
+            UiEvent::OpenIrFolder(folder) => {
+                if self.mod_ui.expanded_ir_folder_snapshot().as_deref() != Some(folder.as_str()) {
+                    self.mod_ui.set_expanded_ir_folder(Some(folder.clone()));
+                    self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
+                }
+                meta.consume();
+            }
+            UiEvent::SetConvIr(bus_idx, slot_idx, path_str) => {
+                let key = crate::conv_slot_key(*bus_idx, *slot_idx);
+                if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
+                    if path_str.trim().is_empty() {
+                        guard.remove(&key);
+                    } else {
+                        guard.insert(key, path_str.clone());
+                    }
+                }
+                self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+                meta.consume();
+            }
+            UiEvent::ClearConvIr(bus_idx, slot_idx) => {
+                let key = crate::conv_slot_key(*bus_idx, *slot_idx);
+                if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
+                    guard.remove(&key);
+                }
+                let flat = *bus_idx * jishyn_dsp::NUM_FX_SLOTS + *slot_idx;
+                self.mod_ui.conv_bank.set_slot_impulse(flat, None);
+                self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+                meta.consume();
+            }
+            UiEvent::BrowseConvIr(bus_idx, slot_idx) => {
+                let b = *bus_idx;
+                let s = *slot_idx;
+                let params = self.params.clone();
+                let mod_ui = self.mod_ui.clone();
+                let start_dir = crate::presets::JishynConfig::load().impulses_dir;
+                std::thread::spawn(move || {
+                    let mut dlg = rfd::FileDialog::new().add_filter("WAV Impulse", &["wav", "WAV"]);
+                    if let Some(dir) = start_dir.filter(|d| !d.trim().is_empty()) {
+                        dlg = dlg.set_directory(dir);
+                    }
+                    if let Some(file) = dlg.pick_file() {
+                        let key = crate::conv_slot_key(b, s);
+                        if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+                            guard.insert(key, file.to_string_lossy().into_owned());
+                        }
+                        mod_ui.notify_external_sync(None);
+                    }
+                });
+                meta.consume();
+            }
+            UiEvent::StepConvIr(bus_idx, slot_idx, delta) => {
+                let tree = self.mod_ui.impulses_tree_snapshot();
+                let flat_entries = crate::presets::flatten_directory_tree(&tree);
+                if !flat_entries.is_empty() {
+                    let key = crate::conv_slot_key(*bus_idx, *slot_idx);
+                    let cur_path = self
+                        .params
+                        .fx_conv_ir_paths
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.get(&key).cloned());
+                    let cur_idx = cur_path.as_deref().and_then(|p| {
+                        flat_entries
+                            .iter()
+                            .position(|e| e.path.to_string_lossy() == p)
+                    });
+                    let len = flat_entries.len() as isize;
+                    let next_idx = match cur_idx {
+                        Some(idx) => (idx as isize + *delta as isize).rem_euclid(len) as usize,
+                        None if *delta >= 0 => 0,
+                        None => (len - 1) as usize,
+                    };
+                    let next_path = flat_entries[next_idx].path.to_string_lossy().into_owned();
+                    if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
+                        guard.insert(key, next_path);
+                    }
+                    self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+                }
                 meta.consume();
             }
             UiEvent::ToggleWtFolder(folder) => {
@@ -647,10 +784,13 @@ impl Model for UiData {
                     let cfg = crate::presets::JishynConfig::load();
                     self.presets_dir_display = format_dir_display(cfg.presets_dir.as_deref());
                     self.wavetables_dir_display = format_dir_display(cfg.wavetables_dir.as_deref());
+                    self.impulses_dir_display = format_dir_display(cfg.impulses_dir.as_deref());
                     self.refresh_presets_cache(cfg.presets_dir.as_deref());
                     self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
+                    self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
                     self.presets_dir_rev = self.presets_dir_rev.wrapping_add(1);
                     self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
+                    self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
                     needs_mod_ui_rev = true;
                 }
                 if needs_mod_ui_rev {
@@ -888,6 +1028,9 @@ pub fn build_jishyn_ui(
         bank,
         telemetry,
         fx_swap_queue,
+        Arc::new(jishyn_dsp::ConvolutionBank::new(
+            jishyn_dsp::NUM_FX_BUSES * jishyn_dsp::NUM_FX_SLOTS,
+        )),
         initial_theme,
         initial_scale_pct,
         persist_settings,
@@ -904,6 +1047,7 @@ fn build_jishyn_ui_inner(
     bank: Arc<WavetableBank>,
     telemetry: Arc<ModUiTelemetry>,
     fx_swap_queue: Arc<FxEngineSwapQueue>,
+    conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
     initial_theme: theme::ThemePalette,
     initial_scale_pct: u32,
     persist_settings: bool,
@@ -927,7 +1071,10 @@ fn build_jishyn_ui_inner(
     }
     shell.install(cx);
 
-    let mod_ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue);
+    let mod_ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue).with_conv_bank(conv_bank);
+    mod_ui.set_impulses_tree(crate::presets::scan_impulse_tree(
+        initial_cfg.impulses_dir.as_deref(),
+    ));
     #[cfg(feature = "ui-inspector")]
     let mod_ui = mod_ui.with_parent_window_id(parent_window_id);
     let mod_ui = Arc::new(mod_ui);
@@ -974,6 +1121,7 @@ fn build_jishyn_ui_inner(
         pending_preset_cursor: None,
         presets_dir_rev: 0,
         wavetables_dir_rev: 0,
+        impulses_dir_rev: 0,
         cached_presets_tree: CachedDirTree(Arc::new(initial_presets_tree)),
         cached_presets_flat: Arc::new(initial_presets_flat),
         cached_wavetables_tree: CachedDirTree(Arc::new(initial_wavetables_tree)),
@@ -982,6 +1130,7 @@ fn build_jishyn_ui_inner(
         expanded_wt_folder: None,
         presets_dir_display: format_dir_display(initial_cfg.presets_dir.as_deref()),
         wavetables_dir_display: format_dir_display(initial_cfg.wavetables_dir.as_deref()),
+        impulses_dir_display: format_dir_display(initial_cfg.impulses_dir.as_deref()),
         mod_menu: ModContextMenuState::default(),
         fx_menu: FxOverlayMenuState::default(),
     }
@@ -1102,6 +1251,7 @@ pub(crate) fn create(
     bank: Arc<WavetableBank>,
     telemetry: Arc<ModUiTelemetry>,
     fx_swap_queue: Arc<FxEngineSwapQueue>,
+    conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
 ) -> Option<Box<dyn Editor>> {
     #[cfg(feature = "ui-inspector")]
     let parent_window_id = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1119,6 +1269,7 @@ pub(crate) fn create(
             bank.clone(),
             telemetry.clone(),
             fx_swap_queue.clone(),
+            conv_bank.clone(),
             initial_theme,
             initial_scale_pct,
             true,

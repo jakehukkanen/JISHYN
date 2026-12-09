@@ -58,6 +58,7 @@ pub(crate) const FX_PICKER_RIGHT_COL: &[FxPickerCategory] = &[
         items: &[
             ("Delay", FxTypeParam::Delay),
             ("Reverb", FxTypeParam::Reverb),
+            ("Convolution", FxTypeParam::Convolution),
         ],
     },
     FxPickerCategory {
@@ -99,6 +100,8 @@ struct SlotSnapshot {
     ch_sync: bool,
     fs_kt: bool,
     fs_bands: [bool; 3],
+    conv_rev: bool,
+    conv_norm: bool,
     mb_bands: [(DistortionModeParam, bool, bool, f32, f32, f32, f32); 3],
 }
 
@@ -131,6 +134,8 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
             s.freq_shift_mid.value(),
             s.freq_shift_high.value(),
         ],
+        conv_rev: s.conv_reverse.value(),
+        conv_norm: s.conv_normalize.value(),
         mb_bands: std::array::from_fn(|b| {
             let mb = &s.mb_bands[b];
             (
@@ -242,6 +247,8 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
         (&s.freq_shift_low, snap.fs_bands[0]),
         (&s.freq_shift_mid, snap.fs_bands[1]),
         (&s.freq_shift_high, snap.fs_bands[2]),
+        (&s.conv_reverse, snap.conv_rev),
+        (&s.conv_normalize, snap.conv_norm),
     ] {
         setter.begin_set_parameter(p);
         setter.set_parameter(p, v);
@@ -368,6 +375,12 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.clipper_dc_block);
     setter.set_parameter(&slot.clipper_dc_block, true);
     setter.end_set_parameter(&slot.clipper_dc_block);
+    setter.begin_set_parameter(&slot.conv_reverse);
+    setter.set_parameter(&slot.conv_reverse, false);
+    setter.end_set_parameter(&slot.conv_reverse);
+    setter.begin_set_parameter(&slot.conv_normalize);
+    setter.set_parameter(&slot.conv_normalize, true);
+    setter.end_set_parameter(&slot.conv_normalize);
     for mb in &slot.mb_bands {
         setter.begin_set_parameter(&mb.mode);
         setter.set_parameter(&mb.mode, DistortionModeParam::ClassicA);
@@ -570,6 +583,12 @@ pub(crate) fn remove_fx_slot(
     let setter = ParamSetter::new(gui_context);
     write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot], FxTypeParam::Off, true);
     clear_mod_routes_for_slot(params, bus, slot);
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        guard.remove(&crate::conv_slot_key(bus, slot));
+    }
+    mod_ui
+        .conv_bank
+        .set_slot_impulse(bus * NUM_FX_SLOTS + slot, None);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
     mod_ui.set_fx_mb_tab(bus, slot, 0);
     mod_ui.set_fx_collapsed(bus, slot, false);
@@ -622,6 +641,18 @@ pub(crate) fn move_fx_across_lanes(
 
     let setter = ParamSetter::new(gui_context);
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        let src_key = crate::conv_slot_key(from_bus, from_slot);
+        let dst_key = crate::conv_slot_key(to_bus, dst_slot);
+        if let Some(path) = guard.remove(&src_key) {
+            guard.insert(dst_key, path);
+        } else {
+            guard.remove(&dst_key);
+        }
+    }
+    mod_ui
+        .conv_bank
+        .set_slot_impulse(from_bus * NUM_FX_SLOTS + from_slot, None);
     mod_ui.copy_fx_ui_state(from_bus, from_slot, to_bus, dst_slot);
     remap_mod_routes(params, from_bus, from_slot, to_bus, dst_slot);
 
@@ -671,6 +702,15 @@ pub(crate) fn duplicate_fx_unit(
 
     let setter = ParamSetter::new(gui_context);
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        let src_key = crate::conv_slot_key(from_bus, from_slot);
+        let dst_key = crate::conv_slot_key(to_bus, dst_slot);
+        if let Some(path) = guard.get(&src_key).cloned() {
+            guard.insert(dst_key, path);
+        } else {
+            guard.remove(&dst_key);
+        }
+    }
     mod_ui.copy_fx_ui_state(from_bus, from_slot, to_bus, dst_slot);
     clone_mod_routes(params, from_bus, from_slot, to_bus, dst_slot);
 

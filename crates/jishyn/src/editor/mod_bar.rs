@@ -43,6 +43,9 @@ pub(crate) struct ModUiState {
     pub params: Arc<JishynPluginParams>,
     pub telemetry: Arc<ModUiTelemetry>,
     pub fx_swap_queue: Arc<FxEngineSwapQueue>,
+    pub conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
+    pub impulses_tree: Mutex<crate::presets::DirectoryTree>,
+    pub expanded_ir_folder: Mutex<Option<String>>,
     pub fx_drag: Arc<FxDragState>,
     param_index: crate::presets::ParamIndex,
     dragging_source: AtomicU8,
@@ -94,6 +97,11 @@ impl ModUiState {
             params,
             telemetry,
             fx_swap_queue,
+            conv_bank: Arc::new(jishyn_dsp::ConvolutionBank::new(
+                NUM_FX_BUSES * NUM_FX_SLOTS,
+            )),
+            impulses_tree: Mutex::new(crate::presets::DirectoryTree::default()),
+            expanded_ir_folder: Mutex::new(None),
             fx_drag: Arc::new(FxDragState::new()),
             param_index,
             dragging_source: AtomicU8::new(0),
@@ -137,6 +145,34 @@ impl ModUiState {
     #[inline]
     pub fn param_index(&self) -> &[(String, nih_plug::params::internals::ParamPtr)] {
         &self.param_index
+    }
+
+    pub fn with_conv_bank(mut self, conv_bank: Arc<jishyn_dsp::ConvolutionBank>) -> Self {
+        self.conv_bank = conv_bank;
+        self
+    }
+
+    pub fn set_impulses_tree(&self, tree: crate::presets::DirectoryTree) {
+        if let Ok(mut g) = self.impulses_tree.lock() {
+            *g = tree;
+        }
+    }
+
+    pub fn impulses_tree_snapshot(&self) -> crate::presets::DirectoryTree {
+        self.impulses_tree
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn expanded_ir_folder_snapshot(&self) -> Option<String> {
+        self.expanded_ir_folder.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_expanded_ir_folder(&self, folder: Option<String>) {
+        if let Ok(mut g) = self.expanded_ir_folder.lock() {
+            *g = folder;
+        }
     }
 
     #[cfg(feature = "ui-inspector")]

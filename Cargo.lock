@@ -2154,6 +2154,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "j-convolution"
+version = "0.4.1"
+dependencies = [
+ "jishyn-dsp",
+ "jishyn-ui",
+ "nih_plug",
+ "nih_plug_vizia",
+ "rfd",
+]
+
+[[package]]
 name = "j-delay"
 version = "0.4.1"
 dependencies = [

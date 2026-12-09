@@ -1,12 +1,15 @@
 //! `jishyn`: Zero-allocation 64-voice polyphonic wavetable synthesizer (VST3 + CLAP).
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use jishyn_dsp::{
-    EngineMode, FxBusParams, FxEngineSwapQueue, FxRackOrder, FxType, PolyMode, SynthEngine,
-    SynthParams, Wavetable, WavetableBank, NUM_FX_BUSES, NUM_FX_SLOTS,
+    ConvolutionBank, EngineMode, FxBusParams, FxEngineSwapQueue, FxRackOrder, FxType,
+    ImpulsePrepKey, PolyMode, PreparedImpulse, RawImpulse, SynthEngine, SynthParams, Wavetable,
+    WavetableBank, NUM_FX_BUSES, NUM_FX_SLOTS,
 };
 use nih_plug::prelude::*;
 
@@ -26,12 +29,20 @@ struct FxProvisionWorker {
 }
 
 impl FxProvisionWorker {
-    fn spawn(params: Arc<JishynPluginParams>, swap_queue: Arc<FxEngineSwapQueue>) -> Self {
+    fn spawn(
+        params: Arc<JishynPluginParams>,
+        swap_queue: Arc<FxEngineSwapQueue>,
+        conv_bank: Arc<ConvolutionBank>,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = stop.clone();
         let handle = std::thread::Builder::new()
             .name("jishyn-fx-prov".to_string())
             .spawn(move || {
+                let total_slots = NUM_FX_BUSES * NUM_FX_SLOTS;
+                let mut raw_cache: HashMap<String, Arc<RawImpulse>> = HashMap::new();
+                let mut prepared: Vec<Option<(String, ImpulsePrepKey)>> = vec![None; total_slots];
+
                 while !stop_bg.load(Ordering::Acquire) {
                     let masks = swap_queue.take_provision_masks();
                     let mut did_work = false;
@@ -50,8 +61,103 @@ impl FxProvisionWorker {
                         }
                     }
                     swap_queue.drain_garbage();
+
+                    // Sync active Convolution slots (loads/caches raw WAVs, re-prepares on
+                    // SIZE/DECAY/REV/NORM/sample-rate changes, and drains retired Arcs off-RT).
+                    let sr = swap_queue.sample_rate();
+                    let mut has_active_conv = false;
+                    let ir_paths_snapshot = params
+                        .fx_conv_ir_paths
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+
+                    for bus in 0..NUM_FX_BUSES {
+                        let slots = params.fx_bus_slots(bus);
+                        for (slot, slot_params) in slots.iter().enumerate() {
+                            let flat = bus * NUM_FX_SLOTS + slot;
+                            let fx_type = FxType::from(slot_params.fx_type.value());
+                            if fx_type != FxType::Convolution {
+                                if prepared[flat].is_some() {
+                                    conv_bank.set_slot_impulse(flat, None);
+                                    prepared[flat] = None;
+                                    did_work = true;
+                                }
+                                continue;
+                            }
+                            has_active_conv = true;
+                            let key = conv_slot_key(bus, slot);
+                            let path_str = ir_paths_snapshot
+                                .get(&key)
+                                .map(String::as_str)
+                                .unwrap_or("")
+                                .trim();
+                            if path_str.is_empty() {
+                                if prepared[flat].is_some() {
+                                    conv_bank.set_slot_impulse(flat, None);
+                                    prepared[flat] = None;
+                                    did_work = true;
+                                }
+                                continue;
+                            }
+                            let prep_key = ImpulsePrepKey::new(
+                                slot_params.p1.value(),
+                                slot_params.p2.value(),
+                                slot_params.conv_reverse.value(),
+                                slot_params.conv_normalize.value(),
+                                sr,
+                            );
+                            let already_matches = prepared[flat]
+                                .as_ref()
+                                .is_some_and(|(p, k)| p == path_str && *k == prep_key);
+                            if already_matches {
+                                continue;
+                            }
+
+                            did_work = true;
+                            let raw_opt = if let Some(cached) = raw_cache.get(path_str) {
+                                Some(Arc::clone(cached))
+                            } else if let Some(resolved) = presets::resolve_impulse_path(path_str) {
+                                match RawImpulse::load_wav(&resolved) {
+                                    Ok(raw) => {
+                                        if raw_cache.len() >= 64 {
+                                            raw_cache.clear();
+                                        }
+                                        let arc = Arc::new(raw);
+                                        raw_cache.insert(path_str.to_string(), Arc::clone(&arc));
+                                        Some(arc)
+                                    }
+                                    Err(_) => None,
+                                }
+                            } else {
+                                None
+                            };
+
+                            if let Some(raw) = raw_opt {
+                                let ir = PreparedImpulse::prepare(
+                                    &raw,
+                                    sr,
+                                    slot_params.p1.value(),
+                                    slot_params.p2.value(),
+                                    slot_params.conv_reverse.value(),
+                                    slot_params.conv_normalize.value(),
+                                );
+                                conv_bank.set_slot_impulse(flat, Some(Arc::new(ir)));
+                                prepared[flat] = Some((path_str.to_string(), prep_key));
+                            } else {
+                                conv_bank.set_slot_impulse(flat, None);
+                                prepared[flat] = Some((path_str.to_string(), prep_key));
+                            }
+                        }
+                    }
+                    conv_bank.drain_garbage();
+
                     if !did_work && !stop_bg.load(Ordering::Acquire) {
-                        std::thread::park();
+                        if has_active_conv {
+                            std::thread::park_timeout(Duration::from_millis(25));
+                        } else {
+                            std::thread::park();
+                        }
                     }
                 }
             })
@@ -408,6 +514,7 @@ impl Plugin for JishynPlugin {
             self.wavetable_bank.clone(),
             self.engine.telemetry(),
             self.engine.fx_swap_queue(),
+            self.engine.convolution_bank(),
         )
     }
 
@@ -430,9 +537,14 @@ impl Plugin for JishynPlugin {
         self.refresh_wt_choices();
         self.engine.prepare_fx_for_params(&self.scratch_params);
         self.reload_persisted_wavetables();
-        self.provision_worker.get_or_insert_with(|| {
-            FxProvisionWorker::spawn(self.params.clone(), self.engine.fx_swap_queue())
+        let worker = self.provision_worker.get_or_insert_with(|| {
+            FxProvisionWorker::spawn(
+                self.params.clone(),
+                self.engine.fx_swap_queue(),
+                self.engine.convolution_bank(),
+            )
         });
+        worker.wake();
         true
     }
 
@@ -850,7 +962,9 @@ mod tests {
             );
 
             // Spawn worker, wake it, and wait for it to claim the pending provision mask.
-            let worker = FxProvisionWorker::spawn(params.clone(), swap_queue.clone());
+            let conv_bank = Arc::new(ConvolutionBank::new(NUM_FX_BUSES * NUM_FX_SLOTS));
+            let worker =
+                FxProvisionWorker::spawn(params.clone(), swap_queue.clone(), conv_bank);
             worker.wake();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while swap_queue.has_pending_provision() {

@@ -4,6 +4,11 @@ use crate::filter::{FilterMode, FilterSlope};
 use crate::oscillator::EngineMode;
 use crate::waveshaper::DistortionMode;
 
+use super::convolution::{
+    CONV_DECAY_DEFAULT_NORM, CONV_HIGH_CUT_DEFAULT_NORM, CONV_IR_GAIN_DEFAULT_NORM,
+    CONV_LOW_CUT_DEFAULT_NORM, CONV_MIX_DEFAULT_NORM, CONV_PREDELAY_DEFAULT_NORM,
+    CONV_SIZE_DEFAULT_NORM, CONV_WIDTH_DEFAULT_NORM,
+};
 use super::engine_pool::FxRackOrder;
 use super::multiband_dist::{
     MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, MB_XOVER_LOW_DEFAULT_NORM,
@@ -31,10 +36,11 @@ pub enum FxType {
     MultibandDist = 13,
     Flanger = 14,
     FreqShifter = 15,
+    Convolution = 16,
 }
 
 impl FxType {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -51,6 +57,7 @@ impl FxType {
         Self::MultibandDist,
         Self::Flanger,
         Self::FreqShifter,
+        Self::Convolution,
     ];
 
     #[inline]
@@ -71,6 +78,7 @@ impl FxType {
             13 => Self::MultibandDist,
             14 => Self::Flanger,
             15 => Self::FreqShifter,
+            16 => Self::Convolution,
             _ => Self::Off,
         }
     }
@@ -93,6 +101,7 @@ impl FxType {
             Self::MultibandDist => "MB Dist",
             Self::Flanger => "Flanger",
             Self::FreqShifter => "Freq Shift",
+            Self::Convolution => "Convolution",
         }
     }
 
@@ -114,6 +123,7 @@ impl FxType {
             Self::MultibandDist => "MBDST",
             Self::Flanger => "FLANG",
             Self::FreqShifter => "FSHFT",
+            Self::Convolution => "CONV",
         }
     }
 
@@ -121,7 +131,7 @@ impl FxType {
     pub const fn subtab_label(self) -> Option<&'static str> {
         match self {
             Self::Chorus => Some("TONE"),
-            Self::Delay | Self::Reverb => Some("EQ"),
+            Self::Delay | Self::Reverb | Self::Convolution => Some("EQ"),
             Self::Flanger | Self::Phaser => Some("MOD"),
             Self::TubeResonator => Some("LFO"),
             Self::Limiter => Some("ADV"),
@@ -214,6 +224,10 @@ pub struct FxSlotParams {
     pub freq_shift_keytrack: bool,
     /// Active bands (`[Low, Mid, High]`) routed through `Freq Shift` (default `[true, true, true]`).
     pub freq_shift_bands: [bool; 3],
+    /// Reverse loaded IR time-domain samples in `Convolution` (default `false`).
+    pub conv_reverse: bool,
+    /// Enable RMS auto-gain normalization in `Convolution` (default `true`).
+    pub conv_normalize: bool,
     /// Per-band parameters (`[Low, Mid, High]`) for `FxType::MultibandDist`.
     pub mb_bands: [MbDistBandParams; 3],
 }
@@ -244,6 +258,8 @@ impl Default for FxSlotParams {
             chorus_sync: false,
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
+            conv_reverse: false,
+            conv_normalize: true,
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,
@@ -297,6 +313,13 @@ impl FxSlotParams {
             FxType::Flanger => [0.35, 0.65, 0.45, 1.00],
             // Freq Shift: Coarse 0 Hz (0.50), Fine 0 Hz (0.50), Mix 100%, Low Xov 200 Hz (0.50)
             FxType::FreqShifter => [0.50, 0.50, 1.00, MB_XOVER_LOW_DEFAULT_NORM],
+            // Convolution: Size 100% (0.50), Decay 100% (1.00), Pre-Dly 0 ms (0.00), Mix 50% (0.50)
+            FxType::Convolution => [
+                CONV_SIZE_DEFAULT_NORM,
+                CONV_DECAY_DEFAULT_NORM,
+                CONV_PREDELAY_DEFAULT_NORM,
+                CONV_MIX_DEFAULT_NORM,
+            ],
         }
     }
 
@@ -323,6 +346,13 @@ impl FxSlotParams {
             FxType::Filter => [0.72, 1.0, 0.50, 0.50],
             // Freq Shift: High Xov ~2.5 kHz on P5
             FxType::FreqShifter => [MB_XOVER_HIGH_DEFAULT_NORM, 0.0, 0.0, 0.0],
+            // Convolution EQ: Low Cut ~60 Hz (0.24), High Cut 20 kHz (1.0), Width 100% (0.50), IR Gain 0 dB (0.50)
+            FxType::Convolution => [
+                CONV_LOW_CUT_DEFAULT_NORM,
+                CONV_HIGH_CUT_DEFAULT_NORM,
+                CONV_WIDTH_DEFAULT_NORM,
+                CONV_IR_GAIN_DEFAULT_NORM,
+            ],
             _ => [0.0, 1.0, 0.50, 0.50],
         }
     }
@@ -365,6 +395,8 @@ impl FxSlotParams {
             chorus_sync: false,
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
+            conv_reverse: false,
+            conv_normalize: true,
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,

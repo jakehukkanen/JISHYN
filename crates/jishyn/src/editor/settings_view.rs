@@ -587,6 +587,52 @@ pub(super) fn build_settings_view(
                 .width(Stretch(1.0))
                 .height(Pixels(28.0));
 
+                // Impulses Directory (Convolution Reverb IRs)
+                HStack::new(cx, |cx| {
+                    bold_label(cx, "IMPULSES DIRECTORY", "setting-label")
+                        .width(Pixels(142.0))
+                        .height(Pixels(26.0))
+                        .child_top(Stretch(1.0))
+                        .child_bottom(Stretch(1.0));
+
+                    bold_label(cx, UiData::impulses_dir_display, "param-readout")
+                        .width(Stretch(1.0))
+                        .height(Pixels(26.0))
+                        .child_left(Pixels(8.0))
+                        .child_right(Pixels(8.0))
+                        .child_top(Stretch(1.0))
+                        .child_bottom(Stretch(1.0));
+
+                    Button::new(
+                        cx,
+                        |cx| cx.emit(UiEvent::PickImpulsesDir),
+                        |cx| {
+                            bold_label(cx, "Browse...", "preset-btn-label")
+                                .child_space(Stretch(1.0))
+                                .hoverable(false)
+                        },
+                    )
+                    .class("preset-btn")
+                    .width(Pixels(78.0))
+                    .height(Pixels(26.0));
+
+                    Button::new(
+                        cx,
+                        |cx| cx.emit(UiEvent::ClearImpulsesDir),
+                        |cx| {
+                            bold_label(cx, "Clear", "preset-btn-label")
+                                .child_space(Stretch(1.0))
+                                .hoverable(false)
+                        },
+                    )
+                    .class("preset-btn")
+                    .width(Pixels(60.0))
+                    .height(Pixels(26.0));
+                })
+                .col_between(Pixels(10.0))
+                .width(Stretch(1.0))
+                .height(Pixels(28.0));
+
                 HStack::new(cx, |cx| {
                     Element::new(cx).width(Stretch(1.0));
 

@@ -24,7 +24,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 10;
+pub const CURRENT_PATCH_VERSION: u32 = 11;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -85,6 +85,12 @@ pub struct JishynPatch {
     pub macro_names: [String; 8],
     #[serde(deserialize_with = "jishyn_dsp::serde_lenient::fixed_array")]
     pub wavetable_paths: [String; 4],
+    #[serde(
+        default,
+        deserialize_with = "jishyn_dsp::serde_lenient::default_on_null",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub fx_conv_ir_paths: BTreeMap<String, String>,
 }
 
 impl Default for JishynPatch {
@@ -101,6 +107,7 @@ impl Default for JishynPatch {
             fx_rack_order: FxRackOrder::default(),
             macro_names: default_macro_names(),
             wavetable_paths: Default::default(),
+            fx_conv_ir_paths: BTreeMap::new(),
         }
     }
 }
@@ -132,6 +139,21 @@ where
 pub fn resolve_wavetable_path(path_str: &str) -> Option<PathBuf> {
     let cfg = JishynConfig::load();
     resolve_wavetable_path_in_dir(path_str, cfg.wavetables_dir.as_deref())
+}
+
+/// Resolves a stored custom convolution IR path, falling back to `impulses_dir` filename lookup
+/// when sharing presets across computers or moved libraries.
+pub fn resolve_impulse_path(path_str: &str) -> Option<PathBuf> {
+    let cfg = JishynConfig::load();
+    resolve_wavetable_path_in_dir(path_str, cfg.impulses_dir.as_deref())
+}
+
+/// Resolves a stored custom convolution IR path using an already-scanned impulse entry list.
+pub fn resolve_impulse_path_with_entries(
+    path_str: &str,
+    entries: &[DirectoryFileEntry],
+) -> Option<PathBuf> {
+    resolve_wavetable_path_with_entries(path_str, entries)
 }
 
 /// Resolves a stored custom wavetable path using an already-scanned wavetable entry list
@@ -297,6 +319,16 @@ impl JishynPatch {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default();
+        let fx_conv_ir_paths = params
+            .fx_conv_ir_paths
+            .lock()
+            .map(|g| {
+                g.iter()
+                    .filter(|(_, v)| !v.trim().is_empty())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
 
         Self {
             version: CURRENT_PATCH_VERSION,
@@ -310,6 +342,7 @@ impl JishynPatch {
             fx_rack_order: params.reconciled_fx_rack_order(),
             macro_names,
             wavetable_paths,
+            fx_conv_ir_paths,
         }
     }
 
@@ -438,6 +471,9 @@ impl JishynPatch {
         if let Ok(mut guard) = params.wavetable_paths.lock() {
             *guard = resolved_paths;
         }
+        if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+            *guard = self.fx_conv_ir_paths.clone();
+        }
         self.macro_names.clone()
     }
 }
@@ -480,6 +516,9 @@ pub fn init_patch_with_param_index(
     }
     if let Ok(mut guard) = params.wavetable_paths.lock() {
         *guard = [String::new(), String::new(), String::new(), String::new()];
+    }
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        guard.clear();
     }
     for (osc_idx, osc) in params.oscs.iter().enumerate() {
         let factory = osc
@@ -1120,5 +1159,33 @@ mod tests {
             mm.slots[1].destination,
             jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 0)
         );
+    }
+
+    #[test]
+    fn convolution_ir_paths_and_fallback_roundtrip() {
+        let params = Arc::new(JishynPluginParams::default());
+        if let Ok(mut g) = params.fx_conv_ir_paths.lock() {
+            g.insert(crate::conv_slot_key(0, 2), "/missing/old/ConcertHall.wav".into());
+            g.insert(crate::conv_slot_key(1, 0), "".into()); // empty entries omitted
+        }
+        let patch = JishynPatch::capture("ConvTest", &params);
+        assert_eq!(patch.version, CURRENT_PATCH_VERSION);
+        assert_eq!(patch.fx_conv_ir_paths.len(), 1);
+        assert_eq!(
+            patch.fx_conv_ir_paths.get("0_2").map(String::as_str),
+            Some("/missing/old/ConcertHall.wav")
+        );
+
+        let json = serde_json::to_string(&patch).expect("serialize patch");
+        let parsed: JishynPatch = serde_json::from_str(&json).expect("deserialize patch");
+        assert_eq!(parsed.fx_conv_ir_paths, patch.fx_conv_ir_paths);
+
+        // Filename fallback resolution when moved across machines.
+        let entries = vec![DirectoryFileEntry {
+            name: "ConcertHall".to_string(),
+            path: PathBuf::from("/local/irs/Halls/ConcertHall.wav"),
+        }];
+        let resolved = resolve_impulse_path_with_entries("/missing/old/ConcertHall.wav", &entries);
+        assert_eq!(resolved, Some(PathBuf::from("/local/irs/Halls/ConcertHall.wav")));
     }
 }
