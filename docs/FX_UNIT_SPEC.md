@@ -15,7 +15,7 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
   - Right: `22 × 22 px` cogwheel button (`GearIcon`) toggling an in-card **Settings** view (`THEME` + `UI SCALE` backed by shared `standalone-fx.json`, synced on window reopen).
 - **Scope Height (`fx_unit_scope_height`):**
   - Scopeless (`Utility`, `Chorus`, `Delay`, `Reverb`): `0.0 px`
-  - Medium (`OTT`, `Flanger`, `Phaser`): `FX_UNIT_SCOPE_H = 64.0 px` (`2.94:1`)
+  - Medium (`OTT` [2-tab `MAIN | BANDS`, `224 × 334 px` standalone], `Flanger`, `Phaser`): `FX_UNIT_SCOPE_H = 64.0 px` (`2.94:1`)
   - Tall (`JSatClipper`, `Limiter`, `Filter`, `MultibandDist`, `Distortion`, `TubeResonator`, `Diopser`): `FX_UNIT_SCOPE_TALL_H = 80.0 px` (`2.35:1`)
 
 ---

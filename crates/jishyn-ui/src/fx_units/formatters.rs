@@ -11,7 +11,8 @@ use jishyn_dsp::{
     chorus_rate_hz, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
     flanger_phase_deg, flanger_rate_hz, format_tube_res_tune, format_utility_pan, fx_high_cut_hz,
     fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
-    mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, phaser_feedback,
+    mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, ott_comp_depth_pct,
+    ott_gain_db, ott_time_scale, ott_time_scale_to_norm, phaser_feedback,
     phaser_freq_hz, phaser_phase_deg, phaser_rate_hz, reverb_decay_secs,
     reverb_decay_secs_to_norm, tube_res_decay_ms, tube_res_flt_freq_hz, tube_res_flt_width_oct,
     tube_res_lfo_rate_hz, utility_gain_db_from_norm, utility_width_from_norm,
@@ -138,6 +139,13 @@ pub fn format_fx_slot_param_value(
                 _ => format!("{:.0}%", n * 100.0),
             };
         }
+        if fx_ty == FxType::Ott {
+            return match param_idx {
+                0 | 1 => format!("{:.0}%", ott_comp_depth_pct(n)),
+                2 | 3 => format!("{:+.1} dB", ott_gain_db(n)),
+                _ => String::new(),
+            };
+        }
         if fx_ty == FxType::Limiter {
             return match param_idx {
                 0 => format!("{:.0} ms", limiter_release_ms(n)),
@@ -184,12 +192,21 @@ pub fn format_fx_slot_param_value(
 
     match fx_ty {
         FxType::Off => "--".to_string(),
-        FxType::Ott => match param_idx {
-            0 => format!("{:.0}%", n * 100.0),
-            1 => format!("{:.2}x", 0.25 * 16.0_f32.powf(n)),
-            2 | 3 => format!("{:+.1} dB", -18.0 + n * 36.0),
-            _ => String::new(),
-        },
+        FxType::Ott => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0 => format!("{:+.1} dB", ott_gain_db(n)),
+                    _ => String::new(),
+                }
+            } else {
+                match param_idx {
+                    0 => format!("{:.0}%", n * 100.0),
+                    1 => format!("{:.2}x", ott_time_scale(n)),
+                    2 | 3 => format!("{:+.1} dB", ott_gain_db(n)),
+                    _ => String::new(),
+                }
+            }
+        }
         FxType::Distortion => match param_idx {
             0 | 2 => format!("{:+.0}%", (n - 0.5) * 200.0),
             1 => format_drive_db(distortion_drive_db(n)),
@@ -494,6 +511,13 @@ pub fn parse_fx_slot_param_value(
                 _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
             };
         }
+        if fx_ty == FxType::Ott {
+            return match param_idx {
+                0 | 1 => parse_pct(text).map(|p| (p / 200.0).clamp(0.0, 1.0)),
+                2 | 3 => parse_db(text).map(|db| ((db + 18.0) / 36.0).clamp(0.0, 1.0)),
+                _ => None,
+            };
+        }
         if fx_ty == FxType::Limiter {
             return match param_idx {
                 0 => parse_ms(text).map(|ms| invert_monotone(ms, limiter_release_ms)),
@@ -540,12 +564,21 @@ pub fn parse_fx_slot_param_value(
 
     match fx_ty {
         FxType::Off => parse_finite(text).map(|v| v.clamp(0.0, 1.0)),
-        FxType::Ott => match param_idx {
-            0 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
-            1 => parse_mult_x(text).map(|m| invert_monotone(m, |n| 0.25 * 16.0_f32.powf(n))),
-            2 | 3 => parse_db(text).map(|db| ((db + 18.0) / 36.0).clamp(0.0, 1.0)),
-            _ => None,
-        },
+        FxType::Ott => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0 => parse_db(text).map(|db| ((db + 18.0) / 36.0).clamp(0.0, 1.0)),
+                    _ => None,
+                }
+            } else {
+                match param_idx {
+                    0 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+                    1 => parse_mult_x(text).map(ott_time_scale_to_norm),
+                    2 | 3 => parse_db(text).map(|db| ((db + 18.0) / 36.0).clamp(0.0, 1.0)),
+                    _ => None,
+                }
+            }
+        }
         FxType::Distortion => match param_idx {
             0 | 2 => parse_pct(text).map(|p| (p / 200.0 + 0.5).clamp(0.0, 1.0)),
             1 => {

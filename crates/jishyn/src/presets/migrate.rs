@@ -387,6 +387,10 @@ fn is_legacy_reverb_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> b
     is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Reverb", 5)
 }
 
+fn is_legacy_ott_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
+    is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "OTT", 1)
+}
+
 fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
     patch
         .plain_params
@@ -579,6 +583,28 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                if patch.version < 10 {
+                    if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
+                        if is_legacy_ott_slot(patch, bus_idx, suffix) {
+                            let pfx = fx_slot_prefix(bus_idx);
+                            match field {
+                                "fx_p2_" => {
+                                    let old_norm = read_patch_norm_or(
+                                        patch,
+                                        &format!("{pfx}fx_p2_{suffix}"),
+                                        0.50,
+                                    );
+                                    let old_scale = 0.25 * 16.0_f32.powf(old_norm);
+                                    return jishyn_dsp::ott_time_scale_to_norm(old_scale);
+                                }
+                                "fx_p5_" | "fx_p6_" | "fx_p7_" | "fx_p8_" | "fx_p9_" => {
+                                    return 0.50;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
                 if patch.version < 9 {
                     if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_reverb_slot(patch, bus_idx, suffix) {

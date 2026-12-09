@@ -145,7 +145,7 @@ impl ActiveFxEngine {
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
-            Self::Ott(e) => e.process(in_l, in_r, p),
+            Self::Ott(e) => e.process(in_l, in_r, p, eq, extra),
             Self::Distortion(e) => e.process(in_l, in_r, slot.distortion_mode, p),
             Self::Chorus(e) => e.process(in_l, in_r, p, eq, slot.chorus_sync, tempo_bpm),
             Self::Delay(e) => e.process(in_l, in_r, p, eq, tempo_bpm),
@@ -170,6 +170,14 @@ impl ActiveFxEngine {
             }
             Self::MultibandDist(e) => e.process(in_l, in_r, eff_bands, p),
             Self::Flanger(e) => e.process(in_l, in_r, p, eq),
+        }
+    }
+
+    #[inline]
+    pub fn ott_band_deltas(&self) -> Option<[f32; 3]> {
+        match self {
+            Self::Ott(e) => Some(e.last_band_deltas()),
+            _ => None,
         }
     }
 }

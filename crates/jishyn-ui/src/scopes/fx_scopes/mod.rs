@@ -56,6 +56,8 @@ pub struct FxSlotScopeSnapshot {
     pub pre: [f32; FX_SCOPE_LEN],
     pub post: [f32; FX_SCOPE_LEN],
     pub activity: f32,
+    /// Per-band signed dynamic gain delta normalized to `[-1.0, 1.0]` (`[Low, Mid, High]`) for `OTT`.
+    pub ott_band_deltas: [f32; 3],
 }
 
 impl Default for FxSlotScopeSnapshot {
@@ -80,6 +82,7 @@ impl Default for FxSlotScopeSnapshot {
             pre: [0.0; FX_SCOPE_LEN],
             post: [0.0; FX_SCOPE_LEN],
             activity: 0.0,
+            ott_band_deltas: [0.0; 3],
         }
     }
 }

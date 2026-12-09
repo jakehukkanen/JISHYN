@@ -1044,6 +1044,40 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
 }
 
 #[test]
+fn legacy_v9_ott_patch_migrates_time_and_defaults_bands() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    let rec = Arc::new(RecordingGuiContext::default());
+    let gui: Arc<dyn GuiContext> = rec.clone();
+
+    let mut patch = JishynPatch::default();
+    patch.version = 9;
+    patch.enum_names.insert("fx_type_1".into(), "OTT".into());
+    patch.params.insert("fx_p1_1".into(), 0.80); // DEPTH unchanged
+    patch.params.insert("fx_p2_1".into(), 0.75); // old TIME = 0.25 * 16^0.75 = 2.00x
+    patch.params.insert("fx_p5_1".into(), 0.0);  // old unused eq_params defaults
+    patch.params.insert("fx_p6_1".into(), 1.0);
+    patch.params.insert("fx_p9_1".into(), 0.0);
+
+    let _ = patch.apply(&params, &gui, &bank);
+
+    let expected_time = jishyn_dsp::ott_time_scale_to_norm(2.0);
+    assert!((rec.written_norm(&params, "fx_p1_1") - 0.80).abs() < 1e-5);
+    assert!(
+        (rec.written_norm(&params, "fx_p2_1") - expected_time).abs() < 1e-4,
+        "Expected old 2.00x TIME to remap to {expected_time}, got {}",
+        rec.written_norm(&params, "fx_p2_1")
+    );
+    for key in ["fx_p5_1", "fx_p6_1", "fx_p7_1", "fx_p8_1", "fx_p9_1"] {
+        assert!(
+            (rec.written_norm(&params, key) - 0.50).abs() < 1e-5,
+            "Legacy v9 OTT slot {key} must default to 0.50, got {}",
+            rec.written_norm(&params, key)
+        );
+    }
+}
+
+#[test]
 fn agents_md_and_rule_files_stay_under_truncation_limit() {
     // Keep always-on instructions lean (avoid context dilution and Antigravity's 24,000-byte per-file
     // truncation limit) and validate frontmatter on split `.agents/rules/*.md` files.

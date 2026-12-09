@@ -90,6 +90,7 @@ pub(crate) fn slot_scope_snapshot(
         pre,
         post,
         activity,
+        ott_band_deltas: tel.fx_scope(bus_idx, slot_idx).read_band_deltas(),
     }
 }
 
