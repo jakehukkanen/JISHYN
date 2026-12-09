@@ -21,7 +21,10 @@
   - `./scripts/dev-container.sh exec rustfmt --edition 2024 --check <new-rs-files>`
   - `./scripts/dev-container.sh check` (workspace clippy `-D warnings` + all tests)
   - `./scripts/dev-container.sh bundle --all` (zero project compiler warnings)
-- **macOS:** `rustfmt --edition 2024 --check <new-rs-files>`, `cargo test --offline --workspace`, `cargo xtask bundle-all --release --offline`.
+- **macOS:**
+  - `rustfmt --edition 2024 --check <new-rs-files>`
+  - `cargo clippy --offline --workspace --all-targets -- -D warnings -A semicolon_in_expressions_from_macros -A semicolon_in_expressions_from_non_local_macros -A clippy::collapsible_if -A clippy::collapsible_match -A clippy::clone_on_copy -A clippy::field_reassign_with_default -A clippy::too_many_arguments -A clippy::type_complexity`
+  - `cargo test --offline --workspace`, `cargo xtask bundle-all --release --offline`
 
 ## Scoped Rules & On-Demand Docs
 
