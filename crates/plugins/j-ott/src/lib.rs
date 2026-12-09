@@ -36,11 +36,28 @@ pub struct JOttParams {
 
     #[id = "out_gn"]
     pub out_gain: FloatParam,
+
+    #[id = "upwd"]
+    pub upwd: FloatParam,
+
+    #[id = "dnwd"]
+    pub dnwd: FloatParam,
+
+    #[id = "low_gn"]
+    pub low_gain: FloatParam,
+
+    #[id = "mid_gn"]
+    pub mid_gain: FloatParam,
+
+    #[id = "hi_gn"]
+    pub high_gain: FloatParam,
 }
 
 impl Default for JOttParams {
     fn default() -> Self {
         let defs = FxSlotParams::default_params_for_type(FxType::Ott);
+        let eq_defs = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra_defs = FxSlotParams::default_extra_params_for_type(FxType::Ott);
         Self {
             editor_state: editor::default_state(),
             enabled: BoolParam::new("Bypass / On", true),
@@ -49,6 +66,11 @@ impl Default for JOttParams {
             time: fx_slot_float_param("Time", defs[1], FxType::Ott, false, 0, 1),
             in_gain: fx_slot_float_param("In Gain", defs[2], FxType::Ott, false, 0, 2),
             out_gain: fx_slot_float_param("Out Gain", defs[3], FxType::Ott, false, 0, 3),
+            upwd: fx_slot_float_param("Upward", eq_defs[0], FxType::Ott, true, 0, 0),
+            dnwd: fx_slot_float_param("Downward", eq_defs[1], FxType::Ott, true, 0, 1),
+            low_gain: fx_slot_float_param("Low Gain", eq_defs[2], FxType::Ott, true, 0, 2),
+            mid_gain: fx_slot_float_param("Mid Gain", eq_defs[3], FxType::Ott, true, 0, 3),
+            high_gain: fx_slot_float_param("High Gain", extra_defs[0], FxType::Ott, false, 1, 0),
         }
     }
 }
@@ -56,6 +78,7 @@ impl Default for JOttParams {
 pub struct JOttPlugin {
     pub params: Arc<JOttParams>,
     dsp: Box<[OttStereo; MAX_FX_STACK]>,
+    last_stack_count: usize,
     pub scope_ring: Arc<FxScopeRing>,
     scope_accum: FxScopeAccum,
 }
@@ -65,9 +88,22 @@ impl Default for JOttPlugin {
         Self {
             params: Arc::new(JOttParams::default()),
             dsp: Box::new(std::array::from_fn(|_| OttStereo::new(44_100.0))),
+            last_stack_count: 1,
             scope_ring: Arc::new(FxScopeRing::default()),
             scope_accum: FxScopeAccum::new(44_100.0),
         }
+    }
+}
+
+impl JOttPlugin {
+    #[inline]
+    fn sync_stack_count(&mut self, stack_count: usize) {
+        if stack_count > self.last_stack_count {
+            for stage in self.dsp[self.last_stack_count..stack_count].iter_mut() {
+                stage.reset();
+            }
+        }
+        self.last_stack_count = stack_count;
     }
 }
 
@@ -112,6 +148,7 @@ impl Plugin for JOttPlugin {
             stage.set_sample_rate(buffer_config.sample_rate);
             stage.reset();
         }
+        self.last_stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
         self.scope_accum.set_sample_rate(buffer_config.sample_rate);
         self.scope_accum.reset();
         true
@@ -121,6 +158,7 @@ impl Plugin for JOttPlugin {
         for stage in self.dsp.iter_mut() {
             stage.reset();
         }
+        self.last_stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
         self.scope_accum.reset();
     }
 
@@ -135,12 +173,20 @@ impl Plugin for JOttPlugin {
         }
         let enabled = self.params.enabled.value();
         let stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
+        self.sync_stack_count(stack_count);
         let p = [
             self.params.depth.value(),
             self.params.time.value(),
             self.params.in_gain.value(),
             self.params.out_gain.value(),
         ];
+        let eq = [
+            self.params.upwd.value(),
+            self.params.dnwd.value(),
+            self.params.low_gain.value(),
+            self.params.mid_gain.value(),
+        ];
+        let extra = [self.params.high_gain.value(), 0.0, 0.0, 0.0];
 
         for mut channel_samples in buffer.iter_samples() {
             let mut ch = channel_samples.iter_mut();
@@ -148,27 +194,41 @@ impl Plugin for JOttPlugin {
                 continue;
             };
             let (in_l, in_r) = (*s_l, *s_r);
-            let (out_l, out_r, act) = if enabled {
+            let (out_l, out_r, act, band_deltas) = if enabled {
                 let mut l = in_l;
                 let mut r = in_r;
                 let mut max_act = 0.0_f32;
+                let mut max_deltas = [0.0_f32; 3];
                 for stage in self.dsp.iter_mut().take(stack_count) {
-                    let (nl, nr, a) = stage.process(l, r, p);
+                    let (nl, nr, a) = stage.process(l, r, p, eq, extra);
                     l = nl;
                     r = nr;
                     if a > max_act {
                         max_act = a;
                     }
+                    let bd = stage.last_band_deltas();
+                    for (dst, src) in max_deltas.iter_mut().zip(bd.iter()) {
+                        if src.abs() >= dst.abs() {
+                            *dst = *src;
+                        }
+                    }
                 }
-                (l, r, max_act)
+                (l, r, max_act, max_deltas)
             } else {
-                (in_l, in_r, 0.0)
+                (in_l, in_r, 0.0, [0.0; 3])
             };
             *s_l = out_l;
             *s_r = out_r;
 
-            self.scope_accum
-                .push_stereo(in_l, in_r, out_l, out_r, act, &self.scope_ring);
+            self.scope_accum.push_stereo_with_bands(
+                in_l,
+                in_r,
+                out_l,
+                out_r,
+                act,
+                band_deltas,
+                &self.scope_ring,
+            );
         }
 
         ProcessStatus::Normal
@@ -209,7 +269,7 @@ mod tests {
         for (id, _, _) in params.param_map() {
             assert!(seen.insert(id.clone()), "Duplicate parameter ID: '{id}'");
         }
-        assert_eq!(seen.len(), 6);
+        assert_eq!(seen.len(), 11);
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
 
@@ -222,11 +282,34 @@ mod tests {
         assert_eq!(restored.serialize_fields().len(), serialized.len());
 
         let p = FxSlotParams::default_params_for_type(FxType::Ott);
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
         for _ in 0..512 {
-            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p);
+            let (l, r, act) = plugin.dsp[0].process(0.0, 0.0, p, eq, extra);
             assert_eq!(l, 0.0);
             assert_eq!(r, 0.0);
             assert_eq!(act, 0.0);
         }
+    }
+
+    #[test]
+    fn stack_reactivation_resets_stale_stage_state() {
+        let mut plugin = JOttPlugin::default();
+        let p = FxSlotParams::default_params_for_type(FxType::Ott);
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+
+        // Start at STK = 2, prime stage 1 with loud audio so its band deltas are non-zero
+        plugin.sync_stack_count(2);
+        for i in 0..2048 {
+            let x = (std::f32::consts::TAU * 500.0 * i as f32 / 44_100.0).sin() * 0.5;
+            let _ = plugin.dsp[1].process(x, x, p, eq, extra);
+        }
+        assert!(plugin.dsp[1].last_band_deltas()[1].abs() > 0.05);
+
+        // Drop stack 2 -> 1 then reactivate 1 -> 2 via production helper -> stage 1 resets cleanly
+        plugin.sync_stack_count(1);
+        plugin.sync_stack_count(2);
+        assert_eq!(plugin.dsp[1].last_band_deltas(), [0.0; 3]);
     }
 }

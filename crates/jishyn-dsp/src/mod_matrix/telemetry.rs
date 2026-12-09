@@ -17,6 +17,7 @@ pub struct FxScopeAccum {
     pre_peak: f32,
     post_peak: f32,
     activity: f32,
+    band_deltas: [f32; 3],
     sample_count: usize,
     samples_per_col: usize,
 }
@@ -39,6 +40,7 @@ impl FxScopeAccum {
             pre_peak: 0.0,
             post_peak: 0.0,
             activity: 0.0,
+            band_deltas: [0.0; 3],
             sample_count: 0,
             samples_per_col: Self::calc_samples_per_col(sample_rate),
         }
@@ -54,6 +56,7 @@ impl FxScopeAccum {
         self.pre_peak = 0.0;
         self.post_peak = 0.0;
         self.activity = 0.0;
+        self.band_deltas = [0.0; 3];
         self.sample_count = 0;
     }
 
@@ -74,17 +77,51 @@ impl FxScopeAccum {
     ) {
         let pre_peak = in_l.abs().max(in_r.abs());
         let post_peak = out_l.abs().max(out_r.abs());
-        self.push_peaks(pre_peak, post_peak, activity, ring);
+        self.push_peaks_with_bands(pre_peak, post_peak, activity, [0.0; 3], ring);
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_stereo_with_bands(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        out_l: f32,
+        out_r: f32,
+        activity: f32,
+        band_deltas: [f32; 3],
+        ring: &FxScopeRing,
+    ) {
+        let pre_peak = in_l.abs().max(in_r.abs());
+        let post_peak = out_l.abs().max(out_r.abs());
+        self.push_peaks_with_bands(pre_peak, post_peak, activity, band_deltas, ring);
     }
 
     #[inline]
     pub fn push_peaks(&mut self, pre_peak: f32, post_peak: f32, activity: f32, ring: &FxScopeRing) {
+        self.push_peaks_with_bands(pre_peak, post_peak, activity, [0.0; 3], ring);
+    }
+
+    #[inline]
+    pub fn push_peaks_with_bands(
+        &mut self,
+        pre_peak: f32,
+        post_peak: f32,
+        activity: f32,
+        band_deltas: [f32; 3],
+        ring: &FxScopeRing,
+    ) {
         self.pre_peak = self.pre_peak.max(pre_peak);
         self.post_peak = self.post_peak.max(post_peak);
         self.activity = self.activity.max(activity);
+        for (dst, src) in self.band_deltas.iter_mut().zip(band_deltas.iter()) {
+            if src.abs() >= dst.abs() {
+                *dst = *src;
+            }
+        }
         self.sample_count += 1;
         if self.sample_count >= self.samples_per_col {
-            ring.push(self.pre_peak, self.post_peak, self.activity);
+            ring.push_with_bands(self.pre_peak, self.post_peak, self.activity, self.band_deltas);
             self.reset();
         }
     }
@@ -96,6 +133,7 @@ pub struct FxScopeRing {
     post_peaks: [AtomicU32; FX_SCOPE_LEN],
     write_idx: AtomicU32,
     activity_bits: AtomicU32,
+    band_delta_bits: [AtomicU32; 3],
 }
 
 impl Default for FxScopeRing {
@@ -111,11 +149,23 @@ impl FxScopeRing {
             post_peaks: std::array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits())),
             write_idx: AtomicU32::new(0),
             activity_bits: AtomicU32::new(0.0_f32.to_bits()),
+            band_delta_bits: std::array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits())),
         }
     }
 
     #[inline]
     pub fn push(&self, pre_peak: f32, post_peak: f32, activity: f32) {
+        self.push_with_bands(pre_peak, post_peak, activity, [0.0; 3]);
+    }
+
+    #[inline]
+    pub fn push_with_bands(
+        &self,
+        pre_peak: f32,
+        post_peak: f32,
+        activity: f32,
+        band_deltas: [f32; 3],
+    ) {
         let idx = (self.write_idx.load(Ordering::Relaxed) as usize) % FX_SCOPE_LEN;
         self.pre_peaks[idx].store(pre_peak.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
         self.post_peaks[idx].store(post_peak.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
@@ -123,6 +173,9 @@ impl FxScopeRing {
             .store(((idx + 1) % FX_SCOPE_LEN) as u32, Ordering::Relaxed);
         self.activity_bits
             .store(activity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        for (slot, val) in self.band_delta_bits.iter().zip(band_deltas.iter()) {
+            slot.store(val.clamp(-1.0, 1.0).to_bits(), Ordering::Relaxed);
+        }
     }
 
     #[inline]
@@ -135,6 +188,14 @@ impl FxScopeRing {
         }
         self.activity_bits
             .store(0.0_f32.to_bits(), Ordering::Relaxed);
+        for slot in &self.band_delta_bits {
+            slot.store(0.0_f32.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    #[inline]
+    pub fn read_band_deltas(&self) -> [f32; 3] {
+        std::array::from_fn(|i| f32::from_bits(self.band_delta_bits[i].load(Ordering::Relaxed)))
     }
 
     pub fn read_snapshot(

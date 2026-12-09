@@ -97,10 +97,6 @@ pub fn paint_ott_scope(
     let ih = (bounds.h - 2.0 * pad_y).max(1.0);
     let mid_y = iy + ih * 0.5;
 
-    let depth = snap.eff_p[0].clamp(0.0, 1.0);
-    let pre_pk = snap.pre[FX_SCOPE_LEN - 1].clamp(0.0, 1.5);
-    let post_pk = snap.post[FX_SCOPE_LEN - 1].clamp(0.0, 1.5);
-
     let mut zero_line = vg::Path::new();
     zero_line.move_to(ix, mid_y);
     zero_line.line_to(ix + iw, mid_y);
@@ -119,11 +115,7 @@ pub fn paint_ott_scope(
         hi_accent,
     ];
     let band_w = (iw - 8.0 * dpx) / 3.0;
-    let band_deltas = [
-        (post_pk - pre_pk * 0.85) * depth,
-        (snap.activity * 0.8 - pre_pk * 0.45) * depth,
-        (post_pk * 0.9 - pre_pk * 0.65) * depth,
-    ];
+    let band_deltas = snap.ott_band_deltas;
     let slot_back = theme::vg_lerp(&pal.scope_bg, &pal.panel_bg, 0.35, 200);
     for (b, &base_rgb) in band_colors.iter().enumerate() {
         let bx = ix + (b as f32) * (band_w + 4.0 * dpx);

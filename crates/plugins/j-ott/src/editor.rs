@@ -1,12 +1,14 @@
 //! Standalone `J-OTT` Vizia editor built directly on `jishyn-ui` shared FX Unit views.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
-    build_four_knob_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
-    standalone_default_state, FourKnobUnitParams, StandaloneFxHeaderSpec, StandaloneFxUiData,
+    build_ott_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
+    standalone_default_state, FxSubTabHost, OttUnitParams, StandaloneFxHeaderSpec,
+    StandaloneFxUiData,
 };
 use jishyn_ui::scopes::FxSlotScopeSnapshot;
 use jishyn_ui::theme::ThemePalette;
@@ -34,7 +36,7 @@ pub fn default_state() -> Arc<ViziaState> {
 #[derive(Clone, Copy)]
 struct StandaloneOttParams;
 
-impl FourKnobUnitParams<JOttParams> for StandaloneOttParams {
+impl OttUnitParams<JOttParams> for StandaloneOttParams {
     fn enabled<'a>(&self, p: &'a JOttParams) -> &'a BoolParam {
         &p.enabled
     }
@@ -43,8 +45,26 @@ impl FourKnobUnitParams<JOttParams> for StandaloneOttParams {
             0 => &p.depth,
             1 => &p.time,
             2 => &p.in_gain,
-            _ => &p.out_gain,
+            3 => &p.out_gain,
+            4 => &p.upwd,
+            5 => &p.dnwd,
+            6 => &p.low_gain,
+            7 => &p.mid_gain,
+            _ => &p.high_gain,
         }
+    }
+}
+
+struct StandaloneOttTabHost {
+    subtab: AtomicBool,
+}
+
+impl FxSubTabHost for StandaloneOttTabHost {
+    fn is_subtab(&self) -> bool {
+        self.subtab.load(Ordering::Relaxed)
+    }
+    fn set_subtab(&self, subtab: bool) {
+        self.subtab.store(subtab, Ordering::Relaxed);
     }
 }
 
@@ -58,6 +78,9 @@ pub fn build_ott_ui(
     persist_settings: bool,
 ) {
     let p_body = params.clone();
+    let tab_host = Arc::new(StandaloneOttTabHost {
+        subtab: AtomicBool::new(false),
+    });
     build_standalone_fx_shell(
         cx,
         HEADER_SPEC,
@@ -70,13 +93,13 @@ pub fn build_ott_ui(
         move |cx| {
             let p_scope = p_body.clone();
             let ring = scope_ring.clone();
-            build_four_knob_fx_unit_body(
+            build_ott_fx_unit_body(
                 cx,
-                FxType::Ott,
-                [false, false, true, true],
                 StandaloneFxUiData::<JOttParams>::params,
+                StandaloneFxUiData::<JOttParams>::ui_rev,
                 p_body.clone(),
                 StandaloneOttParams,
+                tab_host.clone(),
                 None,
                 move || {
                     let mut pre = [0.0_f32; FX_SCOPE_LEN];
@@ -92,9 +115,16 @@ pub fn build_ott_ui(
                             p_scope.in_gain.value(),
                             p_scope.out_gain.value(),
                         ],
+                        eff_eq: [
+                            p_scope.upwd.value(),
+                            p_scope.dnwd.value(),
+                            p_scope.low_gain.value(),
+                            p_scope.mid_gain.value(),
+                        ],
                         pre,
                         post,
                         activity: act,
+                        ott_band_deltas: ring.read_band_deltas(),
                         ..FxSlotScopeSnapshot::default()
                     }
                 },

@@ -28,6 +28,9 @@ use self::modulation::DelayStereo;
 pub use self::diopser::{
     diopser_freq_hz, diopser_stage_count, evaluate_diopser_ripple, DIOPSER_STAGE_COUNTS,
 };
+pub use self::dynamics::{
+    ott_comp_depth_pct, ott_gain_db, ott_time_scale, ott_time_scale_to_norm,
+};
 pub use self::engine_pool::{ActiveFxEngine, FxEngineSwapQueue, FxRackOrder, FxSwapCommand};
 pub use self::limiter::{
     limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_lookahead_samples,
@@ -102,6 +105,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 struct FxBusState {
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
+    last_stack_count: [u8; NUM_FX_SLOTS],
     scope_accum: [FxScopeAccum; NUM_FX_SLOTS],
 }
 
@@ -115,6 +119,7 @@ impl FxBusState {
         Self {
             bus_idx,
             stages,
+            last_stack_count: [0; NUM_FX_SLOTS],
             scope_accum: [FxScopeAccum::new(sr); NUM_FX_SLOTS],
         }
     }
@@ -140,6 +145,7 @@ impl FxBusState {
         for accum in &mut self.scope_accum {
             accum.reset();
         }
+        self.last_stack_count = [0; NUM_FX_SLOTS];
     }
 
     /// Synchronously provisions all active engines for `bus` (call off the audio thread).
@@ -178,6 +184,7 @@ impl FxBusState {
     ) -> (f32, f32) {
         let pre_peak = l.abs().max(r.abs());
         let mut slot_activity = 0.0_f32;
+        let mut slot_band_deltas = [0.0_f32; 3];
 
         if slot.enabled && slot.fx_type != FxType::Off {
             let mut eff = [0.0_f32; 4];
@@ -190,7 +197,7 @@ impl FxBusState {
                 let eq_mod = mod_offsets
                     [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 4 + p).index()];
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
-                if slot.fx_type == FxType::Reverb {
+                if slot.fx_type == FxType::Reverb || slot.fx_type == FxType::Ott {
                     let extra_mod = mod_offsets
                         [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
                     eff_extra[p] = (slot.extra_params[p] + extra_mod).clamp(0.0, 1.0);
@@ -240,6 +247,15 @@ impl FxBusState {
             };
 
             let stack_count = (slot.stack as usize).clamp(1, MAX_FX_STACK);
+            let prev_stack = (self.last_stack_count[slot_idx] as usize).min(MAX_FX_STACK);
+            if stack_count > prev_stack {
+                for stage in &mut self.stages[slot_idx][prev_stack..stack_count] {
+                    if stage.fx_type() == slot.fx_type {
+                        stage.reset();
+                    }
+                }
+            }
+            self.last_stack_count[slot_idx] = stack_count as u8;
             let mut needs_provision = false;
             for stage in self.stages[slot_idx].iter_mut().take(stack_count) {
                 if stage.fx_type() == slot.fx_type {
@@ -256,6 +272,13 @@ impl FxBusState {
                     l = nl;
                     r = nr;
                     slot_activity = slot_activity.max(act);
+                    if let Some(bd) = stage.ott_band_deltas() {
+                        for (dst, src) in slot_band_deltas.iter_mut().zip(bd.iter()) {
+                            if src.abs() >= dst.abs() {
+                                *dst = *src;
+                            }
+                        }
+                    }
                 } else {
                     needs_provision = true;
                 }
@@ -263,14 +286,17 @@ impl FxBusState {
             if needs_provision {
                 swap_queue.mark_needs_provision(self.bus_idx, slot_idx);
             }
+        } else {
+            self.last_stack_count[slot_idx] = 0;
         }
 
         let post_peak = l.abs().max(r.abs());
         if let Some(tel) = telemetry {
-            self.scope_accum[slot_idx].push_peaks(
+            self.scope_accum[slot_idx].push_peaks_with_bands(
                 pre_peak,
                 post_peak,
                 slot_activity,
+                slot_band_deltas,
                 tel.fx_scope(self.bus_idx, slot_idx),
             );
         }
@@ -567,10 +593,16 @@ impl FxRackState {
             if b < NUM_FX_BUSES && s < NUM_FX_SLOTS && k < MAX_FX_STACK {
                 let prev_ty = self.buses[b].stages[s][k].fx_type();
                 let new_ty = cmd.engine.fx_type();
-                let old = std::mem::replace(&mut self.buses[b].stages[s][k], cmd.engine);
-                self.swap_queue.retire_engine(old);
-                if k == 0 && prev_ty != new_ty {
-                    if let Some(tel) = telemetry {
+                if prev_ty == new_ty && new_ty != FxType::Off {
+                    // Preserve active stage state (envelopes, delay lines) when growing `STK`.
+                    self.swap_queue.retire_engine(cmd.engine);
+                } else {
+                    let old = std::mem::replace(&mut self.buses[b].stages[s][k], cmd.engine);
+                    self.swap_queue.retire_engine(old);
+                    if k == 0
+                        && prev_ty != new_ty
+                        && let Some(tel) = telemetry
+                    {
                         tel.fx_scope(b, s).clear();
                     }
                 }

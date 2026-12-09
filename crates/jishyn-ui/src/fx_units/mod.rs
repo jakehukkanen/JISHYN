@@ -17,6 +17,7 @@ pub mod filter;
 pub mod formatters;
 pub mod limiter;
 pub mod multiband_dist;
+pub mod ott;
 pub mod params;
 pub mod phaser;
 pub mod reverb;
@@ -37,6 +38,7 @@ pub use limiter::{build_limiter_fx_unit_body, LimiterUnitParams};
 pub use multiband_dist::{
     build_multiband_dist_fx_unit_body, MultibandDistUnitParams, MultibandTabHost,
 };
+pub use ott::{build_ott_fx_unit_body, OttUnitParams};
 pub use params::{
     DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam, PhaserPolesParam,
     DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES, FX_FILTER_MODE_CATEGORIES,
@@ -83,6 +85,12 @@ pub fn fx_slot_param_label(
     }
     if is_eq {
         return match fx_ty {
+            FxType::Ott => match param_idx {
+                0 => "UPWD",
+                1 => "DNWD",
+                2 => "LOW",
+                _ => "MID",
+            },
             FxType::Chorus => match param_idx {
                 0 => "DELAY 2",
                 1 => "FEEDBK",
@@ -135,12 +143,21 @@ pub fn fx_slot_param_label(
 
     match fx_ty {
         FxType::Off => "--",
-        FxType::Ott => match param_idx {
-            0 => "DEPTH",
-            1 => "TIME",
-            2 => "IN GAIN",
-            _ => "OUT GN",
-        },
+        FxType::Ott => {
+            if mb_tab == 1 {
+                match param_idx {
+                    0 => "HIGH",
+                    _ => "--",
+                }
+            } else {
+                match param_idx {
+                    0 => "DEPTH",
+                    1 => "TIME",
+                    2 => "IN GAIN",
+                    _ => "OUT GN",
+                }
+            }
+        }
         FxType::Distortion => match param_idx {
             0 => "BIAS",
             1 => "DRIVE",

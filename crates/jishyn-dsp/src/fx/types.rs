@@ -290,6 +290,8 @@ impl FxSlotParams {
     /// Default normalized secondary `[P5, P6, P7, P8]` (`EQ` / `MOD` / `LFO` / `ADV`) knob positions for `fx_type`.
     pub const fn default_eq_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            // OTT BANDS: Upwd 100% (0.50), Dnwd 100% (0.50), Low 0 dB (0.50), Mid 0 dB (0.50)
+            FxType::Ott => [0.50, 0.50, 0.50, 0.50],
             // Chorus TONE: Delay 2 ~8.1 ms (0.83), Feedback 0% (0.0), Low Cut 20 Hz (0.0), High Cut 20 kHz (1.0)
             FxType::Chorus => [0.83, 0.0, 0.0, 1.0],
             // Delay EQ: Low Cut 20 Hz (0.0), High Cut ~8.5 kHz (0.77), Ping-Pong 0% (0.0), Width 100% (0.5)
@@ -313,6 +315,8 @@ impl FxSlotParams {
     /// Default normalized extended `[P9, P10, P11, P12]` parameters for `fx_type` (e.g. `Reverb` `TANK`).
     pub const fn default_extra_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            // OTT BANDS: High 0 dB (0.50)
+            FxType::Ott => [0.50, 0.0, 0.0, 0.0],
             // Reverb TANK: Diffuse 65%, Mod 25%, Lo Damp 15%, Hi Damp ~7.1 kHz (0.72)
             FxType::Reverb => [0.65, 0.25, 0.15, 0.72],
             _ => [0.0; 4],
