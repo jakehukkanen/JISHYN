@@ -25,6 +25,7 @@
   - `rustfmt --edition 2024 --check <new-rs-files>`
   - `cargo clippy --offline --workspace --all-targets -- -D warnings -A semicolon_in_expressions_from_macros -A semicolon_in_expressions_from_non_local_macros -A clippy::collapsible_if -A clippy::collapsible_match -A clippy::clone_on_copy -A clippy::field_reassign_with_default -A clippy::too_many_arguments -A clippy::type_complexity`
   - `cargo test --offline --workspace`, `cargo xtask bundle-all --release --offline`
+- **`pluginchamber` Gate (Linux Podman & macOS Docker/OrbStack/Podman):** Required whenever UI or plugin runtime behavior changes: `./scripts/dev-container.sh bundle-inspect --all && ./scripts/dev-container.sh chamber-scenarios` (plus targeted `chamber-mcp`/scenario checks per `.agents/skills/pluginchamber/SKILL.md`). macOS `preview.rs` is a quick local visual aid only—never a substitute.
 
 ## Scoped Rules & On-Demand Docs
 
@@ -32,4 +33,4 @@
 - **Editing Vizia UI / themes / widgets:** `.agents/rules/vizia-ui.md` (auto-loaded by glob; read directly if outside Antigravity)
 - **Editing DSP / params / presets:** `.agents/rules/dsp-rt.md` (auto-loaded by glob; read directly if outside Antigravity)
 - **Redesigning or extracting an FX Unit:** Read `docs/FX_UNIT_SPEC.md` (and use the `standalone-fx` skill)
-- **Visual / runtime verification (`pluginchamber`, `bundle-inspect`, macOS `preview.rs`):** Use the `pluginchamber` skill (`.agents/skills/pluginchamber/SKILL.md`)
+- **Visual / runtime verification (`pluginchamber`, `bundle-inspect`, `chamber-scenarios`):** Use the `pluginchamber` skill (`.agents/skills/pluginchamber/SKILL.md`)
