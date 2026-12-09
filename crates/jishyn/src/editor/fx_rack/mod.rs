@@ -20,6 +20,7 @@ use super::{theme, tokens, UiData, UiEvent};
 use crate::{FxBusTopologyParam, JishynPluginParams};
 
 mod adapters;
+pub(super) mod convolution_ops;
 mod header;
 pub(super) mod slot_ops;
 

@@ -319,6 +319,7 @@ pub fn build_convolution_ui(
     let tab_host = Arc::new(StandaloneSubTabHost {
         is_eq: AtomicBool::new(initial_eq_tab),
     });
+    let bank_sync = conv_bank.clone();
     let ir_host = Arc::new(StandaloneConvolutionIrHost::new(params.clone(), conv_bank));
 
     build_standalone_fx_shell(
@@ -331,6 +332,17 @@ pub fn build_convolution_ui(
         initial_scale_pct,
         persist_settings,
         move |cx| {
+            // 60 Hz zero-child Binding observing ConvolutionBank::ui_rev so async IR loads
+            // (including Load IR... dialog and SIZE/DECAY re-prep) refresh label + length live.
+            let b_sync = bank_sync.clone();
+            Binding::new(
+                cx,
+                StandaloneFxUiData::<JConvolutionParams>::params.map(move |_| b_sync.ui_rev()),
+                |cx, _| {
+                    cx.emit(UiKitEvent::ModValChanged);
+                },
+            );
+
             let p_sc = p_scope.clone();
             let b_sc = bank_scope.clone();
             let ring_sc = scope_ring.clone();
@@ -338,6 +350,7 @@ pub fn build_convolution_ui(
                 cx,
                 StandaloneFxUiData::<JConvolutionParams>::params,
                 StandaloneFxUiData::<JConvolutionParams>::ui_rev,
+                StandaloneFxUiData::<JConvolutionParams>::val_rev,
                 StandaloneFxUiData::<JConvolutionParams>::ui_rev,
                 p_body.clone(),
                 gui_context.clone(),

@@ -67,6 +67,7 @@ pub(crate) struct ModUiState {
     last_external_sync_rev: AtomicU64,
     preset_dirty_rev: AtomicU64,
     last_preset_dirty_rev: AtomicU64,
+    last_conv_ui_rev: AtomicU64,
     drag_scroll_tick: AtomicU64,
     external_dirs_dirty: AtomicBool,
     pending_preset_saved: Mutex<Option<(String, Option<std::path::PathBuf>)>>,
@@ -123,6 +124,7 @@ impl ModUiState {
             last_external_sync_rev: AtomicU64::new(0),
             preset_dirty_rev: AtomicU64::new(0),
             last_preset_dirty_rev: AtomicU64::new(0),
+            last_conv_ui_rev: AtomicU64::new(0),
             drag_scroll_tick: AtomicU64::new(0),
             external_dirs_dirty: AtomicBool::new(false),
             pending_preset_saved: Mutex::new(None),
@@ -148,8 +150,16 @@ impl ModUiState {
     }
 
     pub fn with_conv_bank(mut self, conv_bank: Arc<jishyn_dsp::ConvolutionBank>) -> Self {
+        self.last_conv_ui_rev
+            .store(conv_bank.ui_rev(), Ordering::Relaxed);
         self.conv_bank = conv_bank;
         self
+    }
+
+    pub fn poll_conv_ui_changed(&self) -> bool {
+        let cur = self.conv_bank.ui_rev();
+        let prev = self.last_conv_ui_rev.swap(cur, Ordering::AcqRel);
+        cur != prev
     }
 
     pub fn set_impulses_tree(&self, tree: crate::presets::DirectoryTree) {
@@ -523,6 +533,7 @@ impl ModUiState {
             preset_dirty_rev: self.preset_dirty_rev.load(Ordering::Acquire),
             enabled_mask: Self::compute_enabled_mask(&self.params),
             drag_scroll_tick: self.drag_scroll_tick.load(Ordering::Relaxed),
+            conv_ui_rev: self.conv_bank.ui_rev(),
             #[cfg(feature = "ui-inspector")]
             inspector_req_tick: self.poll_inspector_tick(),
         }
@@ -1157,6 +1168,7 @@ pub(crate) struct FrameSyncToken {
     pub preset_dirty_rev: u64,
     pub enabled_mask: u64,
     pub drag_scroll_tick: u64,
+    pub conv_ui_rev: u64,
     #[cfg(feature = "ui-inspector")]
     pub inspector_req_tick: u64,
 }
@@ -1216,6 +1228,9 @@ pub(crate) fn mount_ui_frame_sync(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             }
             if mod_ui.poll_preset_dirty_changed() {
                 cx.emit(UiEvent::PresetDirtyChanged);
+            }
+            if mod_ui.poll_conv_ui_changed() {
+                cx.emit(UiEvent::ModValChanged);
             }
             if let Some((scroll_entity, dy)) =
                 mod_ui.fx_drag.edge_scroll_target(cx.scale_factor())

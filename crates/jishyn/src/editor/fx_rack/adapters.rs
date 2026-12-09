@@ -830,6 +830,7 @@ pub(super) fn build_fx_unit_body(
                         cx,
                         UiData::params,
                         UiData::mod_ui_rev,
+                        UiData::mod_val_rev,
                         UiData::impulses_dir_rev,
                         p_unit,
                         g_unit,

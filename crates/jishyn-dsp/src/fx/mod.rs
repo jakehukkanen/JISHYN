@@ -584,6 +584,11 @@ impl FxRackState {
         Arc::clone(&self.conv_bank)
     }
 
+    #[inline]
+    pub fn convolution_bank_ref(&self) -> &ConvolutionBank {
+        &self.conv_bank
+    }
+
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(1_000.0);
         self.sample_rate = sr;

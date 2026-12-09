@@ -167,20 +167,18 @@ impl ConvLoaderWorker {
                         .unwrap_or_default();
 
                     if path_str.is_empty() {
-                        if last_prepared.is_some() {
-                            conv_bank.set_slot_impulse(0, None);
+                        if last_prepared.is_some() && conv_bank.set_slot_impulse(0, None) {
                             last_prepared = None;
                             cached_path.clear();
                             cached_raw = None;
                         }
                     } else {
-                        let prep_key = ImpulsePrepKey::new(
-                            params.size.value(),
-                            params.decay.value(),
-                            params.reverse.value(),
-                            params.normalize.value(),
-                            sr,
-                        );
+                        let size_norm = params.size.value();
+                        let decay_norm = params.decay.value();
+                        let reverse = params.reverse.value();
+                        let normalize = params.normalize.value();
+                        let prep_key =
+                            ImpulsePrepKey::new(size_norm, decay_norm, reverse, normalize, sr);
                         let unchanged = last_prepared
                             .as_ref()
                             .is_some_and(|(p, k)| *p == path_str && *k == prep_key);
@@ -191,20 +189,17 @@ impl ConvLoaderWorker {
                                     .and_then(|resolved| RawImpulse::load_wav(&resolved).ok())
                                     .map(Arc::new);
                             }
-                            if let Some(ref raw) = cached_raw {
+                            let pushed = if let Some(ref raw) = cached_raw {
                                 let ir = PreparedImpulse::prepare(
-                                    raw,
-                                    sr,
-                                    params.size.value(),
-                                    params.decay.value(),
-                                    params.reverse.value(),
-                                    params.normalize.value(),
+                                    raw, sr, size_norm, decay_norm, reverse, normalize,
                                 );
-                                conv_bank.set_slot_impulse(0, Some(Arc::new(ir)));
+                                conv_bank.set_slot_impulse(0, Some(Arc::new(ir)))
                             } else {
-                                conv_bank.set_slot_impulse(0, None);
+                                conv_bank.set_slot_impulse(0, None)
+                            };
+                            if pushed {
+                                last_prepared = Some((path_str, prep_key));
                             }
-                            last_prepared = Some((path_str, prep_key));
                         }
                     }
 

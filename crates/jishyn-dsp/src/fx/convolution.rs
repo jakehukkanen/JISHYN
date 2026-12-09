@@ -561,7 +561,8 @@ pub struct ConvolutionBank {
     garbage_ring: LockFreeRing<Arc<PreparedImpulse>>,
     cmd_producer_lock: Mutex<()>,
     garbage_consumer_lock: Mutex<()>,
-    has_pending: AtomicBool,
+    sync_requested: AtomicBool,
+    ui_rev: AtomicU64,
     ui_info: Mutex<Vec<ConvolutionUiInfo>>,
 }
 
@@ -574,7 +575,8 @@ impl ConvolutionBank {
             garbage_ring: LockFreeRing::new(),
             cmd_producer_lock: Mutex::new(()),
             garbage_consumer_lock: Mutex::new(()),
-            has_pending: AtomicBool::new(false),
+            sync_requested: AtomicBool::new(false),
+            ui_rev: AtomicU64::new(0),
             ui_info: Mutex::new(vec![ConvolutionUiInfo::default(); n]),
         }
     }
@@ -582,6 +584,30 @@ impl ConvolutionBank {
     #[inline]
     pub fn num_slots(&self) -> usize {
         self.num_slots
+    }
+
+    /// Signals the background convolution loader/provisioning thread to wake and resync slots.
+    #[inline]
+    pub fn request_sync(&self) {
+        self.sync_requested.store(true, Ordering::Release);
+    }
+
+    /// Wait-free predicate polled by the audio thread to wake a parked provisioning worker.
+    #[inline]
+    pub fn has_sync_request(&self) -> bool {
+        self.sync_requested.load(Ordering::Acquire)
+    }
+
+    /// Atomically clears and returns whether a convolution sync was requested.
+    #[inline]
+    pub fn take_sync_request(&self) -> bool {
+        self.sync_requested.swap(false, Ordering::AcqRel)
+    }
+
+    /// Monotonic revision counter bumped whenever any slot's prepared impulse changes.
+    #[inline]
+    pub fn ui_rev(&self) -> u64 {
+        self.ui_rev.load(Ordering::Acquire)
     }
 
     /// Non-RT: drains and drops any `Arc<PreparedImpulse>` retired by the audio thread.
@@ -594,29 +620,48 @@ impl ConvolutionBank {
     }
 
     /// Non-RT: installs a new `PreparedImpulse` (or `None` to clear) for `slot_flat`.
-    pub fn set_slot_impulse(&self, slot_flat: usize, impulse: Option<Arc<PreparedImpulse>>) {
+    /// Returns `true` if queued for the audio thread, or `false` if the command ring is full
+    /// (in which case `sync_requested` is set so the caller/worker retries).
+    pub fn set_slot_impulse(
+        &self,
+        slot_flat: usize,
+        impulse: Option<Arc<PreparedImpulse>>,
+    ) -> bool {
         if slot_flat >= self.num_slots {
-            return;
+            return false;
         }
         self.drain_garbage();
-        if let Ok(mut infos) = self.ui_info.lock() {
-            if let Some(info) = infos.get_mut(slot_flat) {
-                if let Some(ref ir) = impulse {
-                    info.has_ir = true;
-                    info.name = ir.name.clone();
-                    info.duration_secs = ir.duration_secs;
-                    info.waveform_env = ir.waveform_env;
-                    info.prep_key = Some(ir.prep_key);
-                } else {
-                    *info = ConvolutionUiInfo::default();
+        let next_info = if let Some(ref ir) = impulse {
+            ConvolutionUiInfo {
+                has_ir: true,
+                name: ir.name.clone(),
+                duration_secs: ir.duration_secs,
+                waveform_env: ir.waveform_env,
+                prep_key: Some(ir.prep_key),
+            }
+        } else {
+            ConvolutionUiInfo::default()
+        };
+
+        let pushed = if let Ok(_g) = self.cmd_producer_lock.lock() {
+            self.cmd_ring
+                .try_push(ImpulseSwapCmd { slot_flat, impulse })
+                .is_ok()
+        } else {
+            false
+        };
+
+        if pushed {
+            if let Ok(mut infos) = self.ui_info.lock() {
+                if let Some(info) = infos.get_mut(slot_flat) {
+                    *info = next_info;
                 }
             }
-        }
-        if let Ok(_g) = self.cmd_producer_lock.lock() {
-            let _ = self
-                .cmd_ring
-                .try_push(ImpulseSwapCmd { slot_flat, impulse });
-            self.has_pending.store(true, Ordering::Release);
+            self.ui_rev.fetch_add(1, Ordering::Release);
+            true
+        } else {
+            self.request_sync();
+            false
         }
     }
 
@@ -633,12 +678,8 @@ impl ConvolutionBank {
     /// `rt_slots` and retires displaced `Arc<PreparedImpulse>`s to `garbage_ring`.
     #[inline]
     pub fn poll_rt(&self, rt_slots: &mut [Option<Arc<PreparedImpulse>>]) {
-        if !self.has_pending.load(Ordering::Acquire) {
-            return;
-        }
         while self.garbage_ring.has_space() {
             let Some(cmd) = self.cmd_ring.try_pop() else {
-                self.has_pending.store(false, Ordering::Release);
                 return;
             };
             if let Some(dst) = rt_slots.get_mut(cmd.slot_flat) {
@@ -693,6 +734,7 @@ pub struct ConvolutionStereo {
     predelay_buf: [Vec<f32>; 2],
     predelay_write: usize,
     predelay_smoothed: f32,
+    predelay_smooth_coeff: f32,
 
     // Wet-path Butterworth 2nd-order HPF / LPF.
     hp: [Biquad; 2],
@@ -763,6 +805,7 @@ impl ConvolutionStereo {
             ],
             predelay_write: 0,
             predelay_smoothed: 0.0,
+            predelay_smooth_coeff: 1.0 - (-1.0 / (0.0025 * sr)).exp(),
             hp: [Biquad::default(); 2],
             lp: [Biquad::default(); 2],
             last_lo_cut_hz: -1.0,
@@ -796,6 +839,7 @@ impl ConvolutionStereo {
         let sr = sample_rate.max(1_000.0);
         self.sample_rate = sr;
         self.xfade_total_samples = ((sr * 0.020).round() as u32).max(16);
+        self.predelay_smooth_coeff = 1.0 - (-1.0 / (0.0025 * sr)).exp();
         let needed = Self::max_t2_parts_for_sr(sr);
         if needed > self.t2_max_parts {
             self.t2_max_parts = needed;
@@ -1109,11 +1153,12 @@ impl ConvolutionStereo {
 
         let target_pd = (conv_predelay_ms(p[2]) * 0.001 * self.sample_rate)
             .clamp(0.0, (MAX_PREDELAY_SAMPLES - 2) as f32);
-        // Smooth pre-delay only when it changes noticeably to preserve exact integer impulse alignment.
+        // Smooth pre-delay with a sample-rate-invariant ~2.5 ms time constant.
         if (target_pd - self.predelay_smoothed).abs() < 0.01 {
             self.predelay_smoothed = target_pd;
         } else {
-            self.predelay_smoothed += (target_pd - self.predelay_smoothed) * 0.01;
+            self.predelay_smoothed +=
+                (target_pd - self.predelay_smoothed) * self.predelay_smooth_coeff;
         }
 
         let idle_limit = (ir.length_samples as u32)

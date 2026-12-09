@@ -567,30 +567,11 @@ impl Model for UiData {
                 meta.consume();
             }
             UiEvent::PickImpulsesDir => {
-                let mod_ui = self.mod_ui.clone();
-                let start_dir = crate::presets::JishynConfig::load().impulses_dir;
-                std::thread::spawn(move || {
-                    let mut dlg = rfd::FileDialog::new();
-                    if let Some(dir) = start_dir.filter(|s| !s.trim().is_empty()) {
-                        dlg = dlg.set_directory(dir);
-                    }
-                    if let Some(folder) = dlg.pick_folder() {
-                        let mut cfg = crate::presets::JishynConfig::load();
-                        cfg.impulses_dir = Some(folder.to_string_lossy().into_owned());
-                        let _ = cfg.save();
-                        mod_ui.notify_external_sync(None);
-                    }
-                });
+                fx_rack::convolution_ops::pick_impulses_dir(self);
                 meta.consume();
             }
             UiEvent::ClearImpulsesDir => {
-                let mut cfg = crate::presets::JishynConfig::load();
-                cfg.impulses_dir = None;
-                let _ = cfg.save();
-                self.impulses_dir_display = "(Not Set)".to_string();
-                self.mod_ui.set_expanded_ir_folder(None);
-                self.refresh_impulses_cache(None);
-                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
+                fx_rack::convolution_ops::clear_impulses_dir(self);
                 meta.consume();
             }
             UiEvent::RescanDirectories => {
@@ -611,94 +592,27 @@ impl Model for UiData {
                 meta.consume();
             }
             UiEvent::ToggleIrFolder(folder) => {
-                let cur = self.mod_ui.expanded_ir_folder_snapshot();
-                let next = if cur.as_deref() == Some(folder.as_str()) {
-                    folder.rsplit_once('/').map(|(p, _)| p.to_string())
-                } else {
-                    Some(folder.clone())
-                };
-                self.mod_ui.set_expanded_ir_folder(next);
-                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
+                fx_rack::convolution_ops::toggle_ir_folder(self, folder);
                 meta.consume();
             }
             UiEvent::OpenIrFolder(folder) => {
-                if self.mod_ui.expanded_ir_folder_snapshot().as_deref() != Some(folder.as_str()) {
-                    self.mod_ui.set_expanded_ir_folder(Some(folder.clone()));
-                    self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
-                }
+                fx_rack::convolution_ops::open_ir_folder(self, folder);
                 meta.consume();
             }
             UiEvent::SetConvIr(bus_idx, slot_idx, path_str) => {
-                let key = crate::conv_slot_key(*bus_idx, *slot_idx);
-                if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
-                    if path_str.trim().is_empty() {
-                        guard.remove(&key);
-                    } else {
-                        guard.insert(key, path_str.clone());
-                    }
-                }
-                self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+                fx_rack::convolution_ops::set_conv_ir(self, *bus_idx, *slot_idx, path_str);
                 meta.consume();
             }
             UiEvent::ClearConvIr(bus_idx, slot_idx) => {
-                let key = crate::conv_slot_key(*bus_idx, *slot_idx);
-                if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
-                    guard.remove(&key);
-                }
-                let flat = *bus_idx * jishyn_dsp::NUM_FX_SLOTS + *slot_idx;
-                self.mod_ui.conv_bank.set_slot_impulse(flat, None);
-                self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+                fx_rack::convolution_ops::clear_conv_ir(self, *bus_idx, *slot_idx);
                 meta.consume();
             }
             UiEvent::BrowseConvIr(bus_idx, slot_idx) => {
-                let b = *bus_idx;
-                let s = *slot_idx;
-                let params = self.params.clone();
-                let mod_ui = self.mod_ui.clone();
-                let start_dir = crate::presets::JishynConfig::load().impulses_dir;
-                std::thread::spawn(move || {
-                    let mut dlg = rfd::FileDialog::new().add_filter("WAV Impulse", &["wav", "WAV"]);
-                    if let Some(dir) = start_dir.filter(|d| !d.trim().is_empty()) {
-                        dlg = dlg.set_directory(dir);
-                    }
-                    if let Some(file) = dlg.pick_file() {
-                        let key = crate::conv_slot_key(b, s);
-                        if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-                            guard.insert(key, file.to_string_lossy().into_owned());
-                        }
-                        mod_ui.notify_external_sync(None);
-                    }
-                });
+                fx_rack::convolution_ops::browse_conv_ir(self, *bus_idx, *slot_idx);
                 meta.consume();
             }
             UiEvent::StepConvIr(bus_idx, slot_idx, delta) => {
-                let tree = self.mod_ui.impulses_tree_snapshot();
-                let flat_entries = crate::presets::flatten_directory_tree(&tree);
-                if !flat_entries.is_empty() {
-                    let key = crate::conv_slot_key(*bus_idx, *slot_idx);
-                    let cur_path = self
-                        .params
-                        .fx_conv_ir_paths
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.get(&key).cloned());
-                    let cur_idx = cur_path.as_deref().and_then(|p| {
-                        flat_entries
-                            .iter()
-                            .position(|e| e.path.to_string_lossy() == p)
-                    });
-                    let len = flat_entries.len() as isize;
-                    let next_idx = match cur_idx {
-                        Some(idx) => (idx as isize + *delta as isize).rem_euclid(len) as usize,
-                        None if *delta >= 0 => 0,
-                        None => (len - 1) as usize,
-                    };
-                    let next_path = flat_entries[next_idx].path.to_string_lossy().into_owned();
-                    if let Ok(mut guard) = self.params.fx_conv_ir_paths.lock() {
-                        guard.insert(key, next_path);
-                    }
-                    self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
-                }
+                fx_rack::convolution_ops::step_conv_ir(self, *bus_idx, *slot_idx, *delta);
                 meta.consume();
             }
             UiEvent::ToggleWtFolder(folder) => {

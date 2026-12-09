@@ -508,6 +508,12 @@ pub(crate) fn add_fx_at(
     let setter = ParamSetter::new(gui_context);
     write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot_idx], val, true);
     clear_mod_routes_for_slot(params, bus, slot_idx);
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        guard.remove(&crate::conv_slot_key(bus, slot_idx));
+    }
+    mod_ui
+        .conv_bank
+        .set_slot_impulse(bus * NUM_FX_SLOTS + slot_idx, None);
     mod_ui.set_fx_eq_subtab(bus, slot_idx, false);
     mod_ui.set_fx_mb_tab(bus, slot_idx, 0);
     mod_ui.set_fx_collapsed(bus, slot_idx, false);
@@ -516,6 +522,9 @@ pub(crate) fn add_fx_at(
     mod_ui
         .fx_swap_queue
         .provision_slot(bus, slot_idx, FxType::from(val), 1);
+    if val == FxTypeParam::Convolution {
+        mod_ui.conv_bank.request_sync();
+    }
     Some(slot_idx)
 }
 
@@ -535,12 +544,21 @@ pub(crate) fn replace_fx_slot(
     let slot_params = &params.fx_bus_slots(bus)[slot];
     write_slot_defaults_for_type(&setter, slot_params, val, true);
     clear_mod_routes_for_slot(params, bus, slot);
+    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
+        guard.remove(&crate::conv_slot_key(bus, slot));
+    }
+    mod_ui
+        .conv_bank
+        .set_slot_impulse(bus * NUM_FX_SLOTS + slot, None);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
     mod_ui.set_fx_mb_tab(bus, slot, 0);
     mod_ui.set_fx_collapsed(bus, slot, false);
     mod_ui
         .fx_swap_queue
         .provision_slot(bus, slot, FxType::from(val), 1);
+    if val == FxTypeParam::Convolution {
+        mod_ui.conv_bank.request_sync();
+    }
 }
 
 /// Resets an existing FX unit's parameters back to defaults for its current `FxType`.
@@ -674,6 +692,9 @@ pub(crate) fn move_fx_across_lanes(
     mod_ui
         .fx_swap_queue
         .provision_slot(from_bus, from_slot, FxType::Off, 0);
+    if ty == FxType::Convolution {
+        mod_ui.conv_bank.request_sync();
+    }
     Some(dst_slot)
 }
 
@@ -718,6 +739,9 @@ pub(crate) fn duplicate_fx_unit(
     params.fx_rack_order.store_value(order);
 
     mod_ui.fx_swap_queue.provision_slot(to_bus, dst_slot, ty, stk);
+    if ty == FxType::Convolution {
+        mod_ui.conv_bank.request_sync();
+    }
     Some(dst_slot)
 }
 

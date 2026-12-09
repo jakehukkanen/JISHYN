@@ -64,6 +64,7 @@ impl FxProvisionWorker {
 
                     // Sync active Convolution slots (loads/caches raw WAVs, re-prepares on
                     // SIZE/DECAY/REV/NORM/sample-rate changes, and drains retired Arcs off-RT).
+                    let _ = conv_bank.take_sync_request();
                     let sr = swap_queue.sample_rate();
                     let mut has_active_conv = false;
                     let ir_paths_snapshot = params
@@ -78,8 +79,9 @@ impl FxProvisionWorker {
                             let flat = bus * NUM_FX_SLOTS + slot;
                             let fx_type = FxType::from(slot_params.fx_type.value());
                             if fx_type != FxType::Convolution {
-                                if prepared[flat].is_some() {
-                                    conv_bank.set_slot_impulse(flat, None);
+                                if prepared[flat].is_some()
+                                    && conv_bank.set_slot_impulse(flat, None)
+                                {
                                     prepared[flat] = None;
                                     did_work = true;
                                 }
@@ -93,20 +95,20 @@ impl FxProvisionWorker {
                                 .unwrap_or("")
                                 .trim();
                             if path_str.is_empty() {
-                                if prepared[flat].is_some() {
-                                    conv_bank.set_slot_impulse(flat, None);
+                                if prepared[flat].is_some()
+                                    && conv_bank.set_slot_impulse(flat, None)
+                                {
                                     prepared[flat] = None;
                                     did_work = true;
                                 }
                                 continue;
                             }
-                            let prep_key = ImpulsePrepKey::new(
-                                slot_params.p1.value(),
-                                slot_params.p2.value(),
-                                slot_params.conv_reverse.value(),
-                                slot_params.conv_normalize.value(),
-                                sr,
-                            );
+                            let size_norm = slot_params.p1.value();
+                            let decay_norm = slot_params.p2.value();
+                            let reverse = slot_params.conv_reverse.value();
+                            let normalize = slot_params.conv_normalize.value();
+                            let prep_key =
+                                ImpulsePrepKey::new(size_norm, decay_norm, reverse, normalize, sr);
                             let already_matches = prepared[flat]
                                 .as_ref()
                                 .is_some_and(|(p, k)| p == path_str && *k == prep_key);
@@ -137,22 +139,23 @@ impl FxProvisionWorker {
                                 let ir = PreparedImpulse::prepare(
                                     &raw,
                                     sr,
-                                    slot_params.p1.value(),
-                                    slot_params.p2.value(),
-                                    slot_params.conv_reverse.value(),
-                                    slot_params.conv_normalize.value(),
+                                    size_norm,
+                                    decay_norm,
+                                    reverse,
+                                    normalize,
                                 );
-                                conv_bank.set_slot_impulse(flat, Some(Arc::new(ir)));
-                                prepared[flat] = Some((path_str.to_string(), prep_key));
-                            } else {
-                                conv_bank.set_slot_impulse(flat, None);
+                                if conv_bank.set_slot_impulse(flat, Some(Arc::new(ir))) {
+                                    prepared[flat] = Some((path_str.to_string(), prep_key));
+                                }
+                            } else if conv_bank.set_slot_impulse(flat, None) {
                                 prepared[flat] = Some((path_str.to_string(), prep_key));
                             }
                         }
                     }
                     conv_bank.drain_garbage();
 
-                    if !did_work && !stop_bg.load(Ordering::Acquire) {
+                    if !did_work && !conv_bank.has_sync_request() && !stop_bg.load(Ordering::Acquire)
+                    {
                         if has_active_conv {
                             std::thread::park_timeout(Duration::from_millis(25));
                         } else {
@@ -316,6 +319,7 @@ impl JishynPlugin {
                         self.last_preset_load_epoch = epoch;
                         self.engine.reset();
                         self.engine.fx_swap_queue().set_applied_epoch(epoch);
+                        self.engine.convolution_bank_ref().request_sync();
                         self.preset_transition = PresetTransition::FadingIn {
                             pos: 0,
                             len: self.preset_fade_samples,
@@ -714,7 +718,10 @@ impl Plugin for JishynPlugin {
         }
 
         // Wake dedicated provisioning thread for any slot whose type/stack changed via host automation
-        if self.engine.fx_swap_queue().has_pending_provision() {
+        // or whenever a Convolution IR load/sync was requested from UI/preset load.
+        if self.engine.fx_swap_queue().has_pending_provision()
+            || self.engine.convolution_bank_ref().has_sync_request()
+        {
             if let Some(ref worker) = self.provision_worker {
                 worker.wake();
             }

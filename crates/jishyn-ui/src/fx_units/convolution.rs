@@ -60,10 +60,11 @@ pub trait ConvolutionIrHost: Send + Sync + 'static {
 /// Shared `Convolution` FX Unit body (`80 px` scope + `20 px` IR strip + `20 px` toggle strip +
 /// `18 px` `MAIN | EQ` tab bar + equidistant `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
-pub fn build_convolution_fx_unit_body<L, R, D, Params, U, FScope>(
+pub fn build_convolution_fx_unit_body<L, R, V, D, Params, U, FScope>(
     cx: &mut Context,
     params_lens: L,
     ui_rev_lens: R,
+    val_rev_lens: V,
     dir_rev_lens: D,
     params: Arc<Params>,
     gui_context: Arc<dyn GuiContext>,
@@ -76,6 +77,7 @@ pub fn build_convolution_fx_unit_body<L, R, D, Params, U, FScope>(
 ) where
     L: Lens<Target = Arc<Params>> + Clone,
     R: Lens<Target = u64> + Clone,
+    V: Lens<Target = u64> + Clone,
     D: Lens<Target = u64> + Clone,
     Params: Send + Sync + 'static,
     U: ConvolutionUnitParams<Params>,
@@ -86,11 +88,11 @@ pub fn build_convolution_fx_unit_body<L, R, D, Params, U, FScope>(
     let eq_defs = jishyn_dsp::FxSlotParams::default_eq_params_for_type(FxType::Convolution);
 
     let ir_strip_host = ir_host.clone();
-    let ir_strip_rev = ui_rev_lens.clone();
+    let ir_strip_val_rev = val_rev_lens.clone();
     let ir_strip_dir = dir_rev_lens;
 
     let toggle_ir_host = ir_host;
-    let toggle_rev = ui_rev_lens.clone();
+    let toggle_val_rev = val_rev_lens;
     let toggle_params = params.clone();
     let toggle_gui = gui_context;
     let toggle_lens = params_lens.clone();
@@ -119,7 +121,7 @@ pub fn build_convolution_fx_unit_body<L, R, D, Params, U, FScope>(
             let h_step = ir_strip_host.clone();
             let h_trig = ir_strip_host.clone();
             let h_pop = ir_strip_host.clone();
-            let rev_trig = ir_strip_rev.clone();
+            let rev_trig = ir_strip_val_rev.clone();
             let dir_pop = ir_strip_dir.clone();
             ScrollDropdown::new(
                 cx,
@@ -247,7 +249,7 @@ pub fn build_convolution_fx_unit_body<L, R, D, Params, U, FScope>(
             .height(Pixels(tokens::CONTROL_H));
 
             let h_len = toggle_ir_host.clone();
-            let len_text = toggle_rev.map(move |_| {
+            let len_text = toggle_val_rev.map(move |_| {
                 let secs = h_len.active_ir_duration_secs();
                 if secs <= 0.0 {
                     "--".to_string()

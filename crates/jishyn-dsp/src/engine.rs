@@ -276,6 +276,11 @@ impl SynthEngine {
         self.fx_rack.convolution_bank()
     }
 
+    #[inline]
+    pub fn convolution_bank_ref(&self) -> &ConvolutionBank {
+        self.fx_rack.convolution_bank_ref()
+    }
+
     /// Synchronously provisions all active FX engines for `params` (call off the audio thread).
     pub fn prepare_fx_for_params(&mut self, params: &SynthParams) {
         self.fx_rack
