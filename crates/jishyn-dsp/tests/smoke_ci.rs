@@ -162,7 +162,7 @@ fn torture_inserts_osc_pitch_modes_mod_slams_and_odd_block_splits() {
 
     // 1) Sweep every InsertMode & OscPitchMode with sudden ModMatrix min/max slams
     let mut engine = Box::new(SynthEngine::new(48_000.0));
-    for mode_idx in 0..=18 {
+    for mode_idx in 0..=19 {
         let mut params = SynthParams::default();
         params.amp_attack_s = 0.001;
         params.master_limiter = true;

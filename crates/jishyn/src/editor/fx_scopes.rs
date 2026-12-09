@@ -91,6 +91,12 @@ pub(crate) fn slot_scope_snapshot(
         post,
         activity,
         ott_band_deltas: tel.fx_scope(bus_idx, slot_idx).read_band_deltas(),
+        freq_shift_keytrack: slot.freq_shift_keytrack.value(),
+        freq_shift_bands: [
+            slot.freq_shift_low.value(),
+            slot.freq_shift_mid.value(),
+            slot.freq_shift_high.value(),
+        ],
     }
 }
 
@@ -174,6 +180,44 @@ impl View for InsertTransferScope {
         let mode: jishyn_dsp::InsertMode = ins.mode.value().into();
         let drive = ins.drive.value().clamp(0.0, 1.0);
         let mix = ins.mix.value().clamp(0.0, 1.0);
+        let (cr, cg, cb) = jishyn_ui::scopes::scope_trace_rgb(self.accent_rgb, &pal, enabled);
+
+        if mode == jishyn_dsp::InsertMode::FreqShifter {
+            // Bipolar frequency-shift indicator: center reference + shifted harmonic comb
+            let u = (drive - 0.5) * 2.0;
+            let shift_u = u.signum() * u.abs().powi(3);
+            let cx = ix + iw * 0.5;
+            let cy = iy + ih * 0.5;
+            let bar_w = shift_u * (iw * 0.46) * (0.25 + 0.75 * mix);
+            if bar_w.abs() > 0.5 {
+                let x0 = cx.min(cx + bar_w);
+                let mut bar = vg::Path::new();
+                bar.rounded_rect(x0, cy - ih * 0.24, bar_w.abs(), ih * 0.48, 2.0 * dpx);
+                let fill_p = vg::Paint::color(vg::Color::rgba(
+                    cr,
+                    cg,
+                    cb,
+                    if enabled { 95 } else { 35 },
+                ));
+                canvas.fill_path(&bar, &fill_p);
+
+                let mut edge = vg::Path::new();
+                let ex = cx + bar_w;
+                edge.move_to(ex, iy + ih * 0.14);
+                edge.line_to(ex, iy + ih * 0.86);
+                let mut ep = vg::Paint::color(vg::Color::rgba(
+                    cr,
+                    cg,
+                    cb,
+                    if enabled { 240 } else { 100 },
+                ));
+                ep.set_line_width(1.8 * dpx);
+                canvas.stroke_path(&edge, &ep);
+            }
+            paint_scope_border(canvas, bounds, dpx, radius, &pal, enabled);
+            return;
+        }
+
         let mut xfer = vg::Path::new();
         const PTS: usize = 64;
         for i in 0..PTS {
@@ -189,7 +233,6 @@ impl View for InsertTransferScope {
                 xfer.line_to(px, py);
             }
         }
-        let (cr, cg, cb) = jishyn_ui::scopes::scope_trace_rgb(self.accent_rgb, &pal, enabled);
         let mut xfer_paint = vg::Paint::color(vg::Color::rgba(
             cr,
             cg,

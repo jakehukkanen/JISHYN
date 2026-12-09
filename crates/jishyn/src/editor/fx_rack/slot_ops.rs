@@ -50,6 +50,7 @@ pub(crate) const FX_PICKER_RIGHT_COL: &[FxPickerCategory] = &[
             ("Chorus", FxTypeParam::Chorus),
             ("Flanger", FxTypeParam::Flanger),
             ("Phaser", FxTypeParam::Phaser),
+            ("Freq Shift", FxTypeParam::FreqShifter),
         ],
     },
     FxPickerCategory {
@@ -96,6 +97,8 @@ struct SlotSnapshot {
     clip_dc: bool,
     dist_m: DistortionModeParam,
     ch_sync: bool,
+    fs_kt: bool,
+    fs_bands: [bool; 3],
     mb_bands: [(DistortionModeParam, bool, bool, f32, f32, f32, f32); 3],
 }
 
@@ -122,6 +125,12 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         clip_dc: s.clipper_dc_block.value(),
         dist_m: s.distortion_mode.value(),
         ch_sync: s.chorus_sync.value(),
+        fs_kt: s.freq_shift_keytrack.value(),
+        fs_bands: [
+            s.freq_shift_low.value(),
+            s.freq_shift_mid.value(),
+            s.freq_shift_high.value(),
+        ],
         mb_bands: std::array::from_fn(|b| {
             let mb = &s.mb_bands[b];
             (
@@ -225,6 +234,20 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.set_parameter(&s.chorus_sync, snap.ch_sync);
     setter.end_set_parameter(&s.chorus_sync);
 
+    setter.begin_set_parameter(&s.freq_shift_keytrack);
+    setter.set_parameter(&s.freq_shift_keytrack, snap.fs_kt);
+    setter.end_set_parameter(&s.freq_shift_keytrack);
+
+    for (p, v) in [
+        (&s.freq_shift_low, snap.fs_bands[0]),
+        (&s.freq_shift_mid, snap.fs_bands[1]),
+        (&s.freq_shift_high, snap.fs_bands[2]),
+    ] {
+        setter.begin_set_parameter(p);
+        setter.set_parameter(p, v);
+        setter.end_set_parameter(p);
+    }
+
     for (b, (m, en, solo, drv, bias, lvl, mix)) in snap.mb_bands.into_iter().enumerate() {
         let mb = &s.mb_bands[b];
         setter.begin_set_parameter(&mb.mode);
@@ -309,6 +332,18 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.chorus_sync);
     setter.set_parameter(&slot.chorus_sync, false);
     setter.end_set_parameter(&slot.chorus_sync);
+    setter.begin_set_parameter(&slot.freq_shift_keytrack);
+    setter.set_parameter(&slot.freq_shift_keytrack, false);
+    setter.end_set_parameter(&slot.freq_shift_keytrack);
+    for p in [
+        &slot.freq_shift_low,
+        &slot.freq_shift_mid,
+        &slot.freq_shift_high,
+    ] {
+        setter.begin_set_parameter(p);
+        setter.set_parameter(p, true);
+        setter.end_set_parameter(p);
+    }
     setter.begin_set_parameter(&slot.tube_res_filter_enabled);
     setter.set_parameter(&slot.tube_res_filter_enabled, true);
     setter.end_set_parameter(&slot.tube_res_filter_enabled);

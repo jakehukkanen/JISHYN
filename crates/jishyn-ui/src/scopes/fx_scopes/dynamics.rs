@@ -364,3 +364,152 @@ pub fn paint_multiband_dist_scope(
 
     f.end(canvas, pal);
 }
+
+/// Paints the 3-band LR4 active-band frequency-shifter scope with draggable crossover markers
+/// and live shifted waveform trace.
+pub(super) fn paint_freq_shifter_scope(
+    canvas: &mut Canvas,
+    bounds: BoundingBox,
+    dpx: f32,
+    snap: &FxSlotScopeSnapshot,
+    pal: &theme::ThemePalette,
+) {
+    let enabled = snap.enabled;
+    let f = ScopeFrame::begin(canvas, bounds, dpx, 4.0, 3.0, enabled, pal);
+    let (low_hz, high_hz) = mb_ordered_xover_hz(snap.eff_p[3], snap.eff_eq[0]);
+    let accent = fx_accent_rgb(FxType::FreqShifter);
+    let band_colors: [(u8, u8, u8); 3] = [(104, 186, 255), accent, (132, 232, 210)];
+
+    // Frequency grid with 0 dB reference line
+    const DB_MIN: f32 = -24.0;
+    const DB_MAX: f32 = 6.0;
+    paint_filter_freq_grid(
+        canvas,
+        f.ix,
+        f.iy,
+        f.iw,
+        f.ih,
+        dpx,
+        pal,
+        enabled,
+        &[(0.0, 145, 58)],
+        DB_MIN,
+        DB_MAX,
+    );
+
+    const STEPS: usize = 64;
+    for (b_idx, (&active, &base_rgb)) in snap
+        .freq_shift_bands
+        .iter()
+        .zip(band_colors.iter())
+        .enumerate()
+    {
+        let rgb = scope_trace_rgb(base_rgb, pal, enabled && active);
+        let mut fill = vg::Path::new();
+        let mut stroke = vg::Path::new();
+        for i in 0..STEPS {
+            let t = i as f32 / (STEPS - 1) as f32;
+            let freq = 20.0 * 1000.0_f32.powf(t);
+            let mag = mb_band_magnitude_at_hz(b_idx, low_hz, high_hz, freq).max(1e-4);
+            let db = (20.0 * mag.log10()).clamp(DB_MIN, DB_MAX);
+            let x = f.ix + t * f.iw;
+            let y = filter_db_to_raw_y(db, f.iy, f.ih, DB_MIN, DB_MAX).clamp(f.iy, f.bottom);
+            if i == 0 {
+                fill.move_to(x, f.bottom);
+                fill.line_to(x, y);
+                stroke.move_to(x, y);
+            } else {
+                fill.line_to(x, y);
+                stroke.line_to(x, y);
+            }
+        }
+        fill.line_to(f.ix + f.iw, f.bottom);
+        fill.close();
+
+        let top_a = if !enabled {
+            10
+        } else if active {
+            54
+        } else {
+            10
+        };
+        let bot_a = top_a / 4;
+        paint_vertical_gradient_fill(canvas, &fill, f.ix, f.iy, f.bottom, rgb, top_a, bot_a);
+
+        let stroke_a = if !enabled {
+            50
+        } else if active {
+            220
+        } else {
+            65
+        };
+        let mut sp = vg::Paint::color(vg::Color::rgba(rgb.0, rgb.1, rgb.2, stroke_a));
+        sp.set_line_width((if active { 1.5 } else { 1.0 }) * dpx);
+        sp.set_line_join(vg::LineJoin::Round);
+        canvas.stroke_path(&stroke, &sp);
+    }
+
+    let wave_rgb = scope_trace_rgb(accent, pal, enabled);
+    paint_filled_waveform_trace(
+        canvas,
+        &snap.post,
+        f.ix,
+        f.iy,
+        f.iw,
+        f.ih,
+        1.25,
+        wave_rgb,
+        if enabled {
+            30 + (snap.activity * 32.0) as u8
+        } else {
+            10
+        },
+        if enabled { 4 } else { 2 },
+        if enabled { 115 } else { 40 },
+        1.0 * dpx,
+    );
+
+    // Bipolar shift direction indicator along the top edge
+    let coarse_u = (snap.eff_p[0].clamp(0.0, 1.0) - 0.5) * 2.0;
+    if coarse_u.abs() > 0.01 && enabled {
+        let cx = f.ix + f.iw * 0.5;
+        let bar_w = coarse_u * (f.iw * 0.44);
+        let x0 = cx.min(cx + bar_w);
+        let mut bar = vg::Path::new();
+        bar.rounded_rect(x0, f.iy + 2.0 * dpx, bar_w.abs(), 2.5 * dpx, 1.0 * dpx);
+        let bp = vg::Paint::color(vg::Color::rgba(wave_rgb.0, wave_rgb.1, wave_rgb.2, 220));
+        canvas.fill_path(&bar, &bp);
+    }
+
+    // Draggable crossover vertical markers + handles
+    for xov_hz in [low_hz, high_hz] {
+        let x = f.ix + filter_freq_to_norm(xov_hz) * f.iw;
+        let mut line = vg::Path::new();
+        line.move_to(x, f.iy);
+        line.line_to(x, f.bottom);
+        let mut lp = vg::Paint::color(theme::vg_color(
+            &pal.text_primary,
+            if enabled { 185 } else { 75 },
+        ));
+        lp.set_line_width(1.2 * dpx);
+        canvas.stroke_path(&line, &lp);
+
+        let mut tick = vg::Path::new();
+        tick.rounded_rect(
+            x - 2.5 * dpx,
+            f.bottom - 5.0 * dpx,
+            5.0 * dpx,
+            5.0 * dpx,
+            1.5 * dpx,
+        );
+        let tp = vg::Paint::color(vg::Color::rgba(
+            wave_rgb.0,
+            wave_rgb.1,
+            wave_rgb.2,
+            if enabled { 220 } else { 90 },
+        ));
+        canvas.fill_path(&tick, &tp);
+    }
+
+    f.end(canvas, pal);
+}

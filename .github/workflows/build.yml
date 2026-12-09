@@ -140,7 +140,7 @@ jobs:
           sleep 3
           auval -a | grep -i "JSHN" || true
           perl -e 'alarm 60; exec @ARGV' auval -v aumu jshn JSHN
-          for sub in jchr jclp jdly jdsp jdst jflt jflg jlmt jmbd jott jphs jrvb jtbr jutl; do
+          for sub in jchr jclp jdly jdsp jdst jflt jflg jfrq jlmt jmbd jott jphs jrvb jtbr jutl; do
             perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN
           done
 

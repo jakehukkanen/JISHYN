@@ -5,6 +5,7 @@
 pub mod diopser;
 pub mod dynamics;
 pub mod engine_pool;
+pub mod freq_shifter;
 pub mod limiter;
 pub mod modulation;
 pub mod multiband_dist;
@@ -32,6 +33,12 @@ pub use self::dynamics::{
     ott_comp_depth_pct, ott_gain_db, ott_time_scale, ott_time_scale_to_norm,
 };
 pub use self::engine_pool::{ActiveFxEngine, FxEngineSwapQueue, FxRackOrder, FxSwapCommand};
+pub use self::freq_shifter::{
+    format_freq_shift_hz, freq_shift_coarse_hz, freq_shift_coarse_norm, freq_shift_fine_hz,
+    freq_shift_fine_norm, freq_shift_keytrack_scale, parse_freq_shift_hz, FreqShifterStereo,
+    SsbShifterStereo, FREQ_SHIFT_KEYTRACK_REF_HZ, FREQ_SHIFT_MAX_COARSE_HZ,
+    FREQ_SHIFT_MAX_FINE_HZ,
+};
 pub use self::limiter::{
     limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_lookahead_samples,
     limiter_release_ms,
@@ -179,6 +186,7 @@ impl FxBusState {
         mut r: f32,
         mod_offsets: &[f32; NUM_MOD_DESTS],
         tempo_bpm: f32,
+        keytrack_hz: f32,
         swap_queue: &FxEngineSwapQueue,
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
@@ -268,6 +276,7 @@ impl FxBusState {
                         eff_extra,
                         &eff_bands,
                         tempo_bpm,
+                        keytrack_hz,
                     );
                     l = nl;
                     r = nr;
@@ -314,6 +323,7 @@ impl FxBusState {
         order: &FxRackOrder,
         mod_offsets: &[f32; NUM_MOD_DESTS],
         tempo_bpm: f32,
+        keytrack_hz: f32,
         swap_queue: &FxEngineSwapQueue,
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
@@ -338,6 +348,7 @@ impl FxBusState {
                                 r,
                                 mod_offsets,
                                 tempo_bpm,
+                                keytrack_hz,
                                 swap_queue,
                                 telemetry,
                             );
@@ -354,6 +365,7 @@ impl FxBusState {
                             r,
                             mod_offsets,
                             tempo_bpm,
+                            keytrack_hz,
                             swap_queue,
                             telemetry,
                         );
@@ -646,6 +658,7 @@ impl FxRackState {
         order: &FxRackOrder,
         mod_offsets: &[f32; NUM_MOD_DESTS],
         tempo_bpm: f32,
+        keytrack_hz: f32,
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
         self.drain_swap_commands(telemetry);
@@ -661,6 +674,7 @@ impl FxRackState {
             order,
             mod_offsets,
             tempo_bpm,
+            keytrack_hz,
             &self.swap_queue,
             telemetry,
         );
@@ -694,6 +708,7 @@ impl FxRackState {
             order,
             mod_offsets,
             tempo_bpm,
+            keytrack_hz,
             &self.swap_queue,
             telemetry,
         );
@@ -715,6 +730,7 @@ impl FxRackState {
             order,
             mod_offsets,
             tempo_bpm,
+            keytrack_hz,
             &self.swap_queue,
             telemetry,
         );
@@ -744,6 +760,7 @@ impl FxRackState {
             &rack.order,
             mod_offsets,
             tempo_bpm,
+            FREQ_SHIFT_KEYTRACK_REF_HZ,
             telemetry,
         )
     }

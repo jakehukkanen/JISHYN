@@ -108,7 +108,8 @@ pub const fn fx_unit_scope_height(fx_type: FxType) -> f32 {
         | FxType::MultibandDist
         | FxType::Distortion
         | FxType::TubeResonator
-        | FxType::Diopser => FX_UNIT_SCOPE_TALL_H,
+        | FxType::Diopser
+        | FxType::FreqShifter => FX_UNIT_SCOPE_TALL_H,
         FxType::Ott | FxType::Flanger | FxType::Phaser => FX_UNIT_SCOPE_H,
     }
 }
@@ -130,12 +131,13 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         + FX_UNIT_2X2_BOTTOM_PAD
         - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
-        // 4-knob 2x2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
+        // 4-knob 2x2 or 5-knob 3-over-2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
         FxType::Utility
         | FxType::JSatClipper
         | FxType::Distortion
         | FxType::Diopser
-        | FxType::Filter => ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta,
+        | FxType::Filter
+        | FxType::FreqShifter => ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 2-tab 2x2 / 2-over-3 grid + 18 px tab bar (18 + 4 + 110 = 132)
         FxType::Ott | FxType::Flanger | FxType::Delay => ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta,
         // 12-knob 3-tab 2x2 grid + 18 px tab bar + 20 px FREEZE strip
@@ -180,5 +182,6 @@ mod tests {
         assert_eq!(standalone_fx_window_size(FxType::Limiter), (224, 374));
         assert_eq!(standalone_fx_window_size(FxType::TubeResonator), (224, 374));
         assert_eq!(standalone_fx_window_size(FxType::MultibandDist), (224, 422));
+        assert_eq!(standalone_fx_window_size(FxType::FreqShifter), (224, 352));
     }
 }

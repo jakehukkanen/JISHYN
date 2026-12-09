@@ -148,6 +148,8 @@ pub enum FxTypeParam {
     MultibandDist,
     #[name = "Flanger"]
     Flanger,
+    #[name = "Freq Shift"]
+    FreqShifter,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -168,6 +170,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::Limiter => Self::Limiter,
             jishyn_dsp::FxType::MultibandDist => Self::MultibandDist,
             jishyn_dsp::FxType::Flanger => Self::Flanger,
+            jishyn_dsp::FxType::FreqShifter => Self::FreqShifter,
         }
     }
 }
@@ -190,6 +193,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::Limiter => Self::Limiter,
             FxTypeParam::MultibandDist => Self::MultibandDist,
             FxTypeParam::Flanger => Self::Flanger,
+            FxTypeParam::FreqShifter => Self::FreqShifter,
         }
     }
 }
@@ -357,6 +361,14 @@ pub struct FxSlotPluginParams {
     pub distortion_mode: EnumParam<DistortionModeParam>,
     #[id = "fx_ch_sync"]
     pub chorus_sync: BoolParam,
+    #[id = "fx_fs_kt"]
+    pub freq_shift_keytrack: BoolParam,
+    #[id = "fx_fs_lo"]
+    pub freq_shift_low: BoolParam,
+    #[id = "fx_fs_mid"]
+    pub freq_shift_mid: BoolParam,
+    #[id = "fx_fs_hi"]
+    pub freq_shift_high: BoolParam,
     #[nested(array, group = "MB Bands")]
     pub mb_bands: [Box<FxMbBandPluginParams>; 3],
 }
@@ -402,6 +414,10 @@ impl FxSlotPluginParams {
             clipper_dc_block: BoolParam::new("Clipper DC Block", init.clipper_dc_block),
             distortion_mode: EnumParam::new("Distortion Mode", DistortionModeParam::ClassicA),
             chorus_sync: BoolParam::new("Chorus BPM Sync", init.chorus_sync),
+            freq_shift_keytrack: BoolParam::new("Freq Shift Keytrack", init.freq_shift_keytrack),
+            freq_shift_low: BoolParam::new("Freq Shift Low Band", init.freq_shift_bands[0]),
+            freq_shift_mid: BoolParam::new("Freq Shift Mid Band", init.freq_shift_bands[1]),
+            freq_shift_high: BoolParam::new("Freq Shift High Band", init.freq_shift_bands[2]),
             mb_bands: std::array::from_fn(|b| Box::new(FxMbBandPluginParams::new_band(b))),
         }
     }
@@ -473,6 +489,12 @@ impl FxSlotPluginParams {
             clipper_dc_block: self.clipper_dc_block.value(),
             distortion_mode: self.distortion_mode.value().into(),
             chorus_sync: self.chorus_sync.value(),
+            freq_shift_keytrack: self.freq_shift_keytrack.value(),
+            freq_shift_bands: [
+                self.freq_shift_low.value(),
+                self.freq_shift_mid.value(),
+                self.freq_shift_high.value(),
+            ],
             mb_bands: [
                 self.mb_bands[0].to_dsp(),
                 self.mb_bands[1].to_dsp(),

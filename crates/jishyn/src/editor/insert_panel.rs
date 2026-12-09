@@ -8,13 +8,13 @@ use nih_plug::prelude::GuiContext;
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    build_enum_dropdown, build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt,
-    build_sectioned_enum_dropdown, EnumDropdownCategory,
+    build_enum_dropdown, build_flex_knob_cell_mod_dim, build_sectioned_enum_dropdown,
+    EnumDropdownCategory,
 };
 use super::fx_scopes::InsertTransferScope;
 use super::mod_bar::ModUiState;
 use super::tokens;
-use super::widgets::LedToggleSwitch;
+use super::widgets::{KnobDimExt, LedToggleSwitch, RotaryKnob};
 use super::{AMBER_RGB, CORAL_RGB, UiData};
 use crate::{InsertModeParam, InsertPosParam, JishynPluginParams};
 
@@ -57,6 +57,7 @@ pub(super) const INSERT_MODE_ITEMS: &[(&str, InsertModeParam)] = &[
     ("Crush", InsertModeParam::Bitcrush),
     ("Half Rect", InsertModeParam::HalfRectify),
     ("Full Rect", InsertModeParam::FullRectify),
+    ("Freq Shift", InsertModeParam::FreqShifter),
 ];
 
 pub(super) const INSERT_MODE_ROOT_ITEMS: &[(&str, InsertModeParam)] =
@@ -105,6 +106,10 @@ pub(super) const INSERT_MODE_CATEGORIES: &[EnumDropdownCategory<InsertModeParam>
             ("Half Rect", InsertModeParam::HalfRectify),
             ("Full Rect", InsertModeParam::FullRectify),
         ],
+    },
+    EnumDropdownCategory {
+        name: "PITCH",
+        items: &[("Freq Shift", InsertModeParam::FreqShifter)],
     },
 ];
 
@@ -180,24 +185,45 @@ fn build_insert_card(
                 let m_drv = mod_ui.clone();
                 let p_mix = params.clone();
                 move |cx| {
-                    let p_drv_fmt = p_drv.clone();
-                    build_flex_knob_cell_mod_dim_fmt(
-                        cx,
-                        UiData::params,
-                        move |p| &p.routing.inserts[slot_idx].drive,
-                        "DRIVE",
-                        false,
-                        tokens::KNOB_STD,
-                        ModDestination::insert_drive(slot_idx),
-                        m_drv,
-                        0,
-                        p_drv,
-                        slot_check,
-                        Arc::new(move |norm, _off| {
-                            let mode = p_drv_fmt.routing.inserts[slot_idx].mode.value().into();
-                            format_insert_drive_value(mode, norm)
-                        }),
-                    );
+                    Binding::new(cx, UiData::mod_ui_rev, move |cx, _| {
+                        let is_fs = p_drv.routing.inserts[slot_idx].mode.value()
+                            == InsertModeParam::FreqShifter;
+                        let title = if is_fs { "SHIFT" } else { "DRIVE" };
+                        let p_drv_fmt = p_drv.clone();
+                        let p_drv_en = p_drv.clone();
+                        let m_drv_cell = m_drv.clone();
+                        VStack::new(cx, move |cx| {
+                            Label::new(cx, title)
+                                .class("knob-title")
+                                .font_weight(FontWeightKeyword::Bold)
+                                .width(Stretch(1.0))
+                                .height(Pixels(tokens::KNOB_TITLE_H))
+                                .child_space(Stretch(1.0));
+
+                            RotaryKnob::new_with_opt_mod_formatter(
+                                cx,
+                                UiData::params,
+                                move |p| &p.routing.inserts[slot_idx].drive,
+                                is_fs,
+                                Some((ModDestination::insert_drive(slot_idx), m_drv_cell, 0)),
+                                Some(Arc::new(move |norm, _off| {
+                                    let mode =
+                                        p_drv_fmt.routing.inserts[slot_idx].mode.value().into();
+                                    format_insert_drive_value(mode, norm)
+                                })),
+                            )
+                            .default_norm(is_fs.then_some(0.5))
+                            .enabled_by(p_drv_en, slot_check)
+                            .width(Pixels(tokens::KNOB_STD))
+                            .height(Pixels(tokens::KNOB_STD))
+                            .left(Stretch(1.0))
+                            .right(Stretch(1.0));
+                        })
+                        .class("knob-cell")
+                        .width(Stretch(1.0))
+                        .height(Auto)
+                        .row_between(Pixels(tokens::SPACE_XS));
+                    });
 
                     build_flex_knob_cell_mod_dim(
                         cx,
@@ -278,7 +304,7 @@ mod tests {
                 flat.push((lbl, val));
             }
         }
-        assert_eq!(seen.len(), 19);
+        assert_eq!(seen.len(), 20);
         assert_eq!(flat, INSERT_MODE_ITEMS);
     }
 }

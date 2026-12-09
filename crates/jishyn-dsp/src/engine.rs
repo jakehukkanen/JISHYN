@@ -846,6 +846,9 @@ impl SynthEngine {
 
         // Polyphonic headroom scaling (~-9 dB) -> Parallel FX Buses (Bus A / Bus B / Bus C + Sub) -> master gain
         const HEADROOM: f32 = 0.35;
+        let pb_semi = self.pitch_bend_smoothed * params.pitch_bend_range;
+        let keytrack_hz =
+            440.0 * 2.0_f32.powf((self.last_note.unwrap_or(48.0) + pb_semi - 69.0) / 12.0);
         let (fx_l, fx_r) = self.fx_rack.process_buses_refs_sample(
             (sum_a_l * HEADROOM, sum_a_r * HEADROOM),
             (sum_b_l * HEADROOM, sum_b_r * HEADROOM),
@@ -856,6 +859,7 @@ impl SynthEngine {
             &params.fx_rack_order,
             &self.global_mod_offsets,
             params.tempo_bpm,
+            keytrack_hz,
             Some(&self.telemetry),
         );
         let (mut out_l, mut out_r) = (

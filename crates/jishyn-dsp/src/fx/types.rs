@@ -30,10 +30,11 @@ pub enum FxType {
     Limiter = 12,
     MultibandDist = 13,
     Flanger = 14,
+    FreqShifter = 15,
 }
 
 impl FxType {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -49,6 +50,7 @@ impl FxType {
         Self::Limiter,
         Self::MultibandDist,
         Self::Flanger,
+        Self::FreqShifter,
     ];
 
     #[inline]
@@ -68,6 +70,7 @@ impl FxType {
             12 => Self::Limiter,
             13 => Self::MultibandDist,
             14 => Self::Flanger,
+            15 => Self::FreqShifter,
             _ => Self::Off,
         }
     }
@@ -89,6 +92,7 @@ impl FxType {
             Self::Limiter => "Limiter",
             Self::MultibandDist => "MB Dist",
             Self::Flanger => "Flanger",
+            Self::FreqShifter => "Freq Shift",
         }
     }
 
@@ -109,6 +113,7 @@ impl FxType {
             Self::Limiter => "LIM",
             Self::MultibandDist => "MBDST",
             Self::Flanger => "FLANG",
+            Self::FreqShifter => "FSHFT",
         }
     }
 
@@ -205,6 +210,10 @@ pub struct FxSlotParams {
     pub distortion_mode: DistortionMode,
     /// Enable BPM tempo sync for `Chorus` Rate (default `false`).
     pub chorus_sync: bool,
+    /// Enable C3-normalized MIDI keytracking in `Freq Shift` (default `false`).
+    pub freq_shift_keytrack: bool,
+    /// Active bands (`[Low, Mid, High]`) routed through `Freq Shift` (default `[true, true, true]`).
+    pub freq_shift_bands: [bool; 3],
     /// Per-band parameters (`[Low, Mid, High]`) for `FxType::MultibandDist`.
     pub mb_bands: [MbDistBandParams; 3],
 }
@@ -233,6 +242,8 @@ impl Default for FxSlotParams {
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
             chorus_sync: false,
+            freq_shift_keytrack: false,
+            freq_shift_bands: [true, true, true],
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,
@@ -284,6 +295,8 @@ impl FxSlotParams {
             ],
             // Flanger: Rate ~0.20 Hz (0.35), Depth 65%, Manual Delay ~0.95 ms (0.45), Mix 100%
             FxType::Flanger => [0.35, 0.65, 0.45, 1.00],
+            // Freq Shift: Coarse 0 Hz (0.50), Fine 0 Hz (0.50), Mix 100%, Low Xov 200 Hz (0.50)
+            FxType::FreqShifter => [0.50, 0.50, 1.00, MB_XOVER_LOW_DEFAULT_NORM],
         }
     }
 
@@ -308,6 +321,8 @@ impl FxSlotParams {
             FxType::Limiter => [0.53, 0.00, 1.00, 1.00],
             // Filter: Freq 2 ~4.1 kHz (0.72) for multi-filter modes
             FxType::Filter => [0.72, 1.0, 0.50, 0.50],
+            // Freq Shift: High Xov ~2.5 kHz on P5
+            FxType::FreqShifter => [MB_XOVER_HIGH_DEFAULT_NORM, 0.0, 0.0, 0.0],
             _ => [0.0, 1.0, 0.50, 0.50],
         }
     }
@@ -348,6 +363,8 @@ impl FxSlotParams {
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
             chorus_sync: false,
+            freq_shift_keytrack: false,
+            freq_shift_bands: [true, true, true],
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::ClassicA,
                 enabled: true,

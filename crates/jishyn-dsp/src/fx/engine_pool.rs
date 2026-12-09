@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::diopser::DiopserStereo;
 use super::dynamics::{DistortionStereo, JSatClipperStereo, OttStereo};
+use super::freq_shifter::FreqShifterStereo;
 use super::limiter::LimiterStereo;
 use super::modulation::{ChorusStereo, DelayStereo, FlangerStereo, PhaserStereo, ReverbStereo};
 use super::multiband_dist::MultiBandDistStereo;
@@ -38,6 +39,7 @@ pub enum ActiveFxEngine {
     Limiter(Box<LimiterStereo>),
     MultibandDist(Box<MultiBandDistStereo>),
     Flanger(Box<FlangerStereo>),
+    FreqShifter(Box<FreqShifterStereo>),
 }
 
 impl ActiveFxEngine {
@@ -60,6 +62,7 @@ impl ActiveFxEngine {
             FxType::Limiter => Self::Limiter(Box::new(LimiterStereo::new(sr))),
             FxType::MultibandDist => Self::MultibandDist(Box::new(MultiBandDistStereo::new(sr))),
             FxType::Flanger => Self::Flanger(Box::new(FlangerStereo::new(sr))),
+            FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
         }
     }
 
@@ -81,6 +84,7 @@ impl ActiveFxEngine {
             Self::Limiter(_) => FxType::Limiter,
             Self::MultibandDist(_) => FxType::MultibandDist,
             Self::Flanger(_) => FxType::Flanger,
+            Self::FreqShifter(_) => FxType::FreqShifter,
         }
     }
 
@@ -107,6 +111,7 @@ impl ActiveFxEngine {
             Self::Limiter(e) => e.set_sample_rate(sr),
             Self::MultibandDist(e) => e.set_sample_rate(sr),
             Self::Flanger(e) => e.set_sample_rate(sr),
+            Self::FreqShifter(e) => e.set_sample_rate(sr),
         }
     }
 
@@ -127,6 +132,7 @@ impl ActiveFxEngine {
             Self::Limiter(e) => e.reset(),
             Self::MultibandDist(e) => e.reset(),
             Self::Flanger(e) => e.reset(),
+            Self::FreqShifter(e) => e.reset(),
         }
     }
 
@@ -142,6 +148,7 @@ impl ActiveFxEngine {
         extra: [f32; 4],
         eff_bands: &[MbDistBandParams; 3],
         tempo_bpm: f32,
+        keytrack_hz: f32,
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
@@ -170,6 +177,15 @@ impl ActiveFxEngine {
             }
             Self::MultibandDist(e) => e.process(in_l, in_r, eff_bands, p),
             Self::Flanger(e) => e.process(in_l, in_r, p, eq),
+            Self::FreqShifter(e) => e.process(
+                in_l,
+                in_r,
+                p,
+                eq[0],
+                slot.freq_shift_bands,
+                slot.freq_shift_keytrack,
+                keytrack_hz,
+            ),
         }
     }
 

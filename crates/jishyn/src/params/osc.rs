@@ -306,6 +306,8 @@ pub enum InsertModeParam {
     HalfRectify,
     #[name = "Full Rect"]
     FullRectify,
+    #[name = "Freq Shift"]
+    FreqShifter,
 }
 
 impl From<InsertModeParam> for InsertMode {
@@ -330,6 +332,7 @@ impl From<InsertModeParam> for InsertMode {
             InsertModeParam::HardClip => InsertMode::HardClip,
             InsertModeParam::HalfRectify => InsertMode::HalfRectify,
             InsertModeParam::FullRectify => InsertMode::FullRectify,
+            InsertModeParam::FreqShifter => InsertMode::FreqShifter,
         }
     }
 }

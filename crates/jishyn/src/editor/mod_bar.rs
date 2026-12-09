@@ -447,7 +447,11 @@ impl ModUiState {
                     | ((fx.clipper_pcm.value() as u64) << 27)
                     | ((fx.limiter_dc_block.value() as u64) << 28)
                     | ((fx.clipper_dc_block.value() as u64) << 29)
-                    | ((fx.phaser_poles.value() as u64) << 30);
+                    | ((fx.phaser_poles.value() as u64) << 30)
+                    | ((fx.freq_shift_keytrack.value() as u64) << 33)
+                    | ((fx.freq_shift_low.value() as u64) << 34)
+                    | ((fx.freq_shift_mid.value() as u64) << 35)
+                    | ((fx.freq_shift_high.value() as u64) << 36);
                 Self::fnv1a_mix(&mut h, packed);
                 if ty == FxType::MultibandDist {
                     for mb in &fx.mb_bands {
