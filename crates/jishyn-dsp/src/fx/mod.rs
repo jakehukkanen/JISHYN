@@ -2,6 +2,7 @@
 //! with lazy per-slot engine provisioning (`ActiveFxEngine`), explicit drag-and-drop ordering
 //! (`FxRackOrder`), per-slot stacking (`STACK 1..=4`), and zero audio-thread heap allocations.
 
+pub mod convolution;
 pub mod diopser;
 pub mod dynamics;
 pub mod engine_pool;
@@ -26,6 +27,15 @@ use crate::waveshaper::DistortionMode;
 
 use self::modulation::DelayStereo;
 
+pub use self::convolution::{
+    conv_decay_pct, conv_decay_pct_to_norm, conv_ir_gain_db, conv_ir_gain_db_to_norm,
+    conv_predelay_ms, conv_predelay_ms_to_norm, conv_size_ratio, conv_size_ratio_to_norm,
+    conv_width_pct, ConvolutionBank, ConvolutionStereo, ConvolutionUiInfo, ImpulseChannels,
+    ImpulsePrepKey, PreparedImpulse, RawImpulse, CONV_DECAY_DEFAULT_NORM,
+    CONV_HIGH_CUT_DEFAULT_NORM, CONV_IR_GAIN_DEFAULT_NORM, CONV_LOW_CUT_DEFAULT_NORM,
+    CONV_MAX_IR_SAMPLES, CONV_MAX_IR_SECS, CONV_MIX_DEFAULT_NORM, CONV_PREDELAY_DEFAULT_NORM,
+    CONV_SIZE_DEFAULT_NORM, CONV_WAVEFORM_BINS, CONV_WIDTH_DEFAULT_NORM,
+};
 pub use self::diopser::{
     diopser_freq_hz, diopser_stage_count, evaluate_diopser_ripple, DIOPSER_STAGE_COUNTS,
 };
@@ -188,6 +198,7 @@ impl FxBusState {
         tempo_bpm: f32,
         keytrack_hz: f32,
         swap_queue: &FxEngineSwapQueue,
+        conv_impulse: Option<&PreparedImpulse>,
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
         let pre_peak = l.abs().max(r.abs());
@@ -277,6 +288,7 @@ impl FxBusState {
                         &eff_bands,
                         tempo_bpm,
                         keytrack_hz,
+                        conv_impulse,
                     );
                     l = nl;
                     r = nr;
@@ -325,6 +337,7 @@ impl FxBusState {
         tempo_bpm: f32,
         keytrack_hz: f32,
         swap_queue: &FxEngineSwapQueue,
+        bus_impulses: &[Option<Arc<PreparedImpulse>>],
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
         if bus.muted {
@@ -350,6 +363,7 @@ impl FxBusState {
                                 tempo_bpm,
                                 keytrack_hz,
                                 swap_queue,
+                                bus_impulses.get(slot_idx).and_then(|o| o.as_deref()),
                                 telemetry,
                             );
                         }
@@ -367,6 +381,7 @@ impl FxBusState {
                             tempo_bpm,
                             keytrack_hz,
                             swap_queue,
+                            bus_impulses.get(slot_idx).and_then(|o| o.as_deref()),
                             telemetry,
                         );
                     }
@@ -536,12 +551,15 @@ pub struct FxRackState {
     buses: Box<[FxBusState]>,
     sub_bus: SubBusProcessor,
     swap_queue: Arc<FxEngineSwapQueue>,
+    conv_bank: Arc<ConvolutionBank>,
+    rt_impulses: Box<[Option<Arc<PreparedImpulse>>]>,
     sample_rate: f32,
 }
 
 impl FxRackState {
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(1_000.0);
+        let total_slots = NUM_FX_BUSES * NUM_FX_SLOTS;
         Self {
             buses: (0..NUM_FX_BUSES)
                 .map(|idx| FxBusState::new(idx, sr))
@@ -549,12 +567,26 @@ impl FxRackState {
                 .into_boxed_slice(),
             sub_bus: SubBusProcessor::new(sr),
             swap_queue: Arc::new(FxEngineSwapQueue::new(sr)),
+            conv_bank: Arc::new(ConvolutionBank::new(total_slots)),
+            rt_impulses: (0..total_slots)
+                .map(|_| None)
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
             sample_rate: sr,
         }
     }
 
     pub fn swap_queue(&self) -> Arc<FxEngineSwapQueue> {
         Arc::clone(&self.swap_queue)
+    }
+
+    pub fn convolution_bank(&self) -> Arc<ConvolutionBank> {
+        Arc::clone(&self.conv_bank)
+    }
+
+    #[inline]
+    pub fn convolution_bank_ref(&self) -> &ConvolutionBank {
+        &self.conv_bank
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
@@ -662,6 +694,7 @@ impl FxRackState {
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
         self.drain_swap_commands(telemetry);
+        self.conv_bank.poll_rt(&mut self.rt_impulses);
 
         let (sub_l, sub_r) =
             self.sub_bus
@@ -676,6 +709,7 @@ impl FxRackState {
             tempo_bpm,
             keytrack_hz,
             &self.swap_queue,
+            &self.rt_impulses[0..NUM_FX_SLOTS],
             telemetry,
         );
 
@@ -710,6 +744,7 @@ impl FxRackState {
             tempo_bpm,
             keytrack_hz,
             &self.swap_queue,
+            &self.rt_impulses[NUM_FX_SLOTS..(NUM_FX_SLOTS * 2)],
             telemetry,
         );
         match topology.bus_b_target() {
@@ -732,6 +767,7 @@ impl FxRackState {
             tempo_bpm,
             keytrack_hz,
             &self.swap_queue,
+            &self.rt_impulses[(NUM_FX_SLOTS * 2)..(NUM_FX_SLOTS * 3)],
             telemetry,
         );
 

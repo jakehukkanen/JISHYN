@@ -13,6 +13,7 @@ use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
 pub mod chorus;
+pub mod convolution;
 pub mod filter;
 pub mod formatters;
 pub mod freq_shifter;
@@ -27,6 +28,9 @@ pub mod standalone_shell;
 pub mod tube_res;
 
 pub use chorus::{build_chorus_fx_unit_body, ChorusUnitParams};
+pub use convolution::{
+    build_convolution_fx_unit_body, ConvolutionIrHost, ConvolutionUnitParams,
+};
 
 pub use filter::{build_filter_fx_unit_body, FilterUnitParams};
 pub use formatters::{
@@ -143,6 +147,12 @@ pub fn fx_slot_param_label(
                 0 => "HIGH XOV",
                 _ => "--",
             },
+            FxType::Convolution => match param_idx {
+                0 => "LOW CUT",
+                1 => "HIGH CUT",
+                2 => "WIDTH",
+                _ => "IR GAIN",
+            },
             _ => "--",
         };
     }
@@ -258,6 +268,12 @@ pub fn fx_slot_param_label(
             1 => "FINE",
             2 => "MIX",
             _ => "LOW XOV",
+        },
+        FxType::Convolution => match param_idx {
+            0 => "SIZE",
+            1 => "DECAY",
+            2 => "PRE-DLY",
+            _ => "MIX",
         },
         FxType::MultibandDist => "--",
     }

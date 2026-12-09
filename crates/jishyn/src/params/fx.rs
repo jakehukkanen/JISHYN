@@ -150,6 +150,8 @@ pub enum FxTypeParam {
     Flanger,
     #[name = "Freq Shift"]
     FreqShifter,
+    #[name = "Convolution"]
+    Convolution,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -171,6 +173,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::MultibandDist => Self::MultibandDist,
             jishyn_dsp::FxType::Flanger => Self::Flanger,
             jishyn_dsp::FxType::FreqShifter => Self::FreqShifter,
+            jishyn_dsp::FxType::Convolution => Self::Convolution,
         }
     }
 }
@@ -194,6 +197,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::MultibandDist => Self::MultibandDist,
             FxTypeParam::Flanger => Self::Flanger,
             FxTypeParam::FreqShifter => Self::FreqShifter,
+            FxTypeParam::Convolution => Self::Convolution,
         }
     }
 }
@@ -369,6 +373,10 @@ pub struct FxSlotPluginParams {
     pub freq_shift_mid: BoolParam,
     #[id = "fx_fs_hi"]
     pub freq_shift_high: BoolParam,
+    #[id = "fx_conv_rev"]
+    pub conv_reverse: BoolParam,
+    #[id = "fx_conv_norm"]
+    pub conv_normalize: BoolParam,
     #[nested(array, group = "MB Bands")]
     pub mb_bands: [Box<FxMbBandPluginParams>; 3],
 }
@@ -418,6 +426,8 @@ impl FxSlotPluginParams {
             freq_shift_low: BoolParam::new("Freq Shift Low Band", init.freq_shift_bands[0]),
             freq_shift_mid: BoolParam::new("Freq Shift Mid Band", init.freq_shift_bands[1]),
             freq_shift_high: BoolParam::new("Freq Shift High Band", init.freq_shift_bands[2]),
+            conv_reverse: BoolParam::new("Convolution Reverse", init.conv_reverse),
+            conv_normalize: BoolParam::new("Convolution Normalize", init.conv_normalize),
             mb_bands: std::array::from_fn(|b| Box::new(FxMbBandPluginParams::new_band(b))),
         }
     }
@@ -495,6 +505,8 @@ impl FxSlotPluginParams {
                 self.freq_shift_mid.value(),
                 self.freq_shift_high.value(),
             ],
+            conv_reverse: self.conv_reverse.value(),
+            conv_normalize: self.conv_normalize.value(),
             mb_bands: [
                 self.mb_bands[0].to_dsp(),
                 self.mb_bands[1].to_dsp(),

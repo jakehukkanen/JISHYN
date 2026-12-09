@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::convolution::{ConvolutionStereo, PreparedImpulse};
 use super::diopser::DiopserStereo;
 use super::dynamics::{DistortionStereo, JSatClipperStereo, OttStereo};
 use super::freq_shifter::FreqShifterStereo;
@@ -40,6 +41,7 @@ pub enum ActiveFxEngine {
     MultibandDist(Box<MultiBandDistStereo>),
     Flanger(Box<FlangerStereo>),
     FreqShifter(Box<FreqShifterStereo>),
+    Convolution(Box<ConvolutionStereo>),
 }
 
 impl ActiveFxEngine {
@@ -63,6 +65,7 @@ impl ActiveFxEngine {
             FxType::MultibandDist => Self::MultibandDist(Box::new(MultiBandDistStereo::new(sr))),
             FxType::Flanger => Self::Flanger(Box::new(FlangerStereo::new(sr))),
             FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
+            FxType::Convolution => Self::Convolution(Box::new(ConvolutionStereo::new(sr))),
         }
     }
 
@@ -85,6 +88,7 @@ impl ActiveFxEngine {
             Self::MultibandDist(_) => FxType::MultibandDist,
             Self::Flanger(_) => FxType::Flanger,
             Self::FreqShifter(_) => FxType::FreqShifter,
+            Self::Convolution(_) => FxType::Convolution,
         }
     }
 
@@ -112,6 +116,7 @@ impl ActiveFxEngine {
             Self::MultibandDist(e) => e.set_sample_rate(sr),
             Self::Flanger(e) => e.set_sample_rate(sr),
             Self::FreqShifter(e) => e.set_sample_rate(sr),
+            Self::Convolution(e) => e.set_sample_rate(sr),
         }
     }
 
@@ -133,6 +138,7 @@ impl ActiveFxEngine {
             Self::MultibandDist(e) => e.reset(),
             Self::Flanger(e) => e.reset(),
             Self::FreqShifter(e) => e.reset(),
+            Self::Convolution(e) => e.reset(),
         }
     }
 
@@ -149,6 +155,7 @@ impl ActiveFxEngine {
         eff_bands: &[MbDistBandParams; 3],
         tempo_bpm: f32,
         keytrack_hz: f32,
+        conv_impulse: Option<&PreparedImpulse>,
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
@@ -186,6 +193,7 @@ impl ActiveFxEngine {
                 slot.freq_shift_keytrack,
                 keytrack_hz,
             ),
+            Self::Convolution(e) => e.process(in_l, in_r, p, eq, conv_impulse),
         }
     }
 

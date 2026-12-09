@@ -176,13 +176,21 @@ pub(crate) enum UiEvent {
     StepPreset(isize),
     PickPresetsDir,
     PickWavetablesDir,
+    PickImpulsesDir,
     ClearPresetsDir,
     ClearWavetablesDir,
+    ClearImpulsesDir,
     RescanDirectories,
     ToggleWtFolder(String),
     TogglePresetFolder(String),
+    ToggleIrFolder(String),
     OpenWtFolder(String),
     OpenPresetFolder(String),
+    OpenIrFolder(String),
+    SetConvIr(usize, usize, String),
+    ClearConvIr(usize, usize),
+    BrowseConvIr(usize, usize),
+    StepConvIr(usize, usize, i32),
     SyncExternalState,
     PresetDirtyChanged,
     ToggleModMenuPicker,
@@ -226,6 +234,7 @@ pub(crate) struct UiData {
     pub pending_preset_cursor: Option<(std::path::PathBuf, String)>,
     pub presets_dir_rev: u64,
     pub wavetables_dir_rev: u64,
+    pub impulses_dir_rev: u64,
     pub cached_presets_tree: CachedDirTree,
     #[lens(ignore)]
     pub cached_presets_flat: Arc<Vec<crate::presets::DirectoryFileEntry>>,
@@ -236,6 +245,7 @@ pub(crate) struct UiData {
     pub expanded_wt_folder: Option<String>,
     pub presets_dir_display: String,
     pub wavetables_dir_display: String,
+    pub impulses_dir_display: String,
     pub mod_menu: ModContextMenuState,
     pub fx_menu: FxOverlayMenuState,
 }
@@ -247,6 +257,11 @@ impl UiData {
         self.current_preset_display_name =
             crate::presets::format_preset_display_name(&name, dirty);
         self.current_preset_name = name;
+    }
+
+    pub(crate) fn refresh_impulses_cache(&mut self, dir: Option<&str>) {
+        let tree = crate::presets::scan_impulse_tree(dir);
+        self.mod_ui.set_impulses_tree(tree);
     }
 }
 
@@ -551,17 +566,53 @@ impl Model for UiData {
                 self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
                 meta.consume();
             }
+            UiEvent::PickImpulsesDir => {
+                fx_rack::convolution_ops::pick_impulses_dir(self);
+                meta.consume();
+            }
+            UiEvent::ClearImpulsesDir => {
+                fx_rack::convolution_ops::clear_impulses_dir(self);
+                meta.consume();
+            }
             UiEvent::RescanDirectories => {
                 let cfg = crate::presets::JishynConfig::load();
                 self.presets_dir_display = format_dir_display(cfg.presets_dir.as_deref());
                 self.wavetables_dir_display = format_dir_display(cfg.wavetables_dir.as_deref());
+                self.impulses_dir_display = format_dir_display(cfg.impulses_dir.as_deref());
                 self.refresh_presets_cache(cfg.presets_dir.as_deref());
                 self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
+                self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
                 self.expanded_preset_folder = None;
                 self.expanded_wt_folder = None;
+                self.mod_ui.set_expanded_ir_folder(None);
                 self.presets_dir_rev = self.presets_dir_rev.wrapping_add(1);
                 self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
+                self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
                 cx.emit(UiKitEvent::ReloadThemes);
+                meta.consume();
+            }
+            UiEvent::ToggleIrFolder(folder) => {
+                fx_rack::convolution_ops::toggle_ir_folder(self, folder);
+                meta.consume();
+            }
+            UiEvent::OpenIrFolder(folder) => {
+                fx_rack::convolution_ops::open_ir_folder(self, folder);
+                meta.consume();
+            }
+            UiEvent::SetConvIr(bus_idx, slot_idx, path_str) => {
+                fx_rack::convolution_ops::set_conv_ir(self, *bus_idx, *slot_idx, path_str);
+                meta.consume();
+            }
+            UiEvent::ClearConvIr(bus_idx, slot_idx) => {
+                fx_rack::convolution_ops::clear_conv_ir(self, *bus_idx, *slot_idx);
+                meta.consume();
+            }
+            UiEvent::BrowseConvIr(bus_idx, slot_idx) => {
+                fx_rack::convolution_ops::browse_conv_ir(self, *bus_idx, *slot_idx);
+                meta.consume();
+            }
+            UiEvent::StepConvIr(bus_idx, slot_idx, delta) => {
+                fx_rack::convolution_ops::step_conv_ir(self, *bus_idx, *slot_idx, *delta);
                 meta.consume();
             }
             UiEvent::ToggleWtFolder(folder) => {
@@ -647,10 +698,13 @@ impl Model for UiData {
                     let cfg = crate::presets::JishynConfig::load();
                     self.presets_dir_display = format_dir_display(cfg.presets_dir.as_deref());
                     self.wavetables_dir_display = format_dir_display(cfg.wavetables_dir.as_deref());
+                    self.impulses_dir_display = format_dir_display(cfg.impulses_dir.as_deref());
                     self.refresh_presets_cache(cfg.presets_dir.as_deref());
                     self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
+                    self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
                     self.presets_dir_rev = self.presets_dir_rev.wrapping_add(1);
                     self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
+                    self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
                     needs_mod_ui_rev = true;
                 }
                 if needs_mod_ui_rev {
@@ -888,6 +942,9 @@ pub fn build_jishyn_ui(
         bank,
         telemetry,
         fx_swap_queue,
+        Arc::new(jishyn_dsp::ConvolutionBank::new(
+            jishyn_dsp::NUM_FX_BUSES * jishyn_dsp::NUM_FX_SLOTS,
+        )),
         initial_theme,
         initial_scale_pct,
         persist_settings,
@@ -904,6 +961,7 @@ fn build_jishyn_ui_inner(
     bank: Arc<WavetableBank>,
     telemetry: Arc<ModUiTelemetry>,
     fx_swap_queue: Arc<FxEngineSwapQueue>,
+    conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
     initial_theme: theme::ThemePalette,
     initial_scale_pct: u32,
     persist_settings: bool,
@@ -927,7 +985,10 @@ fn build_jishyn_ui_inner(
     }
     shell.install(cx);
 
-    let mod_ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue);
+    let mod_ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue).with_conv_bank(conv_bank);
+    mod_ui.set_impulses_tree(crate::presets::scan_impulse_tree(
+        initial_cfg.impulses_dir.as_deref(),
+    ));
     #[cfg(feature = "ui-inspector")]
     let mod_ui = mod_ui.with_parent_window_id(parent_window_id);
     let mod_ui = Arc::new(mod_ui);
@@ -974,6 +1035,7 @@ fn build_jishyn_ui_inner(
         pending_preset_cursor: None,
         presets_dir_rev: 0,
         wavetables_dir_rev: 0,
+        impulses_dir_rev: 0,
         cached_presets_tree: CachedDirTree(Arc::new(initial_presets_tree)),
         cached_presets_flat: Arc::new(initial_presets_flat),
         cached_wavetables_tree: CachedDirTree(Arc::new(initial_wavetables_tree)),
@@ -982,6 +1044,7 @@ fn build_jishyn_ui_inner(
         expanded_wt_folder: None,
         presets_dir_display: format_dir_display(initial_cfg.presets_dir.as_deref()),
         wavetables_dir_display: format_dir_display(initial_cfg.wavetables_dir.as_deref()),
+        impulses_dir_display: format_dir_display(initial_cfg.impulses_dir.as_deref()),
         mod_menu: ModContextMenuState::default(),
         fx_menu: FxOverlayMenuState::default(),
     }
@@ -1102,6 +1165,7 @@ pub(crate) fn create(
     bank: Arc<WavetableBank>,
     telemetry: Arc<ModUiTelemetry>,
     fx_swap_queue: Arc<FxEngineSwapQueue>,
+    conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
 ) -> Option<Box<dyn Editor>> {
     #[cfg(feature = "ui-inspector")]
     let parent_window_id = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1119,6 +1183,7 @@ pub(crate) fn create(
             bank.clone(),
             telemetry.clone(),
             fx_swap_queue.clone(),
+            conv_bank.clone(),
             initial_theme,
             initial_scale_pct,
             true,

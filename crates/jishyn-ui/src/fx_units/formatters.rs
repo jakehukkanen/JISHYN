@@ -8,7 +8,9 @@ use jishyn_dsp::fx::tube_resonator::{TUBE_RES_MIDI_SPAN, TUBE_RES_MIN_MIDI};
 use jishyn_dsp::{
     CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, DISTORTION_DRIVE_MAX_DB, DistortionMode, FilterMode,
     FxRackState, FxType, InsertMode, WarpMode, chorus_delay_ms, chorus_delay_ms_to_norm,
-    chorus_rate_hz, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
+    chorus_rate_hz, conv_decay_pct, conv_decay_pct_to_norm, conv_ir_gain_db,
+    conv_ir_gain_db_to_norm, conv_predelay_ms, conv_predelay_ms_to_norm, conv_size_ratio,
+    conv_size_ratio_to_norm, conv_width_pct, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
     flanger_phase_deg, flanger_rate_hz, format_freq_shift_hz, format_tube_res_tune,
     format_utility_pan, freq_shift_coarse_hz, freq_shift_coarse_norm, freq_shift_fine_hz,
     freq_shift_fine_norm, fx_high_cut_hz, fx_low_cut_hz, limiter_ceil_db, limiter_gain_db,
@@ -187,6 +189,28 @@ pub fn format_fx_slot_param_value(
         if fx_ty == FxType::FreqShifter {
             return format_hz(mb_xover_high_hz(n));
         }
+        if fx_ty == FxType::Convolution {
+            return match param_idx {
+                0 => format_hz(fx_low_cut_hz(n)),
+                1 => {
+                    if n >= 0.995 {
+                        "Off".to_string()
+                    } else {
+                        format_hz(fx_high_cut_hz(n))
+                    }
+                }
+                2 => format!("{:.0}%", conv_width_pct(n)),
+                _ => {
+                    let db = conv_ir_gain_db(n);
+                    let clean = if db.abs() < 0.05 { 0.0 } else { db };
+                    if clean == 0.0 {
+                        "0.0 dB".to_string()
+                    } else {
+                        format!("{clean:+.1} dB")
+                    }
+                }
+            };
+        }
         return match param_idx {
             0 => format_hz(fx_low_cut_hz(n)),
             1 => format_hz(fx_high_cut_hz(n)),
@@ -305,6 +329,12 @@ pub fn format_fx_slot_param_value(
             1 => format_freq_shift_hz(freq_shift_fine_hz(n)),
             2 => format!("{:.0}%", n * 100.0),
             _ => format_hz(mb_xover_low_hz(n)),
+        },
+        FxType::Convolution => match param_idx {
+            0 => format!("{:.0}%", conv_size_ratio(n) * 100.0),
+            1 => format!("{:.0}%", conv_decay_pct(n)),
+            2 => format!("{:.1} ms", conv_predelay_ms(n)),
+            _ => format!("{:.0}%", n * 100.0),
         },
         FxType::MultibandDist => String::new(),
     }
@@ -568,6 +598,20 @@ pub fn parse_fx_slot_param_value(
         if fx_ty == FxType::FreqShifter {
             return parse_hz(text).map(mb_xover_high_norm);
         }
+        if fx_ty == FxType::Convolution {
+            return match param_idx {
+                0 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
+                1 => {
+                    if text.trim().eq_ignore_ascii_case("off") {
+                        Some(1.0)
+                    } else {
+                        parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz))
+                    }
+                }
+                2 => parse_pct(text).map(|p| (p / 200.0).clamp(0.0, 1.0)),
+                _ => parse_db(text).map(conv_ir_gain_db_to_norm),
+            };
+        }
         return match param_idx {
             0 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
             1 => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
@@ -698,6 +742,12 @@ pub fn parse_fx_slot_param_value(
             1 => parse_freq_shift_hz(text).map(freq_shift_fine_norm),
             2 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
             _ => parse_hz(text).map(mb_xover_low_norm),
+        },
+        FxType::Convolution => match param_idx {
+            0 => parse_pct(text).map(|p| conv_size_ratio_to_norm(p / 100.0)),
+            1 => parse_pct(text).map(conv_decay_pct_to_norm),
+            2 => parse_ms(text).map(conv_predelay_ms_to_norm),
+            _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
         FxType::MultibandDist => None,
     }

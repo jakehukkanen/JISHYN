@@ -572,8 +572,8 @@ mod tests {
             .map(|c| c.items.len())
             .sum();
         assert_eq!(
-            total_fx, 15,
-            "FX picker should expose all 15 active FX types"
+            total_fx, 16,
+            "FX picker should expose all 16 active FX types"
         );
         assert!(
             picker.exact_height() >= 295.0,

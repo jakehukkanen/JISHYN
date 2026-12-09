@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::fx::{FxEngineSwapQueue, FxRackState};
+use crate::fx::{ConvolutionBank, FxEngineSwapQueue, FxRackState};
 use crate::mod_matrix::{
     ModDestination, ModMatrixSource, ModUiTelemetry, NUM_ACTIVE_SOURCES, NUM_MOD_DESTS,
     NUM_VOICE_MOD_DESTS,
@@ -270,6 +270,15 @@ impl SynthEngine {
 
     pub fn fx_swap_queue(&self) -> Arc<FxEngineSwapQueue> {
         self.fx_rack.swap_queue()
+    }
+
+    pub fn convolution_bank(&self) -> Arc<ConvolutionBank> {
+        self.fx_rack.convolution_bank()
+    }
+
+    #[inline]
+    pub fn convolution_bank_ref(&self) -> &ConvolutionBank {
+        self.fx_rack.convolution_bank_ref()
     }
 
     /// Synchronously provisions all active FX engines for `params` (call off the audio thread).

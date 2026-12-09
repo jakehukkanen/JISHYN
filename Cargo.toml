@@ -6,6 +6,7 @@ members = [
     "crates/jishyn",
     "crates/plugins/j-chorus",
     "crates/plugins/j-clipper",
+    "crates/plugins/j-convolution",
     "crates/plugins/j-delay",
     "crates/plugins/j-dispersion",
     "crates/plugins/j-dist",

@@ -109,7 +109,8 @@ pub const fn fx_unit_scope_height(fx_type: FxType) -> f32 {
         | FxType::Distortion
         | FxType::TubeResonator
         | FxType::Diopser
-        | FxType::FreqShifter => FX_UNIT_SCOPE_TALL_H,
+        | FxType::FreqShifter
+        | FxType::Convolution => FX_UNIT_SCOPE_TALL_H,
         FxType::Ott | FxType::Flanger | FxType::Phaser => FX_UNIT_SCOPE_H,
     }
 }
@@ -149,6 +150,10 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         | FxType::Phaser => {
             ((PILL_H + SPACE_SM) as u32) + ((CONTROL_H + SPACE_SM) as u32) + grid_2x2_delta
         }
+        // 8-knob 2-tab 2x2 grid + IR selector strip + REV/NORM toggle strip + 18 px tab bar
+        FxType::Convolution => {
+            ((CONTROL_H + SPACE_SM) as u32) * 2 + ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta
+        }
         // 5-tab 2x2 / 3-over-2 grid + all-bands algo dropdown + [L][S][M][S][H][S] strip + tab bar + context strip
         FxType::MultibandDist => {
             ((CONTROL_H + SPACE_SM) as u32) * 3 + ((PILL_H + SPACE_SM) as u32) + grid_2x2_delta
@@ -178,6 +183,7 @@ mod tests {
     #[test]
     fn standalone_fx_window_sizes_match_spec() {
         assert_eq!(standalone_fx_window_size(FxType::Ott), (224, 334));
+        assert_eq!(standalone_fx_window_size(FxType::Convolution), (224, 398));
         assert_eq!(standalone_fx_window_size(FxType::JSatClipper), (224, 352));
         assert_eq!(standalone_fx_window_size(FxType::Limiter), (224, 374));
         assert_eq!(standalone_fx_window_size(FxType::TubeResonator), (224, 374));
