@@ -66,6 +66,7 @@ jishyn_add_auv2(j_dispersion  "J-Dispersion" "com.jakehukkanen.j-dispersion.au" 
 jishyn_add_auv2(j_dist        "J-Dist"       "com.jakehukkanen.j-dist.au"       "aufx" "jdst" "j-dist")
 jishyn_add_auv2(j_filter      "J-Filter"     "com.jakehukkanen.j-filter.au"     "aufx" "jflt" "j-filter")
 jishyn_add_auv2(j_flanger     "J-Flanger"    "com.jakehukkanen.j-flanger.au"    "aufx" "jflg" "j-flanger")
+jishyn_add_auv2(j_freqshift   "J-FreqShift"  "com.jakehukkanen.j-freqshift.au"  "aufx" "jfrq" "j-freqshift")
 jishyn_add_auv2(j_limiter     "J-Limiter"    "com.jakehukkanen.j-limiter.au"    "aufx" "jlmt" "j-limiter")
 jishyn_add_auv2(j_mbdist      "J-MBDist"     "com.jakehukkanen.j-mbdist.au"     "aufx" "jmbd" "j-mbdist")
 jishyn_add_auv2(j_ott         "J-OTT"        "com.jakehukkanen.j-ott.au"        "aufx" "jott" "j-ott")

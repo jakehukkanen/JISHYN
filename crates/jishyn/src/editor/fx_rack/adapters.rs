@@ -6,13 +6,14 @@ use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
     build_chorus_fx_unit_body, build_clipper_fx_unit_body, build_diopser_fx_unit_body,
-    build_distortion_fx_unit_body, build_filter_fx_unit_body, build_limiter_fx_unit_body,
-    build_multiband_dist_fx_unit_body, build_ott_fx_unit_body, build_phaser_fx_unit_body,
-    build_reverb_fx_unit_body, build_tabbed_fx_unit_body, build_tube_res_fx_unit_body,
-    build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams, DiopserUnitParams,
-    DistortionUnitParams, EightKnobUnitParams, FilterUnitParams, FxSubTabHost, LimiterUnitParams,
-    MultibandDistUnitParams, MultibandTabHost, OttUnitParams, PhaserUnitParams, ReverbTabHost,
-    ReverbUnitParams, TubeResonatorUnitParams, UtilityUnitParams,
+    build_distortion_fx_unit_body, build_filter_fx_unit_body, build_freq_shifter_fx_unit_body,
+    build_limiter_fx_unit_body, build_multiband_dist_fx_unit_body, build_ott_fx_unit_body,
+    build_phaser_fx_unit_body, build_reverb_fx_unit_body, build_tabbed_fx_unit_body,
+    build_tube_res_fx_unit_body, build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams,
+    DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams, FilterUnitParams,
+    FreqShifterUnitParams, FxSubTabHost, LimiterUnitParams, MultibandDistUnitParams,
+    MultibandTabHost, OttUnitParams, PhaserUnitParams, ReverbTabHost, ReverbUnitParams,
+    TubeResonatorUnitParams, UtilityUnitParams,
 };
 use nih_plug::prelude::{BoolParam, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
@@ -237,6 +238,63 @@ pub(super) fn build_fx_unit_body(
                         p_unit,
                         g_unit,
                         JishynDistortionSlotParams { bus_idx, slot_idx },
+                        Some((mod_dests, m_unit, 0)),
+                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
+                        tokens::KNOB_FX_UNIT_2X2,
+                    );
+                    return;
+                }
+                if fx_type == FxType::FreqShifter {
+                    #[derive(Clone, Copy)]
+                    struct JishynFreqShifterSlotParams {
+                        bus_idx: usize,
+                        slot_idx: usize,
+                    }
+                    impl FreqShifterUnitParams<JishynPluginParams> for JishynFreqShifterSlotParams {
+                        fn enabled<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].enabled
+                        }
+                        fn coarse<'a>(&self, p: &'a JishynPluginParams) -> &'a FloatParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].p1
+                        }
+                        fn fine<'a>(&self, p: &'a JishynPluginParams) -> &'a FloatParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].p2
+                        }
+                        fn mix<'a>(&self, p: &'a JishynPluginParams) -> &'a FloatParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].p3
+                        }
+                        fn low_xover<'a>(&self, p: &'a JishynPluginParams) -> &'a FloatParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].p4
+                        }
+                        fn high_xover<'a>(&self, p: &'a JishynPluginParams) -> &'a FloatParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].p5
+                        }
+                        fn keytrack<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].freq_shift_keytrack
+                        }
+                        fn band_enabled<'a>(
+                            &self,
+                            p: &'a JishynPluginParams,
+                            band: usize,
+                        ) -> &'a BoolParam {
+                            let s = &p.fx_bus_slots(self.bus_idx)[self.slot_idx];
+                            match band {
+                                0 => &s.freq_shift_low,
+                                1 => &s.freq_shift_mid,
+                                _ => &s.freq_shift_high,
+                            }
+                        }
+                    }
+                    let mod_dests: [ModDestination; 5] =
+                        std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
+                    let p_scope = p_unit.clone();
+                    let m_scope = m_unit.clone();
+                    build_freq_shifter_fx_unit_body(
+                        cx,
+                        UiData::params,
+                        p_unit,
+                        g_unit,
+                        JishynFreqShifterSlotParams { bus_idx, slot_idx },
                         Some((mod_dests, m_unit, 0)),
                         move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,

@@ -79,19 +79,27 @@ fn split_filter_send(
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn run_inserts_at(
     pos: InsertPosition,
     inserts: &mut [InsertShaperState; 2],
     routing: &RoutingParams,
     engine_mode: EngineMode,
     sample_rate: f32,
+    voice_hz: f32,
     mut l: f32,
     mut r: f32,
 ) -> (f32, f32) {
     for idx in 0..2 {
         if routing.inserts[idx].position == pos {
-            (l, r) =
-                inserts[idx].process_stereo(l, r, &routing.inserts[idx], engine_mode, sample_rate);
+            (l, r) = inserts[idx].process_stereo_with_pitch(
+                l,
+                r,
+                &routing.inserts[idx],
+                engine_mode,
+                sample_rate,
+                voice_hz,
+            );
         }
     }
     (l, r)
@@ -427,6 +435,8 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
         f2_r += fb_r;
     }
 
+    let voice_hz = 440.0 * 2.0_f32.powf((effective_note - 69.0) / 12.0);
+
     let f1_has = f1_l.abs() + f1_r.abs() > 0.0;
     let f2_has = f2_l.abs() + f2_r.abs() > 0.0;
     if f1_has || !f2_has {
@@ -436,6 +446,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
             &mod_routing,
             params.engine_mode,
             sample_rate,
+            voice_hz,
             f1_l,
             f1_r,
         );
@@ -447,6 +458,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
             &mod_routing,
             params.engine_mode,
             sample_rate,
+            voice_hz,
             f2_l,
             f2_r,
         );
@@ -468,6 +480,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
         &mod_routing,
         params.engine_mode,
         sample_rate,
+        voice_hz,
         out1_l,
         out1_r,
     );
@@ -510,6 +523,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
                 &mod_routing,
                 params.engine_mode,
                 sample_rate,
+                voice_hz,
                 post_l,
                 post_r,
             );
@@ -544,6 +558,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
                     &mod_routing,
                     params.engine_mode,
                     sample_rate,
+                    voice_hz,
                     post_l,
                     post_r,
                 );
@@ -562,6 +577,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
                     &mod_routing,
                     params.engine_mode,
                     sample_rate,
+                    voice_hz,
                     b1_l,
                     b1_r,
                 );
@@ -571,6 +587,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
                     &mod_routing,
                     params.engine_mode,
                     sample_rate,
+                    voice_hz,
                     b2_l,
                     b2_r,
                 );

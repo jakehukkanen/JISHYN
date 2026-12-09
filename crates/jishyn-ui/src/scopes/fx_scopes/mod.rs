@@ -58,6 +58,10 @@ pub struct FxSlotScopeSnapshot {
     pub activity: f32,
     /// Per-band signed dynamic gain delta normalized to `[-1.0, 1.0]` (`[Low, Mid, High]`) for `OTT`.
     pub ott_band_deltas: [f32; 3],
+    /// Keytrack toggle state for `FreqShifter` scope display.
+    pub freq_shift_keytrack: bool,
+    /// Active bands (`[Low, Mid, High]`) for `FreqShifter` scope display.
+    pub freq_shift_bands: [bool; 3],
 }
 
 impl Default for FxSlotScopeSnapshot {
@@ -83,6 +87,8 @@ impl Default for FxSlotScopeSnapshot {
             post: [0.0; FX_SCOPE_LEN],
             activity: 0.0,
             ott_band_deltas: [0.0; 3],
+            freq_shift_keytrack: false,
+            freq_shift_bands: [true, true, true],
         }
     }
 }
@@ -105,6 +111,7 @@ pub fn fx_accent_rgb(fx_type: FxType) -> (u8, u8, u8) {
         FxType::Limiter => (255, 122, 89),
         FxType::MultibandDist => (255, 108, 72),
         FxType::Flanger => (156, 168, 255),
+        FxType::FreqShifter => (116, 214, 245),
     }
 }
 
@@ -160,6 +167,7 @@ impl View for FxSlotVisualizer {
             FxType::JSatClipper => paint_clipper_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Limiter => paint_limiter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::MultibandDist => paint_multiband_dist_scope(canvas, bounds, dpx, &snap, &pal),
+            FxType::FreqShifter => paint_freq_shifter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Flanger => paint_flanger_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Filter => paint_filter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Diopser => paint_diopser_scope(canvas, bounds, dpx, &snap, &pal),

@@ -1,6 +1,9 @@
 use std::f32::consts::TAU;
 
 use crate::filter::fast_tanh;
+use crate::fx::freq_shifter::{
+    freq_shift_coarse_hz, freq_shift_keytrack_scale, SsbShifterStereo, FREQ_SHIFT_KEYTRACK_REF_HZ,
+};
 use crate::oscillator::EngineMode;
 use crate::oversample::{Biquad, BiquadCoeffs, Oversampler4x};
 use crate::waveshaper::{
@@ -29,6 +32,7 @@ pub enum InsertMode {
     HardClip = 16,
     HalfRectify = 17,
     FullRectify = 18,
+    FreqShifter = 19,
 }
 
 impl InsertMode {
@@ -52,16 +56,17 @@ impl InsertMode {
             16 => Self::HardClip,
             17 => Self::HalfRectify,
             18 => Self::FullRectify,
+            19 => Self::FreqShifter,
             _ => Self::Off,
         }
     }
 
     /// Returns the exact pre-gain in dB for gain-based insert shaper modes (`0.0..=36.0 dB`),
-    /// or `None` for non-gain modes (`Off`, `Bitcrush`).
+    /// or `None` for non-gain modes (`Off`, `Bitcrush`, `FreqShifter`).
     #[inline]
     pub fn drive_gain_db(self, drive: f32) -> Option<f32> {
         match self {
-            Self::Off | Self::Bitcrush => None,
+            Self::Off | Self::Bitcrush | Self::FreqShifter => None,
             _ => Some(distortion_drive_db(drive)),
         }
     }
@@ -207,6 +212,7 @@ pub struct InsertShaperState {
     pub crush_phase: f32,
     pub hold_l: f32,
     pub hold_r: f32,
+    pub freq_shifter: SsbShifterStereo,
 }
 
 pub type InsertState = InsertShaperState;
@@ -249,6 +255,7 @@ pub fn evaluate_insert_curve(mode: InsertMode, x: f32, drive: f32) -> f32 {
         InsertMode::HardClip => shape_sample(DistortionMode::HardClip, x, drive, 0.0),
         InsertMode::HalfRectify => shape_sample(DistortionMode::HalfRectify, x, drive, 0.0),
         InsertMode::FullRectify => shape_sample(DistortionMode::FullRectify, x, drive, 0.0),
+        InsertMode::FreqShifter => x,
     }
 }
 
@@ -264,6 +271,7 @@ impl InsertShaperState {
             crush_phase: 1.0,
             hold_l: 0.0,
             hold_r: 0.0,
+            freq_shifter: SsbShifterStereo::new(44_100.0),
         };
         state.update_mech_eq();
         state
@@ -271,6 +279,7 @@ impl InsertShaperState {
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate.max(1_000.0);
+        self.freq_shifter.set_sample_rate(self.sample_rate);
         self.update_mech_eq();
     }
 
@@ -295,6 +304,7 @@ impl InsertShaperState {
         self.crush_phase = 1.0;
         self.hold_l = 0.0;
         self.hold_r = 0.0;
+        self.freq_shifter.reset();
     }
 
     #[inline]
@@ -336,6 +346,26 @@ impl InsertShaperState {
         params: &InsertParams,
         engine_mode: EngineMode,
         sample_rate: f32,
+    ) -> (f32, f32) {
+        self.process_stereo_with_pitch(
+            in_l,
+            in_r,
+            params,
+            engine_mode,
+            sample_rate,
+            FREQ_SHIFT_KEYTRACK_REF_HZ,
+        )
+    }
+
+    #[inline]
+    pub fn process_stereo_with_pitch(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        params: &InsertParams,
+        engine_mode: EngineMode,
+        sample_rate: f32,
+        voice_hz: f32,
     ) -> (f32, f32) {
         if (self.sample_rate - sample_rate).abs() > 0.5 {
             self.set_sample_rate(sample_rate);
@@ -407,6 +437,13 @@ impl InsertShaperState {
                     self.hold_r = (in_r.clamp(-1.5, 1.5) * levels).round() / levels;
                 }
                 (self.hold_l, self.hold_r)
+            }
+            InsertMode::FreqShifter => {
+                self.prev_in_l = in_l;
+                self.prev_in_r = in_r;
+                let raw_hz = freq_shift_coarse_hz(drive);
+                let shift_hz = raw_hz * freq_shift_keytrack_scale(voice_hz);
+                self.freq_shifter.process_sample(in_l, in_r, shift_hz)
             }
         };
 

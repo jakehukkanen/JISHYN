@@ -15,6 +15,7 @@ use crate::tokens;
 pub mod chorus;
 pub mod filter;
 pub mod formatters;
+pub mod freq_shifter;
 pub mod limiter;
 pub mod multiband_dist;
 pub mod ott;
@@ -34,6 +35,7 @@ pub use formatters::{
     format_osc_warp_value, fx_slot_float_param, fx_slot_param_s2v, fx_slot_param_v2s,
     parse_fx_slot_param_value,
 };
+pub use freq_shifter::{build_freq_shifter_fx_unit_body, FreqShifterUnitParams};
 pub use limiter::{build_limiter_fx_unit_body, LimiterUnitParams};
 pub use multiband_dist::{
     build_multiband_dist_fx_unit_body, MultibandDistUnitParams, MultibandTabHost,
@@ -135,6 +137,10 @@ pub fn fx_slot_param_label(
             },
             FxType::Filter => match param_idx {
                 0 => "FREQ 2",
+                _ => "--",
+            },
+            FxType::FreqShifter => match param_idx {
+                0 => "HIGH XOV",
                 _ => "--",
             },
             _ => "--",
@@ -246,6 +252,12 @@ pub fn fx_slot_param_label(
             1 => "DEPTH",
             2 => "DELAY",
             _ => "MIX",
+        },
+        FxType::FreqShifter => match param_idx {
+            0 => "COARSE",
+            1 => "FINE",
+            2 => "MIX",
+            _ => "LOW XOV",
         },
         FxType::MultibandDist => "--",
     }

@@ -9,13 +9,15 @@ use jishyn_dsp::{
     CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, DISTORTION_DRIVE_MAX_DB, DistortionMode, FilterMode,
     FxRackState, FxType, InsertMode, WarpMode, chorus_delay_ms, chorus_delay_ms_to_norm,
     chorus_rate_hz, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
-    flanger_phase_deg, flanger_rate_hz, format_tube_res_tune, format_utility_pan, fx_high_cut_hz,
-    fx_low_cut_hz, limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_release_ms,
-    mb_band_level_db, mb_out_gain_db, mb_xover_high_hz, mb_xover_low_hz, ott_comp_depth_pct,
-    ott_gain_db, ott_time_scale, ott_time_scale_to_norm, phaser_feedback,
-    phaser_freq_hz, phaser_phase_deg, phaser_rate_hz, reverb_decay_secs,
-    reverb_decay_secs_to_norm, tube_res_decay_ms, tube_res_flt_freq_hz, tube_res_flt_width_oct,
-    tube_res_lfo_rate_hz, utility_gain_db_from_norm, utility_width_from_norm,
+    flanger_phase_deg, flanger_rate_hz, format_freq_shift_hz, format_tube_res_tune,
+    format_utility_pan, freq_shift_coarse_hz, freq_shift_coarse_norm, freq_shift_fine_hz,
+    freq_shift_fine_norm, fx_high_cut_hz, fx_low_cut_hz, limiter_ceil_db, limiter_gain_db,
+    limiter_lookahead_ms, limiter_release_ms, mb_band_level_db, mb_out_gain_db, mb_xover_high_hz,
+    mb_xover_high_norm, mb_xover_low_hz, mb_xover_low_norm, ott_comp_depth_pct, ott_gain_db,
+    ott_time_scale, ott_time_scale_to_norm, parse_freq_shift_hz, phaser_feedback, phaser_freq_hz,
+    phaser_phase_deg, phaser_rate_hz, reverb_decay_secs, reverb_decay_secs_to_norm,
+    tube_res_decay_ms, tube_res_flt_freq_hz, tube_res_flt_width_oct, tube_res_lfo_rate_hz,
+    utility_gain_db_from_norm, utility_width_from_norm,
 };
 use nih_plug::prelude::{FloatParam, FloatRange, Params};
 
@@ -72,10 +74,13 @@ pub fn format_distortion_drive_value(mode: DistortionMode, norm: f32) -> String 
         .unwrap_or_else(|| format!("{:.0}%", n * 100.0))
 }
 
-/// Mode-aware drive readout for `Insert Shapers` (`dB` for gain modes, `%` for `Off` / `Bitcrush`).
+/// Mode-aware drive readout for `Insert Shapers` (`dB` for gain modes, signed `Hz` for `FreqShifter`, `%` for `Off` / `Bitcrush`).
 #[inline]
 pub fn format_insert_drive_value(mode: InsertMode, norm: f32) -> String {
     let n = norm.clamp(0.0, 1.0);
+    if mode == InsertMode::FreqShifter {
+        return format_freq_shift_hz(freq_shift_coarse_hz(n));
+    }
     mode.drive_gain_db(n)
         .map(format_drive_db)
         .unwrap_or_else(|| format!("{:.0}%", n * 100.0))
@@ -178,6 +183,9 @@ pub fn format_fx_slot_param_value(
         }
         if fx_ty == FxType::Filter {
             return format_hz(cutoff_norm_to_hz(n));
+        }
+        if fx_ty == FxType::FreqShifter {
+            return format_hz(mb_xover_high_hz(n));
         }
         return match param_idx {
             0 => format_hz(fx_low_cut_hz(n)),
@@ -291,6 +299,12 @@ pub fn format_fx_slot_param_value(
             0 => format!("{:.2} Hz", flanger_rate_hz(n)),
             2 => format!("{:.2} ms", flanger_delay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
+        },
+        FxType::FreqShifter => match param_idx {
+            0 => format_freq_shift_hz(freq_shift_coarse_hz(n)),
+            1 => format_freq_shift_hz(freq_shift_fine_hz(n)),
+            2 => format!("{:.0}%", n * 100.0),
+            _ => format_hz(mb_xover_low_hz(n)),
         },
         FxType::MultibandDist => String::new(),
     }
@@ -551,6 +565,9 @@ pub fn parse_fx_slot_param_value(
         if fx_ty == FxType::Filter {
             return parse_hz(text).map(|hz| invert_monotone(hz, cutoff_norm_to_hz));
         }
+        if fx_ty == FxType::FreqShifter {
+            return parse_hz(text).map(mb_xover_high_norm);
+        }
         return match param_idx {
             0 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
             1 => parse_hz(text).map(|hz| invert_monotone(hz, fx_high_cut_hz)),
@@ -676,6 +693,12 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(|ms| invert_monotone(ms, flanger_delay_ms)),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
+        FxType::FreqShifter => match param_idx {
+            0 => parse_freq_shift_hz(text).map(freq_shift_coarse_norm),
+            1 => parse_freq_shift_hz(text).map(freq_shift_fine_norm),
+            2 => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
+            _ => parse_hz(text).map(mb_xover_low_norm),
+        },
         FxType::MultibandDist => None,
     }
 }
@@ -751,6 +774,7 @@ mod tests {
             FxType::Utility,
             FxType::Limiter,
             FxType::Flanger,
+            FxType::FreqShifter,
             FxType::MultibandDist,
         ];
 
