@@ -65,6 +65,6 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 ---
 
 ## 7. Verification Gate
-1. **Visual Verification (zero clipping, alignment, constant tab height):** Follow `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-run`/`chamber-mcp` on Linux/NixOS, or CGL `preview_j_<fx>`/`preview_jishyn` on macOS).
+1. **Visual & Runtime Verification (zero clipping, alignment, constant tab height):** Pass the containerized `pluginchamber` gate on **both Linux and macOS** per `.agents/skills/pluginchamber/SKILL.md` (`./scripts/dev-container.sh bundle-inspect --all` + `chamber-scenarios` + `chamber-mcp` on every tab, plus a `scenarios/*.toml` smoke test for new plugins; macOS CGL `preview_j_<fx>`/`preview_jishyn` is a quick local visual aid only, never a substitute).
 2. `./scripts/dev-container.sh check` (Linux/NixOS) or `cargo test --offline --workspace` (macOS), zero project warnings.
 3. `./scripts/dev-container.sh bundle --all` (Linux/NixOS) or `cargo xtask bundle-all --release --offline` (macOS), zero project warnings.
