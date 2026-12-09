@@ -59,14 +59,7 @@ jobs:
       - name: Run unit tests
         run: cargo test --workspace
 
-      - name: Build release plugin library
-        if: runner.os != 'macOS'
-        env:
-          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
-        run: cargo build --release -p jishyn
-
-      - name: Bundle VST3 & CLAP plugins (macOS)
-        if: runner.os == 'macOS'
+      - name: Bundle VST3 & CLAP plugins
         env:
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
         run: cargo xtask bundle-all --release
@@ -144,20 +137,22 @@ jobs:
             perl -e 'alarm 60; exec @ARGV' auval -v aufx "$sub" JSHN
           done
 
-      - name: Package VST3 & CLAP bundles (Windows)
-        if: runner.os == 'Windows'
+      - name: Stage VST3 & CLAP bundles (Windows & Linux)
+        if: runner.os != 'macOS'
         shell: bash
         run: |
-          mkdir -p "dist/JISHYN.vst3/Contents/x86_64-win"
-          cp target/release/jishyn.dll "dist/JISHYN.vst3/Contents/x86_64-win/JISHYN.vst3"
-          cp target/release/jishyn.dll "dist/JISHYN.clap"
-
-      - name: Package VST3 & CLAP bundles (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p "dist/JISHYN.vst3/Contents/x86_64-linux"
-          cp target/release/libjishyn.so "dist/JISHYN.vst3/Contents/x86_64-linux/JISHYN.so"
-          cp target/release/libjishyn.so "dist/JISHYN.clap"
+          mkdir -p dist
+          shopt -s nullglob
+          vst3_bundles=(target/bundled/*.vst3)
+          clap_bundles=(target/bundled/*.clap)
+          if [[ ${#vst3_bundles[@]} -eq 0 || ${#clap_bundles[@]} -eq 0 || ${#vst3_bundles[@]} -ne ${#clap_bundles[@]} ]]; then
+            echo "::error::Expected equal non-zero VST3 and CLAP bundles in target/bundled/ (found ${#vst3_bundles[@]} vst3, ${#clap_bundles[@]} clap)"
+            exit 1
+          fi
+          for bundle in "${vst3_bundles[@]}" "${clap_bundles[@]}"; do
+            cp -R "$bundle" dist/
+          done
+          ls -1 dist
 
       - name: Create release archive (macOS)
         if: runner.os == 'macOS'
