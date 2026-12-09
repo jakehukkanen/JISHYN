@@ -3,7 +3,7 @@ description = "PR #49 (#48): Loading a preset updates the header name, editing a
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn"
 
 [[steps]]

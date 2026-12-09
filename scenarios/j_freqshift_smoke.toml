@@ -1,0 +1,117 @@
+name = "j_freqshift_smoke"
+description = "PR #93: Verifies J-FreqShift standalone layout lint, 3-band/keytrack UI toggles, and finite non-silent SSB frequency-shifted audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-freqshift.clap"
+instance_id = "freqshift"
+
+[[steps]]
+action = "open_gui"
+instance_id = "freqshift"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::FreqShifter) = (224, 352)
+[[steps]]
+action = "assert_window_size"
+instance_id = "freqshift"
+width = 224
+height = 352
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "freqshift"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "freqshift"
+id = "fs_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "fs_idle"
+
+# Feed 440 Hz sine wave, shift frequency via Coarse + Mix, and verify finite non-silent output
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "792316079"
+normalized = 0.7
+
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "108124"
+normalized = 0.75
+
+[[steps]]
+action = "set_input_signal"
+instance_id = "freqshift"
+kind = "sine"
+freq_hz = 440.0
+level_db = -12.0
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+min_fundamental_hz = 560.0
+max_fundamental_hz = 576.0
+
+# Exercise Low Band toggle (param b_lo) and [KT] keytrack toggle via UI click
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "3014272"
+normalized = 0.0
+
+[[steps]]
+action = "ui_click"
+instance_id = "freqshift"
+selector = "text:KT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "freqshift"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "freqshift"
+id = "fs_toggled"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "fs_idle"
+after_id = "fs_toggled"
+min_changed_pixels = 30

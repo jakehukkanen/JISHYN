@@ -3,7 +3,7 @@ description = "PR #43 Check C: Standalone FX j-ott honors standalone-fx.json ui_
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/j-ott.clap"
+path = "target/inspect/bundled/j-ott.clap"
 instance_id = "ott_scaled"
 
 [[steps]]
@@ -18,12 +18,12 @@ ms = 500.0
 fps = 60.0
 realtime_pacing = true
 
-# standalone_fx_window_size(FxType::Ott) = (224, 306) -> at 150% scale = (336, 459)
+# standalone_fx_window_size(FxType::Ott) = (224, 334) -> at 150% scale = (336, 501)
 [[steps]]
 action = "assert_window_size"
 instance_id = "ott_scaled"
 width = 336
-height = 459
+height = 501
 
 [[steps]]
 action = "assert_ui_lint_clean"

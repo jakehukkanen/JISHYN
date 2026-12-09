@@ -5,6 +5,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGINCHAMBER_BIN="${PLUGINCHAMBER_BIN:-pluginchamber}"
+BUNDLE_DIR="${BUNDLE_DIR:-target/inspect/bundled}"
 
 SCENARIOS=(
     "scenarios/daw_automation_dimming.toml"
@@ -13,6 +14,9 @@ SCENARIOS=(
     "scenarios/ui_lint_scale.toml"
     "scenarios/pr43_custom_wavetable_sync.toml"
     "scenarios/pr43_standalone_scale_sync.toml"
+    "scenarios/j_ott_bands_scope.toml"
+    "scenarios/j_freqshift_smoke.toml"
+    "scenarios/j_convolution_smoke.toml"
     "scenarios/preset_name_dirty.toml"
     "scenarios/preset_rapid_switch_robustness.toml"
     "scenarios/snapping_basic_shapes.toml"
@@ -23,8 +27,9 @@ trap 'rm -rf "${TMP_ROOT}"' EXIT
 
 TMP_HOME="${TMP_ROOT}/home"
 WT_DIR="${TMP_ROOT}/wavetables"
+IR_DIR="${TMP_ROOT}/impulses"
 PRESETS_DIR="${TMP_ROOT}/presets"
-mkdir -p "${TMP_HOME}/.config/jishyn" "${WT_DIR}" "${PRESETS_DIR}"
+mkdir -p "${TMP_HOME}/.config/jishyn" "${WT_DIR}" "${IR_DIR}" "${PRESETS_DIR}"
 
 cat > "${PRESETS_DIR}/Test Preset.json" <<'JSON'
 {
@@ -56,8 +61,9 @@ JSON
 printf '{ corrupt json fixture' > "${PRESETS_DIR}/Corrupt Preset.json"
 
 # Generate a deterministic 2048-sample single-cycle sawtooth WAV fixture (no binary committed to git).
-python3 - "${WT_DIR}/test_fixture.wav" <<'PY'
-import struct, sys, wave
+python3 - "${WT_DIR}/test_fixture.wav" "${IR_DIR}/test_ir.wav" <<'PY'
+import math, struct, sys, wave
+
 n = 2048
 samples = [int(((2.0 * i / n) - 1.0) * 30000.0) for i in range(n)]
 with wave.open(sys.argv[1], "wb") as wf:
@@ -65,24 +71,44 @@ with wave.open(sys.argv[1], "wb") as wf:
     wf.setsampwidth(2)
     wf.setframerate(44100)
     wf.writeframes(struct.pack(f"<{n}h", *samples))
+
+# Deterministic 0.35s stereo exponentially-decaying synthetic impulse response (no binary committed to git).
+ir_len = 15435
+ir_frames = []
+for i in range(ir_len):
+    env = math.exp(-6.5 * i / ir_len)
+    l = math.sin(i * 0.173) * env * 24000.0
+    r = math.cos(i * 0.211) * env * 24000.0
+    ir_frames.append(int(max(-32767, min(32767, l))))
+    ir_frames.append(int(max(-32767, min(32767, r))))
+with wave.open(sys.argv[2], "wb") as wf:
+    wf.setnchannels(2)
+    wf.setsampwidth(2)
+    wf.setframerate(44100)
+    wf.writeframes(struct.pack(f"<{len(ir_frames)}h", *ir_frames))
 PY
 
 cat > "${TMP_HOME}/.config/jishyn/config.json" <<JSON
 {
   "presets_dir": "${PRESETS_DIR}",
   "wavetables_dir": "${WT_DIR}",
+  "impulses_dir": "${IR_DIR}",
   "theme": "Studio Amber",
   "ui_scale": 100,
   "gear_radius": 0.32
 }
 JSON
 
-cat > "${TMP_HOME}/.config/jishyn/standalone-fx.json" <<'JSON'
+write_standalone_cfg() {
+    local scale="$1"
+    cat > "${TMP_HOME}/.config/jishyn/standalone-fx.json" <<JSON
 {
   "theme": "Studio Amber",
-  "ui_scale": 150
+  "ui_scale": ${scale},
+  "impulses_dir": "${IR_DIR}"
 }
 JSON
+}
 
 cd "${REPO_ROOT}"
 
@@ -90,11 +116,16 @@ for fmt in clap vst3; do
     fmt_upper="$(printf '%s' "${fmt}" | tr '[:lower:]' '[:upper:]')"
     echo "=== Running JISHYN pluginchamber scenarios (${fmt_upper}) ==="
     for scen in "${SCENARIOS[@]}"; do
-        if [[ "${fmt}" == "clap" ]]; then
-            target_scen="${scen}"
+        if [[ "${scen}" == *"pr43_standalone_scale_sync.toml" ]]; then
+            write_standalone_cfg 150
         else
-            target_scen="${TMP_ROOT}/$(basename "${scen}" .toml)_vst3.toml"
-            sed -e 's/jishyn\.clap/jishyn.vst3/g' -e 's/j-ott\.clap/j-ott.vst3/g' "${scen}" > "${target_scen}"
+            write_standalone_cfg 100
+        fi
+        target_scen="${TMP_ROOT}/$(basename "${scen}" .toml)_${fmt}.toml"
+        if [[ "${fmt}" == "clap" ]]; then
+            sed -e "s|target/inspect/bundled|${BUNDLE_DIR}|g" "${scen}" > "${target_scen}"
+        else
+            sed -e "s|target/inspect/bundled|${BUNDLE_DIR}|g" -e 's/\.clap/.vst3/g' "${scen}" > "${target_scen}"
         fi
         echo "--> [${fmt}] ${scen}"
         HOME="${TMP_HOME}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"

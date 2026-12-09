@@ -3,7 +3,7 @@ description = "Verifies zero-token Tier 1 layout linting (assert_ui_lint_clean) 
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn_100"
 
 [[steps]]
@@ -35,7 +35,7 @@ instance_id = "jishyn_100"
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn_150"
 
 [[steps]]

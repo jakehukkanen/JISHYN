@@ -3,7 +3,7 @@ description = "Verifies Tier 1 semantic ui_drag from MODSEQ 1 pill (id:mod_src:m
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn"
 
 [[steps]]

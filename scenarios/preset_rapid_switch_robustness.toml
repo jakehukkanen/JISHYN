@@ -3,7 +3,7 @@ description = "Issue #51: Rapid preset stepping (including heavy multi-bus FX + 
 
 [[steps]]
 action = "load_plugin"
-path = "target/bundled/jishyn.clap"
+path = "target/inspect/bundled/jishyn.clap"
 instance_id = "jishyn"
 
 [[steps]]

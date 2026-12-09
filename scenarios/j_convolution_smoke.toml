@@ -1,0 +1,166 @@
+name = "j_convolution_smoke"
+description = "PR #95: Verifies J-Convolution standalone layout lint on MAIN and EQ tabs, IR loading, live scope rendering, finite non-silent audio, REV/NORM toggles, and state roundtrip."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-convolution.clap"
+instance_id = "conv"
+
+[[steps]]
+action = "open_gui"
+instance_id = "conv"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::Convolution) = (224, 398)
+[[steps]]
+action = "assert_window_size"
+instance_id = "conv"
+width = 224
+height = 398
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "conv"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_none"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "conv_none"
+
+# Open IR dropdown and load synthetic test_ir.wav fixture from impulses_dir
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:<None>"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 120.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:test_ir"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 400.0
+fps = 60.0
+realtime_pacing = true
+
+# Set Mix to 100% wet so assert_audio proves real convolved IR output (not dry passthrough)
+[[steps]]
+action = "set_param"
+instance_id = "conv"
+param_id = "108124"
+normalized = 1.0
+
+# Feed deterministic sine signal and verify finite non-silent 100% wet convolved audio
+[[steps]]
+action = "set_input_signal"
+instance_id = "conv"
+kind = "sine"
+freq_hz = 440.0
+level_db = -12.0
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 300.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "conv"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_loaded"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "conv_none"
+after_id = "conv_loaded"
+min_changed_pixels = 100
+
+# Toggle REV and switch to EQ tab, verifying clean layout on both
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:REV"
+button = "left"
+
+[[steps]]
+action = "ui_click"
+instance_id = "conv"
+selector = "text:EQ"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "conv"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "conv"
+id = "conv_eq"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "conv_loaded"
+after_id = "conv_eq"
+min_changed_pixels = 300
+
+# State save/load roundtrip with loaded IR + audio sanity check
+[[steps]]
+action = "save_state"
+instance_id = "conv"
+slot = "with_ir"
+
+[[steps]]
+action = "load_state"
+instance_id = "conv"
+slot = "with_ir"
+
+[[steps]]
+action = "step"
+instance_id = "conv"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "conv"
+expect_finite = true
+expect_silent = false
