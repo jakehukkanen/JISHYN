@@ -1,5 +1,5 @@
 name = "j_convolution_smoke"
-description = "PR #95: Verifies J-Convolution standalone layout lint on MAIN and EQ tabs, IR loading, live scope rendering, finite non-silent audio, REV/NORM toggles, and state roundtrip."
+description = "PR #95: Verifies J-Convolution standalone layout lint on MAIN/EQ tabs, <None> 100%-wet silence -> test_ir convolved wet audio, REV toggle, and state roundtrip persistence."
 
 [[steps]]
 action = "load_plugin"
@@ -39,7 +39,14 @@ id = "conv_none"
 action = "assert_not_blank"
 screenshot_id = "conv_none"
 
-# Open IR dropdown and load synthetic test_ir.wav fixture from impulses_dir
+# 1. Set Mix = 100% wet, load synthetic 350 ms test_ir.wav from impulses_dir, and feed a 0 dB impulse.
+#    Dry passthrough would peak at 0.0 dB; energy-normalized convolution spreads it across 350 ms (peak ~ -38 dB, non-silent).
+[[steps]]
+action = "set_param"
+instance_id = "conv"
+param_id = "108124"
+normalized = 1.0
+
 [[steps]]
 action = "ui_click"
 instance_id = "conv"
@@ -62,29 +69,20 @@ button = "left"
 [[steps]]
 action = "step"
 instance_id = "conv"
-ms = 400.0
+ms = 350.0
 fps = 60.0
 realtime_pacing = true
 
-# Set Mix to 100% wet so assert_audio proves real convolved IR output (not dry passthrough)
-[[steps]]
-action = "set_param"
-instance_id = "conv"
-param_id = "108124"
-normalized = 1.0
-
-# Feed deterministic sine signal and verify finite non-silent 100% wet convolved audio
 [[steps]]
 action = "set_input_signal"
 instance_id = "conv"
-kind = "sine"
-freq_hz = 440.0
-level_db = -12.0
+kind = "impulse"
+level_db = 0.0
 
 [[steps]]
 action = "step"
 instance_id = "conv"
-ms = 300.0
+ms = 250.0
 fps = 60.0
 realtime_pacing = true
 
@@ -93,6 +91,14 @@ action = "assert_audio"
 instance_id = "conv"
 expect_finite = true
 expect_silent = false
+max_peak_db = -20.0
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "conv"
+selector = "text:test_ir"
+expect_visible = true
+expect_text_contains = "test_ir"
 
 [[steps]]
 action = "screenshot"
@@ -105,7 +111,7 @@ before_id = "conv_none"
 after_id = "conv_loaded"
 min_changed_pixels = 100
 
-# Toggle REV and switch to EQ tab, verifying clean layout on both
+# 3. Toggle REV and switch to EQ tab, verifying clean layout on both
 [[steps]]
 action = "ui_click"
 instance_id = "conv"
@@ -141,7 +147,7 @@ before_id = "conv_loaded"
 after_id = "conv_eq"
 min_changed_pixels = 300
 
-# State save/load roundtrip with loaded IR + audio sanity check
+# 4. State save/load roundtrip: verify both IR UI label and 100% wet audio persist
 [[steps]]
 action = "save_state"
 instance_id = "conv"
@@ -153,14 +159,28 @@ instance_id = "conv"
 slot = "with_ir"
 
 [[steps]]
+action = "set_input_signal"
+instance_id = "conv"
+kind = "impulse"
+level_db = 0.0
+
+[[steps]]
 action = "step"
 instance_id = "conv"
-ms = 250.0
+ms = 300.0
 fps = 60.0
 realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "conv"
+selector = "text:test_ir"
+expect_visible = true
+expect_text_contains = "test_ir"
 
 [[steps]]
 action = "assert_audio"
 instance_id = "conv"
 expect_finite = true
 expect_silent = false
+max_peak_db = -20.0

@@ -1,5 +1,5 @@
 name = "j_ott_bands_scope"
-description = "PR #92: Verifies J-OTT standalone layout lint on both MAIN and BANDS tabs, live 3-band scope animation, and finite non-silent audio."
+description = "PR #92: Verifies J-OTT standalone layout lint on MAIN and BANDS tabs, live 3-band scope animation, and bidirectional BANDS gain control over compressed audio."
 
 [[steps]]
 action = "load_plugin"
@@ -103,3 +103,69 @@ action = "assert_pixel_diff"
 before_id = "ott_main_active"
 after_id = "ott_bands_active"
 min_changed_pixels = 500
+
+# Cut LOW/MID/HIGH band gains (0.15 -> -12.6 dB) and verify audibly quieter RMS
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1050615218"
+normalized = 0.15
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1073137214"
+normalized = 0.15
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "99268837"
+normalized = 0.15
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+max_rms_db = -22.0
+
+# Boost LOW/MID/HIGH band gains (0.85 -> +12.6 dB) and verify audibly louder RMS
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1050615218"
+normalized = 0.85
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1073137214"
+normalized = 0.85
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "99268837"
+normalized = 0.85
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 400.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+min_rms_db = -16.0

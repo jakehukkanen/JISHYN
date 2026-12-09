@@ -1,5 +1,5 @@
 name = "j_freqshift_smoke"
-description = "PR #93: Verifies J-FreqShift standalone layout lint, 3-band/keytrack UI toggles, and finite non-silent SSB frequency-shifted audio."
+description = "PR #93: Verifies J-FreqShift standalone layout lint, SSB frequency shifting (+128 Hz), 3-band Mid bypass (unshifted 440 Hz), and external MIDI keytracking (C5 -> 2x shift)."
 
 [[steps]]
 action = "load_plugin"
@@ -39,7 +39,7 @@ id = "fs_idle"
 action = "assert_not_blank"
 screenshot_id = "fs_idle"
 
-# Feed 440 Hz sine wave, shift frequency via Coarse + Mix, and verify finite non-silent output
+# 1. Feed 440 Hz sine with Coarse = 0.7 (+128 Hz), Mix = 100% -> expect ~568 Hz (440 + 128)
 [[steps]]
 action = "set_param"
 instance_id = "freqshift"
@@ -50,7 +50,7 @@ normalized = 0.7
 action = "set_param"
 instance_id = "freqshift"
 param_id = "108124"
-normalized = 0.75
+normalized = 1.0
 
 [[steps]]
 action = "set_input_signal"
@@ -74,18 +74,12 @@ expect_silent = false
 min_fundamental_hz = 560.0
 max_fundamental_hz = 576.0
 
-# Exercise Low Band toggle (param b_lo) and [KT] keytrack toggle via UI click
+# 2. Disable Mid Band (93443307) where 440 Hz lives -> expect unshifted ~440 Hz passthrough
 [[steps]]
 action = "set_param"
 instance_id = "freqshift"
-param_id = "3014272"
+param_id = "93443307"
 normalized = 0.0
-
-[[steps]]
-action = "ui_click"
-instance_id = "freqshift"
-selector = "text:KT[0]"
-button = "left"
 
 [[steps]]
 action = "step"
@@ -99,6 +93,43 @@ action = "assert_audio"
 instance_id = "freqshift"
 expect_finite = true
 expect_silent = false
+min_fundamental_hz = 432.0
+max_fundamental_hz = 448.0
+
+# 3. Re-enable Mid Band, enable [KT] via UI click, send MIDI C5 (note 72 = 4x C3 ref 130.81 Hz) -> expect ~952 Hz (440 + 512)
+[[steps]]
+action = "set_param"
+instance_id = "freqshift"
+param_id = "93443307"
+normalized = 1.0
+
+[[steps]]
+action = "ui_click"
+instance_id = "freqshift"
+selector = "text:KT[0]"
+button = "left"
+
+[[steps]]
+action = "send_note"
+instance_id = "freqshift"
+channel = 0
+note = 72
+velocity = 0.9
+
+[[steps]]
+action = "step"
+instance_id = "freqshift"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "freqshift"
+expect_finite = true
+expect_silent = false
+min_fundamental_hz = 944.0
+max_fundamental_hz = 960.0
 
 [[steps]]
 action = "assert_ui_lint_clean"
