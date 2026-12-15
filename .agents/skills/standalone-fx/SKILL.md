@@ -18,6 +18,6 @@ description: >-
 3. **Wire Standalone Plugin (`crates/plugins/j-<fx>/`):**
    - Expose DSP structs/methods from `jishyn-dsp`, wrap `build_standalone_fx_shell` + the shared `jishyn-ui` FX Unit view, and register the crate in root `Cargo.toml`.
 4. **Visual & Build Verification Gate:**
-   - Run the build/test/bundle gate in `AGENTS.md` (zero project compiler warnings) and verify visuals for every tab via `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-run`/`chamber-mcp` on Linux/NixOS, or CGL `preview_j_<fx>`/`preview_jishyn` on macOS).
+   - Run the build/test/bundle gate in `AGENTS.md` (zero project compiler warnings), add a `scenarios/j_<fx>_smoke.toml` test to `scenarios/run_all.sh`, and pass the containerized `pluginchamber` gate on **both Linux and macOS** per `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect --all` + `chamber-scenarios` + `chamber-mcp` visual/layout check on every tab; macOS CGL `preview_*` is optional supplemental inspection only).
 5. **Ship:**
    - Update `docs/USER_GUIDE.md` if controls/UX changed, commit, push `feat/standalone-<fx>`, and open a PR targeting `main`.

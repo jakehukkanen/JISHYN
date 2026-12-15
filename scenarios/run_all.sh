@@ -7,20 +7,24 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGINCHAMBER_BIN="${PLUGINCHAMBER_BIN:-pluginchamber}"
 BUNDLE_DIR="${BUNDLE_DIR:-target/inspect/bundled}"
 
-SCENARIOS=(
-    "scenarios/daw_automation_dimming.toml"
-    "scenarios/mpe_pitch_bend_scope.toml"
-    "scenarios/modseq_drag_to_knob.toml"
-    "scenarios/ui_lint_scale.toml"
-    "scenarios/pr43_custom_wavetable_sync.toml"
-    "scenarios/pr43_standalone_scale_sync.toml"
-    "scenarios/j_ott_bands_scope.toml"
-    "scenarios/j_freqshift_smoke.toml"
-    "scenarios/j_convolution_smoke.toml"
-    "scenarios/preset_name_dirty.toml"
-    "scenarios/preset_rapid_switch_robustness.toml"
-    "scenarios/snapping_basic_shapes.toml"
-)
+if [[ $# -gt 0 ]]; then
+    SCENARIOS=("$@")
+else
+    SCENARIOS=(
+        "scenarios/daw_automation_dimming.toml"
+        "scenarios/mpe_pitch_bend_scope.toml"
+        "scenarios/modseq_drag_to_knob.toml"
+        "scenarios/ui_lint_scale.toml"
+        "scenarios/pr43_custom_wavetable_sync.toml"
+        "scenarios/pr43_standalone_scale_sync.toml"
+        "scenarios/j_ott_bands_scope.toml"
+        "scenarios/j_freqshift_smoke.toml"
+        "scenarios/j_convolution_smoke.toml"
+        "scenarios/preset_name_dirty.toml"
+        "scenarios/preset_rapid_switch_robustness.toml"
+        "scenarios/snapping_basic_shapes.toml"
+    )
+fi
 
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TMP_ROOT}"' EXIT
