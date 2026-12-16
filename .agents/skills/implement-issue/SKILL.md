@@ -25,8 +25,12 @@ Use this skill when implementing a specced JISHYN GitHub issue (e.g., `/implemen
    - Add or update unit tests specified by the issue.
 
 4. **Run the Full Verification Gate:**
-   - Run formatting (`rustfmt --edition 2024 --check <new-files>`), clippy + workspace tests (`./scripts/dev-container.sh check`), and release bundles (`./scripts/dev-container.sh bundle --all`) per `AGENTS.md` (zero project compiler warnings).
-   - **`pluginchamber` Gate (when UI or plugin runtime behavior changed — required on both Linux and macOS):** Follow `.agents/skills/pluginchamber/SKILL.md` (`./scripts/dev-container.sh bundle-inspect --all` + `./scripts/dev-container.sh chamber-scenarios` + issue-specific `chamber-mcp`/scenario checks: `ui_lint_layout` zero errors/warnings, expected window sizes, finite non-silent audio, and remove temporary capture files before committing). macOS `preview.rs` is not a substitute; if Docker/Podman or `pluginchamber` is unavailable on the current host, stop and ask the user before Step 5.
+   - Run formatting (`rustfmt --edition 2024 --check <new-files>`), full workspace clippy + tests (`./scripts/dev-container.sh check`), and release bundles (`./scripts/dev-container.sh bundle <scope>`) per `AGENTS.md` (zero project compiler warnings).
+   - **Scope `bundle` / `bundle-inspect` / `chamber-scenarios` to what changed** (`check` always covers the whole workspace):
+     - Touched shared crates (`crates/jishyn-dsp/` or `crates/jishyn-ui/`): `bundle --all`, `bundle-inspect --all`, and full `chamber-scenarios`.
+     - Touched only `crates/jishyn/`: `bundle jishyn`, `bundle-inspect jishyn`, and `jishyn`-relevant `chamber-scenarios`.
+     - Touched only `crates/plugins/j-<fx>/`: `bundle j-<fx>`, `bundle-inspect j-<fx>`, and `chamber-scenarios scenarios/j_<fx>_*.toml` (if present).
+   - **`pluginchamber` Gate (when UI or plugin runtime behavior changed — required on both Linux and macOS):** Follow `.agents/skills/pluginchamber/SKILL.md` (`bundle-inspect` + `chamber-scenarios` + issue-specific `chamber-mcp`/scenario checks: `ui_lint_layout` zero errors/warnings, expected window sizes, finite non-silent audio, and remove temporary capture files before committing). macOS `preview.rs` is not a substitute; if Docker/Podman or `pluginchamber` is unavailable on the current host, stop and ask the user before Step 5.
 
 5. **Always Commit, Push & Open a Pull Request (Mandatory):**
    - Do **not** stop at local commits or ask whether to open a PR.
