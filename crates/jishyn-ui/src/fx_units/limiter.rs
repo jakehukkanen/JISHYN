@@ -8,9 +8,8 @@ use jishyn_dsp::FxType;
 use nih_plug::prelude::{BoolParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
-use crate::controls::bold_label;
 use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
-use crate::shell::{ModUiHost, UiKitEvent};
+use crate::shell::ModUiHost;
 use crate::tokens;
 
 use super::simple_units::{build_2x2_knob_grid, FxSubTabHost};
@@ -66,46 +65,7 @@ pub fn build_limiter_fx_unit_body<L, R, Params, U, FScope>(
             .height(Pixels(scope_h));
 
         // 2. 18 px MAIN | ADV tab bar
-        HStack::new(cx, move |cx| {
-            let h_main_click = host_tabs.clone();
-            let h_main_cls = host_tabs.clone();
-            Button::new(
-                cx,
-                move |cx| {
-                    h_main_click.set_subtab(false);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "MAIN", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.clone().map(move |_| !h_main_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-
-            let h_sub_click = host_tabs.clone();
-            let h_sub_cls = host_tabs;
-            Button::new(
-                cx,
-                move |cx| {
-                    h_sub_click.set_subtab(true);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "ADV", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.map(move |_| h_sub_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "ADV");
 
         // 3. 20 px TRUE PEAK | DC BLOCK toggle strip
         HStack::new(cx, move |cx| {

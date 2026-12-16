@@ -34,6 +34,53 @@ where
         .font_weight(FontWeightKeyword::Bold)
 }
 
+/// A connected row of mutually exclusive pages. Labels may be reactive (e.g. unison count).
+pub fn build_segmented_tab_bar<'a, T, L, S, Text>(
+    cx: &'a mut Context,
+    tabs: &[T],
+    selected: L,
+    label: impl Fn(T) -> S,
+    select: impl Fn(&mut EventContext, T) + Clone + 'static,
+) -> Handle<'a, HStack>
+where
+    T: Copy + PartialEq + 'static,
+    L: Lens<Target = T> + Clone,
+    S: Res<Text> + Clone + 'static,
+    Text: ToStringLocalized,
+{
+    HStack::new(cx, move |cx| {
+        for (index, &tab) in tabs.iter().enumerate() {
+            if index > 0 {
+                Element::new(cx)
+                    .class("seg-tab-sep")
+                    .width(Pixels(1.0))
+                    .height(Stretch(1.0))
+                    .hoverable(false);
+            }
+            let select = select.clone();
+            let text = label(tab);
+            Button::new(
+                cx,
+                move |cx| select(cx, tab),
+                move |cx| bold_label(cx, text, "seg-tab-label").hoverable(false),
+            )
+            .class("seg-tab-item")
+            .toggle_class("seg-tab-first", index == 0)
+            .toggle_class("seg-tab-last", index + 1 == tabs.len())
+            .toggle_class(
+                "seg-tab-active",
+                selected.clone().map(move |value| *value == tab),
+            )
+            .width(Stretch(1.0))
+            .height(Stretch(1.0));
+        }
+    })
+    .class("seg-tab-bar")
+    .col_between(Pixels(0.0))
+    .width(Stretch(1.0))
+    .height(Pixels(tokens::PILL_H))
+}
+
 pub fn build_rotary_knob_with_opt_mod<'a, L, Params, P, FMap>(
     cx: &'a mut Context,
     params: L,

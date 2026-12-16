@@ -465,6 +465,25 @@ pub trait FxSubTabHost: Send + Sync + 'static {
     fn set_subtab(&self, subtab: bool);
 }
 
+pub(super) fn build_fx_tabs(
+    cx: &mut Context,
+    rev: impl Lens<Target = u64> + Clone,
+    host: Arc<dyn FxSubTabHost>,
+    subtab_label: &'static str,
+) {
+    let current = host.clone();
+    crate::controls::build_segmented_tab_bar(
+        cx,
+        &[false, true],
+        rev.map(move |_| current.is_subtab()),
+        move |sub| if sub { subtab_label } else { "MAIN" },
+        move |cx, sub| {
+            host.set_subtab(sub);
+            cx.emit(UiKitEvent::ModUiChanged);
+        },
+    );
+}
+
 /// Parameter projection trait for 8-knob 2-tab FX Units (`Chorus`, `Reverb`, `Flanger`).
 pub trait EightKnobUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn enabled<'a>(&self, p: &'a Params) -> &'a BoolParam;
@@ -513,46 +532,7 @@ pub fn build_tabbed_fx_unit_body<L, R, Params, U, FScope>(
         }
 
         // 18 px MAIN | EQ (or MAIN | MOD) tab bar
-        HStack::new(cx, move |cx| {
-            let h_main_click = host_tabs.clone();
-            let h_main_cls = host_tabs.clone();
-            Button::new(
-                cx,
-                move |cx| {
-                    h_main_click.set_subtab(false);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "MAIN", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.clone().map(move |_| !h_main_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-
-            let h_sub_click = host_tabs.clone();
-            let h_sub_cls = host_tabs;
-            Button::new(
-                cx,
-                move |cx| {
-                    h_sub_click.set_subtab(true);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                move |cx| bold_label(cx, subtab_label, "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.map(move |_| h_sub_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        build_fx_tabs(cx, rev_tabs, host_tabs, subtab_label);
 
         // 2×2 knob grid switching cleanly between MAIN (0..4) and EQ/MOD (4..8)
         Binding::new(

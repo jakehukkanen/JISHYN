@@ -1,0 +1,93 @@
+name = "j_tuberes_smoke"
+description = "TubeRes keeps its window size and independent LED switches on both pages."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-tuberes.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 374
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:FILTER[0]"
+button = "left"
+
+[[steps]]
+action = "ui_click"
+selector = "text:LFO[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:LFO AMT"
+expect_visible = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 374
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "875980314" # flt_en
+expected = 0.0
+
+[[steps]]
+action = "assert_param"
+param_id = "95593426" # dirty
+expected = 1.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:DIRTY LFO[0]"
+button = "left"
+
+[[steps]]
+action = "ui_click"
+selector = "text:MAIN"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:TUNE"
+expect_visible = true
+
+[[steps]]
+action = "assert_param"
+param_id = "95593426"
+expected = 0.0
+
+[[steps]]
+action = "assert_param"
+param_id = "875980314"
+expected = 0.0

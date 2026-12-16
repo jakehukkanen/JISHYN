@@ -903,19 +903,64 @@ scrollview:checked > scrollbar:active .thumb {
   opacity: 1;
 }
 
+.seg-tab-bar {
+  opacity: 1;
+  background-color: #1c1814;
+  border-width: 1px;
+  border-color: #52463d;
+  border-radius: 3px;
+  col-between: 0px;
+}
+
+.seg-tab-item {
+  opacity: 1;
+  background-color: #26201b;
+  border-width: 0px;
+  border-radius: 0px;
+  child-space: 1s;
+}
+
+.seg-tab-first {
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+
+.seg-tab-last {
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
+}
+
+.seg-tab-sep {
+  background-color: #52463d;
+}
+
+.seg-tab-label {
+  font-size: 8.5;
+  font-weight: bold;
+  color: #cbb9a6;
+}
+
+.seg-tab-item:hover {
+  background-color: #473828;
+}
+
+.seg-tab-item.seg-tab-active,
+.seg-tab-item.seg-tab-active:hover {
+  background-color: #584533;
+}
+
+.seg-tab-active .seg-tab-label {
+  color: #ffd382;
+}
+
+.hardware-module.module-disabled .seg-tab-bar {
+  opacity: 0.55;
+}
+
 .fx-subtab-lbl {
   font-size: 7.5;
   font-weight: bold;
   color: #a99582;
-}
-
-.fx-flt-dot {
-  border-radius: 3px;
-  background-color: #84786c;
-}
-
-.fx-mb-side-btn.fx-subtab-active .fx-flt-dot {
-  background-color: #f5b349;
 }
 
 .fx-mb-side-btn {

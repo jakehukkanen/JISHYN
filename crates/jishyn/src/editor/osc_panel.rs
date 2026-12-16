@@ -11,7 +11,7 @@ use nih_plug::prelude::{FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    bold_label, build_categorized_enum_dropdown, build_flex_knob_cell_mod_dim,
+    build_categorized_enum_dropdown, build_flex_knob_cell_mod_dim,
     build_flex_knob_cell_mod_dim_fmt, build_inline_pill_cell, build_inline_pill_cell_mod,
     build_pitch_tuning_group, build_ratio_tuning_row, build_wavetable_dropdown, step_wavetable,
     ArrowButton, ArrowDir, EnumDropdownCategory,
@@ -271,60 +271,31 @@ pub(super) fn build_osc_panel(
                 let show_wt = show_wt_lens.get(cx);
                 let p_uni_badge = p_tabs.clone();
                 let strip_w = if show_wt { 106.0 } else { 76.0 };
-                HStack::new(cx, move |cx| {
-                    HStack::new(cx, |cx| {
-                        bold_label(cx, "MAIN", "tab-btn-label")
-                            .width(Auto)
-                            .height(Auto)
-                            .hoverable(false);
-                    })
-                    .class("tab-btn")
-                    .checked(UiData::osc_tabs.map(move |tabs| tabs[osc_idx] == OscCardTab::Main))
-                    .on_press(move |cx| cx.emit(UiEvent::SelectOscTab(osc_idx, OscCardTab::Main)))
-                    .width(Pixels(36.0))
-                    .height(Pixels(tokens::HEADER_STRIP_H));
-
-                    HStack::new(cx, move |cx| {
-                        let p_lbl = p_uni_badge.clone();
-                        bold_label(
-                            cx,
-                            UiData::mod_ui_rev.map(move |_| {
-                                let u = p_lbl.oscs[osc_idx].unison.value();
+                let tabs = [OscCardTab::Main, OscCardTab::Uni, OscCardTab::Wt];
+                jishyn_ui::controls::build_segmented_tab_bar(
+                    cx,
+                    if show_wt { &tabs } else { &tabs[..2] },
+                    UiData::osc_tabs.map(move |tabs| tabs[osc_idx]),
+                    move |tab| {
+                        let params = p_uni_badge.clone();
+                        UiData::mod_ui_rev.map(move |_| match tab {
+                            OscCardTab::Main => "MAIN".to_owned(),
+                            OscCardTab::Wt => "WT".to_owned(),
+                            OscCardTab::Uni => {
+                                let u = params.oscs[osc_idx].unison.value();
                                 if u > 1 {
                                     format!("UNI {u}")
                                 } else {
-                                    "UNI".to_string()
+                                    "UNI".to_owned()
                                 }
-                            }),
-                            "tab-btn-label",
-                        )
-                        .width(Auto)
-                        .height(Auto)
-                        .hoverable(false);
-                    })
-                    .class("tab-btn")
-                    .checked(UiData::osc_tabs.map(move |tabs| tabs[osc_idx] == OscCardTab::Uni))
-                    .on_press(move |cx| cx.emit(UiEvent::SelectOscTab(osc_idx, OscCardTab::Uni)))
-                    .width(Pixels(38.0))
-                    .height(Pixels(tokens::HEADER_STRIP_H));
-
-                    if show_wt {
-                        HStack::new(cx, |cx| {
-                            bold_label(cx, "WT", "tab-btn-label")
-                                .width(Auto)
-                                .height(Auto)
-                                .hoverable(false);
+                            }
                         })
-                        .class("tab-btn")
-                        .checked(UiData::osc_tabs.map(move |tabs| tabs[osc_idx] == OscCardTab::Wt))
-                        .on_press(move |cx| cx.emit(UiEvent::SelectOscTab(osc_idx, OscCardTab::Wt)))
-                        .width(Pixels(28.0))
-                        .height(Pixels(tokens::HEADER_STRIP_H));
-                    }
-                })
-                .col_between(Pixels(tokens::SPACE_XS))
+                    },
+                    move |cx, tab| cx.emit(UiEvent::SelectOscTab(osc_idx, tab)),
+                )
                 .width(Pixels(strip_w))
-                .height(Pixels(tokens::HEADER_STRIP_H));
+                .top(Stretch(1.0))
+                .bottom(Stretch(1.0));
             });
         })
         .col_between(Pixels(tokens::SPACE_XS))
