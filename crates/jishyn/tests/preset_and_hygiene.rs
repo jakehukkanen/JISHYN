@@ -283,6 +283,31 @@ fn canonical_parameter_ids_are_unique_and_stable() {
 }
 
 #[test]
+fn all_plugins_share_canonical_vendor_string() -> std::io::Result<()> {
+    let root = workspace_root();
+    let mut sources = vec![root.join("crates/jishyn/src/lib.rs")];
+    for entry in std::fs::read_dir(root.join("crates/plugins"))? {
+        let path = entry?.path().join("src/lib.rs");
+        if path.try_exists()? {
+            sources.push(path);
+        }
+    }
+    sources.sort();
+
+    for path in sources {
+        let source = std::fs::read_to_string(&path)?;
+        assert!(
+            source
+                .lines()
+                .any(|line| line.trim() == r#"const VENDOR: &'static str = "Jake Hukkanen";"#),
+            "{} must declare Jake Hukkanen as VENDOR",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn anti_slop_no_raw_hex_colors_in_editor_or_ui_rust_outside_theme() {
     let root = workspace_root();
     let mut files = Vec::new();

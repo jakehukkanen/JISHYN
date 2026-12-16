@@ -258,7 +258,7 @@ impl Default for JConvolutionPlugin {
 
 impl Plugin for JConvolutionPlugin {
     const NAME: &'static str = "J-Convolution";
-    const VENDOR: &'static str = "JISHYN";
+    const VENDOR: &'static str = "Jake Hukkanen";
     const URL: &'static str = "https://github.com/jakehukkanen/JISHYN";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
