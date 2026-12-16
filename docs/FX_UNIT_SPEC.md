@@ -51,7 +51,7 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 ---
 
 ## 5. Modulation Wiring
-- **All continuous knobs across all tabs must be modulatable** in `JISHYN` via `ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 0..16)`.
+- **Continuous knobs across all tabs must be modulatable** in `JISHYN` via `ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 0..16)`. Exclude OTT and Limiter `LOOK` from the modulation matrix, knob drop targets, and scope offsets so the DSP delay matches host PDC. Both controls support host automation.
 - `RotaryKnob::drop` automatically calls `ModUiHost::unregister_drop_rect` on unmount so tab/sub-tab switches never leave stale drop rects.
 - Ensure `slot_scope_snapshot` in `crates/jishyn-ui/src/scopes/fx_scopes/` and `FxBusState::process` in `jishyn-dsp/src/fx/mod.rs` both apply modulation offsets for all active tab parameters.
 

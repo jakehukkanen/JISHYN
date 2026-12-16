@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use jishyn_dsp::fx::limiter::LimiterStereo;
 use jishyn_dsp::mod_matrix::{FxScopeAccum, FxScopeRing};
-use jishyn_dsp::{limiter_lookahead_samples, FxSlotParams, FxType};
+use jishyn_dsp::{FxSlotParams, FxType, limiter_lookahead_samples};
 use jishyn_ui::fx_units::fx_slot_float_param;
 use nih_plug::prelude::*;
 use nih_plug_vizia::ViziaState;
@@ -77,6 +77,8 @@ pub struct JLimiterPlugin {
     pub params: Arc<JLimiterParams>,
     dsp: LimiterStereo,
     pub scope_ring: Arc<FxScopeRing>,
+    pdc: jishyn_dsp::PdcDebouncer,
+    sample_rate: f32,
     scope_accum: FxScopeAccum,
 }
 
@@ -86,6 +88,8 @@ impl Default for JLimiterPlugin {
             params: Arc::new(JLimiterParams::default()),
             dsp: LimiterStereo::new(44_100.0),
             scope_ring: Arc::new(FxScopeRing::default()),
+            pdc: Default::default(),
+            sample_rate: 44_100.0,
             scope_accum: FxScopeAccum::new(44_100.0),
         }
     }
@@ -134,15 +138,14 @@ impl Plugin for JLimiterPlugin {
         self.scope_accum.set_sample_rate(sample_rate);
         self.scope_accum.reset();
 
-        // Report lookahead PDC strictly during `initialize()` (`clap_plugin::activate()`):
-        // calling `ProcessContext::set_latency_samples()` from `process()` in `nih-plug` invokes
-        // `clap_host_latency::changed()` outside `activate()`, violating the CLAP specification.
-        let lat = if self.params.enabled.value() {
-            limiter_lookahead_samples(sample_rate, self.params.lookahead.value())
+        self.sample_rate = buffer_config.sample_rate;
+        let latency = if self.params.enabled.value() {
+            limiter_lookahead_samples(self.sample_rate, self.params.lookahead.value())
         } else {
             0
         };
-        context.set_latency_samples(lat);
+        context.set_latency_samples(latency);
+        self.pdc.reset_reported(self.sample_rate, latency);
         true
     }
 
@@ -155,7 +158,7 @@ impl Plugin for JLimiterPlugin {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         if buffer.samples() == 0 {
             return ProcessStatus::Normal;
@@ -175,6 +178,15 @@ impl Plugin for JLimiterPlugin {
             self.params.link.value(),
             self.params.punch.value(),
         ];
+
+        let target = if enabled {
+            limiter_lookahead_samples(self.sample_rate, p[2])
+        } else {
+            0
+        };
+        if let Some(latency) = self.pdc.update_block(target, buffer.samples() as u32) {
+            context.set_latency_samples(latency);
+        }
 
         for mut channel_samples in buffer.iter_samples() {
             let mut ch = channel_samples.iter_mut();

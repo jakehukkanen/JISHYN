@@ -29,3 +29,7 @@ version = "0.4.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["Jake Hukkanen"]
+
+[patch."https://github.com/robbert-vdh/nih-plug.git"]
+nih_plug = { git = "https://github.com/jakehukkanen/nih-plug.git", branch = "jishyn-clap-pdc" }
+nih_plug_vizia = { git = "https://github.com/jakehukkanen/nih-plug.git", branch = "jishyn-clap-pdc" }

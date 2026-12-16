@@ -29,42 +29,39 @@ pub mod simple_units;
 pub mod standalone_shell;
 pub mod tube_res;
 
-pub use chorus::{build_chorus_fx_unit_body, ChorusUnitParams};
-pub use convolution::{
-    build_convolution_fx_unit_body, ConvolutionIrHost, ConvolutionUnitParams,
-};
+pub use chorus::{ChorusUnitParams, build_chorus_fx_unit_body};
+pub use convolution::{ConvolutionIrHost, ConvolutionUnitParams, build_convolution_fx_unit_body};
 
-pub use filter::{build_filter_fx_unit_body, FilterUnitParams};
+pub use filter::{FilterUnitParams, build_filter_fx_unit_body};
 pub use formatters::{
     assert_all_params_text_roundtrip, format_distortion_drive_value, format_drive_db,
     format_filter_drive_value, format_fx_slot_param_value, format_hz, format_insert_drive_value,
     format_osc_warp_value, fx_slot_float_param, fx_slot_param_s2v, fx_slot_param_v2s,
     parse_fx_slot_param_value,
 };
-pub use freq_shifter::{build_freq_shifter_fx_unit_body, FreqShifterUnitParams};
-pub use limiter::{build_limiter_fx_unit_body, LimiterUnitParams};
+pub use freq_shifter::{FreqShifterUnitParams, build_freq_shifter_fx_unit_body};
+pub use limiter::{LimiterUnitParams, build_limiter_fx_unit_body};
 pub use multiband_dist::{
-    build_multiband_dist_fx_unit_body, MultibandDistUnitParams, MultibandTabHost,
+    MultibandDistUnitParams, MultibandTabHost, build_multiband_dist_fx_unit_body,
 };
-pub use ott::{build_ott_fx_unit_body, OttUnitParams};
+pub use ott::{OttUnitParams, build_ott_fx_unit_body};
 pub use params::{
-    DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam, PhaserPolesParam,
-    DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES, FX_FILTER_MODE_CATEGORIES,
-    FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, MB_DIST_MODE_ITEMS, PHASER_POLE_ITEMS,
+    DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES, DiopserStagesParam, DistortionModeParam,
+    FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, FilterModeParam,
+    FxFilterSlopeParam, MB_DIST_MODE_ITEMS, PHASER_POLE_ITEMS, PhaserPolesParam,
 };
-pub use phaser::{build_phaser_fx_unit_body, PhaserUnitParams};
-pub use reverb::{build_reverb_fx_unit_body, ReverbTabHost, ReverbUnitParams};
+pub use phaser::{PhaserUnitParams, build_phaser_fx_unit_body};
+pub use reverb::{ReverbTabHost, ReverbUnitParams, build_reverb_fx_unit_body};
 pub use simple_units::{
-    build_clipper_fx_unit_body, build_diopser_fx_unit_body, build_distortion_fx_unit_body,
-    build_four_knob_fx_unit_body, build_tabbed_fx_unit_body, ClipperUnitParams,
-    DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams, FourKnobUnitParams,
-    FxSubTabHost,
+    ClipperUnitParams, DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams,
+    FourKnobUnitParams, FxSubTabHost, build_clipper_fx_unit_body, build_diopser_fx_unit_body,
+    build_distortion_fx_unit_body, build_four_knob_fx_unit_body, build_tabbed_fx_unit_body,
 };
 pub use standalone_shell::{
-    build_standalone_fx_shell, create_standalone_fx_editor, standalone_default_state,
     StandaloneFxConfig, StandaloneFxHeaderSpec, StandaloneFxUiData, StandaloneShellEvent,
+    build_standalone_fx_shell, create_standalone_fx_editor, standalone_default_state,
 };
-pub use tube_res::{build_tube_res_fx_unit_body, TubeResonatorUnitParams};
+pub use tube_res::{TubeResonatorUnitParams, build_tube_res_fx_unit_body};
 
 #[inline]
 pub fn fx_slot_param_label(
@@ -170,6 +167,7 @@ pub fn fx_slot_param_label(
             if mb_tab == 1 {
                 match param_idx {
                     0 => "HIGH",
+                    1 => "LOOK",
                     _ => "--",
                 }
             } else {

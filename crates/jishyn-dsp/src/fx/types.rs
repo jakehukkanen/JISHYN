@@ -86,6 +86,12 @@ impl FxType {
         }
     }
 
+    /// LOOK controls the delay reported to the host. Its value must stay
+    /// independent of the audio-rate modulation matrix.
+    pub const fn is_lookahead_param(self, slot_param: usize) -> bool {
+        matches!((self, slot_param), (Self::Limiter, 2) | (Self::Ott, 9))
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Off => "Empty",
@@ -545,5 +551,228 @@ impl Default for FxRackParams {
             order: FxRackOrder::default(),
             engine_mode: EngineMode::Vintage2007,
         }
+    }
+}
+
+impl FxSlotParams {
+    pub fn latency_samples(&self, sample_rate: f32) -> u32 {
+        if !self.enabled {
+            return 0;
+        }
+        let stage = match self.fx_type {
+            FxType::Ott => super::ott_lookahead_samples(sample_rate, self.extra_params[1]),
+            FxType::Limiter => super::limiter_lookahead_samples(sample_rate, self.params[2]),
+            _ => return 0,
+        };
+        stage * self.stack.clamp(1, super::MAX_FX_STACK as u8) as u32
+    }
+}
+
+impl FxBusParams {
+    pub fn latency_samples(&self, sample_rate: f32) -> u32 {
+        if !self.enabled {
+            return 0;
+        }
+        self.slots
+            .iter()
+            .map(|slot| slot.latency_samples(sample_rate))
+            .sum()
+    }
+}
+
+/// Arrival times at each summing point, shared by audio routing and host PDC.
+pub(super) struct RackLatency {
+    pub b_in: u32,
+    pub sub_in: u32,
+    pub a_out: u32,
+    pub b_out: u32,
+    pub c_out: u32,
+    pub total: u32,
+}
+
+impl RackLatency {
+    pub fn for_order(
+        buses: [&FxBusParams; 3],
+        topology: FxBusTopology,
+        order: &FxRackOrder,
+        sample_rate: f32,
+    ) -> Self {
+        // Follow the same slot selection as FxBusState, including legacy racks.
+        let latencies = std::array::from_fn(|idx| {
+            let bus = buses[idx];
+            if !order.explicit {
+                return bus.latency_samples(sample_rate);
+            }
+            if !bus.enabled {
+                return 0;
+            }
+            order
+                .active_slots(idx)
+                .iter()
+                .filter_map(|&slot| bus.slots.get(slot as usize))
+                .map(|slot| slot.latency_samples(sample_rate))
+                .sum()
+        });
+        Self::from_buses(latencies, topology)
+    }
+
+    fn from_buses([a, b, c]: [u32; 3], topology: FxBusTopology) -> Self {
+        let to_b = topology.bus_a_target() == 1;
+        let a_to_c = topology.bus_a_target() == 2;
+        let b_to_c = topology.bus_b_target() == 2;
+        let b_in = if to_b { a } else { 0 };
+        let b_end = b_in + b;
+        let sub_in = (if a_to_c { a } else { 0 }).max(if b_to_c { b_end } else { 0 });
+        let c_end = sub_in + c;
+        // A downstream bus always finishes at least as late as its inputs.
+        let total = a.max(b_end).max(c_end);
+        Self {
+            b_in,
+            sub_in,
+            a_out: match topology.bus_a_target() {
+                1 => 0,
+                2 => sub_in - a,
+                _ => total - a,
+            },
+            b_out: (if b_to_c { sub_in } else { total }) - b_end,
+            c_out: total - c_end,
+            total,
+        }
+    }
+}
+
+pub fn fx_rack_latency_samples(
+    buses: [&FxBusParams; 3],
+    topology: FxBusTopology,
+    sample_rate: f32,
+) -> u32 {
+    RackLatency::from_buses(buses.map(|bus| bus.latency_samples(sample_rate)), topology).total
+}
+
+impl FxRackOrder {
+    pub fn latency_samples(
+        &self,
+        buses: [&FxBusParams; 3],
+        topology: FxBusTopology,
+        sample_rate: f32,
+    ) -> u32 {
+        RackLatency::for_order(buses, topology, self, sample_rate).total
+    }
+}
+
+impl FxRackParams {
+    pub fn total_latency_samples(&self, sample_rate: f32) -> u32 {
+        self.order
+            .latency_samples(self.buses.each_ref(), self.topology, sample_rate)
+    }
+}
+
+/// Report a changed latency once it has settled for 250 ms of audio.
+#[derive(Default)]
+pub struct PdcDebouncer {
+    reported: u32,
+    pending: u32,
+    stable_samples: u32,
+    debounce_samples: u32,
+}
+
+impl PdcDebouncer {
+    pub fn reset_reported(&mut self, sample_rate: f32, initial_latency: u32) {
+        self.reported = initial_latency;
+        self.pending = initial_latency;
+        self.stable_samples = 0;
+        self.debounce_samples = (sample_rate * 0.25).round() as u32;
+    }
+
+    pub fn update_block(&mut self, target: u32, block_samples: u32) -> Option<u32> {
+        if target == self.reported {
+            self.pending = target;
+            self.stable_samples = 0;
+        } else if target != self.pending {
+            self.pending = target;
+            self.stable_samples = block_samples;
+        } else {
+            self.stable_samples = self.stable_samples.saturating_add(block_samples);
+            if self.stable_samples >= self.debounce_samples {
+                self.reported = target;
+                self.stable_samples = 0;
+                return Some(target);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+
+    #[test]
+    fn fx_rack_latency_samples_across_topologies_and_stack() {
+        use FxBusTopology::*;
+        let mut rack = FxRackParams::default();
+        for (bus, stack) in rack.buses.iter_mut().zip([2, 1, 4]) {
+            let slot = &mut bus.slots[0];
+            slot.enabled = true;
+            slot.fx_type = FxType::Ott;
+            slot.stack = stack;
+            slot.extra_params[1] = 1.0;
+        }
+        for (topology, stages) in [
+            (Parallel, 4),
+            (Serial, 4),
+            (SerialAll, 7),
+            (ABToC, 6),
+            (AToC, 6),
+            (BToC, 5),
+        ] {
+            rack.topology = topology;
+            assert_eq!(rack.total_latency_samples(48_000.0), stages * 240);
+        }
+        rack.buses[2].enabled = false;
+        rack.buses[0].slots[0].enabled = false;
+        let slot = &mut rack.buses[1].slots[1];
+        slot.enabled = true;
+        slot.fx_type = FxType::Limiter;
+        slot.stack = 9;
+        slot.params[2] = 1.0;
+        assert_eq!(rack.total_latency_samples(48_000.0), 240 + 4 * 144);
+    }
+
+    #[test]
+    fn explicit_order_counts_only_routed_slots() {
+        let mut rack = FxRackParams::default();
+        rack.topology = FxBusTopology::SerialAll;
+        for bus in &mut rack.buses {
+            for idx in [0, 29] {
+                let slot = &mut bus.slots[idx];
+                slot.enabled = true;
+                slot.stack = 1;
+                slot.fx_type = FxType::Ott;
+                slot.extra_params[1] = 1.0;
+            }
+        }
+        assert_eq!(rack.total_latency_samples(48_000.0), 6 * 240);
+        assert!(rack.order.insert_at(1, 0, 29));
+        assert_eq!(rack.total_latency_samples(48_000.0), 240);
+        assert!(rack.order.insert_at(2, 0, 0));
+        assert_eq!(rack.total_latency_samples(48_000.0), 480);
+        rack.buses[1].enabled = false;
+        rack.buses[2].slots[0].enabled = false;
+        assert_eq!(rack.total_latency_samples(48_000.0), 0);
+    }
+
+    #[test]
+    fn pdc_debouncer_settles_and_suppresses_jitter() {
+        let mut pdc = PdcDebouncer::default();
+        pdc.reset_reported(48_000.0, 100);
+        for target in [100, 101, 102, 101, 100, 101] {
+            assert_eq!(pdc.update_block(target, 8000), None);
+        }
+        assert_eq!(pdc.update_block(101, 3999), None);
+        assert_eq!(pdc.update_block(101, 1), Some(101));
+        assert_eq!(pdc.update_block(101, 12000), None);
+        assert_eq!(pdc.update_block(0, 6000), None);
+        assert_eq!(pdc.update_block(0, 6000), Some(0));
     }
 }

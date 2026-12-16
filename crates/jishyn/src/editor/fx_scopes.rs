@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use jishyn_dsp::evaluate_insert_curve;
-use jishyn_dsp::mod_matrix::{FxScopeRing, ModDestination, ModUiTelemetry, FX_SCOPE_LEN};
+use jishyn_dsp::mod_matrix::{FX_SCOPE_LEN, FxScopeRing, ModDestination, ModUiTelemetry};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
 use nih_plug_vizia::widgets::RawParamEvent;
@@ -27,8 +27,11 @@ pub(crate) fn slot_scope_snapshot(
     let tel = &mod_ui.telemetry;
     let mut pre = [0.0_f32; FX_SCOPE_LEN];
     let mut post = [0.0_f32; FX_SCOPE_LEN];
-    let activity = tel.fx_scope(bus_idx, slot_idx).read_snapshot(&mut pre, &mut post);
+    let activity = tel
+        .fx_scope(bus_idx, slot_idx)
+        .read_snapshot(&mut pre, &mut post);
 
+    let fx_type: jishyn_dsp::FxType = slot.fx_type.value().into();
     let eff_p = [
         (slot.p1.value()
             + tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 0)))
@@ -36,9 +39,13 @@ pub(crate) fn slot_scope_snapshot(
         (slot.p2.value()
             + tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 1)))
         .clamp(0.0, 1.0),
-        (slot.p3.value()
-            + tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 2)))
-        .clamp(0.0, 1.0),
+        if fx_type.is_lookahead_param(2) {
+            slot.p3.value()
+        } else {
+            (slot.p3.value()
+                + tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 2)))
+            .clamp(0.0, 1.0)
+        },
         (slot.p4.value()
             + tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, 3)))
         .clamp(0.0, 1.0),
@@ -58,7 +65,6 @@ pub(crate) fn slot_scope_snapshot(
         .clamp(0.0, 1.0),
     ];
 
-    let fx_type: jishyn_dsp::FxType = slot.fx_type.value().into();
     let (conv_has_ir, conv_ir_secs, conv_waveform) = if fx_type == jishyn_dsp::FxType::Convolution {
         let info = mod_ui
             .conv_bank
@@ -87,9 +93,13 @@ pub(crate) fn slot_scope_snapshot(
         mb_bands: std::array::from_fn(|b| {
             let mb = &slot.mb_bands[b];
             let base = 4 + b * 4;
-            let drv_off = tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, base));
-            let lvl_off =
-                tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, base + 2));
+            let drv_off =
+                tel.dest_offset(ModDestination::fx_bus_slot_param(bus_idx, slot_idx, base));
+            let lvl_off = tel.dest_offset(ModDestination::fx_bus_slot_param(
+                bus_idx,
+                slot_idx,
+                base + 2,
+            ));
             MbBandScopeSnapshot {
                 enabled: mb.enabled.value(),
                 solo: mb.solo.value(),
@@ -207,24 +217,16 @@ impl View for InsertTransferScope {
                 let x0 = cx.min(cx + bar_w);
                 let mut bar = vg::Path::new();
                 bar.rounded_rect(x0, cy - ih * 0.24, bar_w.abs(), ih * 0.48, 2.0 * dpx);
-                let fill_p = vg::Paint::color(vg::Color::rgba(
-                    cr,
-                    cg,
-                    cb,
-                    if enabled { 95 } else { 35 },
-                ));
+                let fill_p =
+                    vg::Paint::color(vg::Color::rgba(cr, cg, cb, if enabled { 95 } else { 35 }));
                 canvas.fill_path(&bar, &fill_p);
 
                 let mut edge = vg::Path::new();
                 let ex = cx + bar_w;
                 edge.move_to(ex, iy + ih * 0.14);
                 edge.line_to(ex, iy + ih * 0.86);
-                let mut ep = vg::Paint::color(vg::Color::rgba(
-                    cr,
-                    cg,
-                    cb,
-                    if enabled { 240 } else { 100 },
-                ));
+                let mut ep =
+                    vg::Paint::color(vg::Color::rgba(cr, cg, cb, if enabled { 240 } else { 100 }));
                 ep.set_line_width(1.8 * dpx);
                 canvas.stroke_path(&edge, &ep);
             }
@@ -247,12 +249,8 @@ impl View for InsertTransferScope {
                 xfer.line_to(px, py);
             }
         }
-        let mut xfer_paint = vg::Paint::color(vg::Color::rgba(
-            cr,
-            cg,
-            cb,
-            if enabled { 235 } else { 100 },
-        ));
+        let mut xfer_paint =
+            vg::Paint::color(vg::Color::rgba(cr, cg, cb, if enabled { 235 } else { 100 }));
         xfer_paint.set_line_width(1.6 * dpx);
         canvas.stroke_path(&xfer, &xfer_paint);
 
@@ -303,16 +301,7 @@ impl View for MasterScope {
         };
         let (pre, post, gr_act) = read_ring_snapshot(&self.telemetry.master_scope);
         jishyn_ui::scopes::paint_clipper_waveform(
-            canvas,
-            bounds,
-            dpx,
-            &pre,
-            &post,
-            gr_act,
-            ceil_lin,
-            1.25,
-            true,
-            &pal,
+            canvas, bounds, dpx, &pre, &post, gr_act, ceil_lin, 1.25, true, &pal,
         );
     }
 }

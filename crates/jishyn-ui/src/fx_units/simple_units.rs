@@ -5,21 +5,19 @@
 
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::FxType;
+use jishyn_dsp::mod_matrix::ModDestination;
 use nih_plug::prelude::{BoolParam, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
-use crate::controls::{
-    bold_label, build_prefixed_enum_dropdown, build_sectioned_enum_dropdown,
-};
+use crate::controls::{bold_label, build_prefixed_enum_dropdown, build_sectioned_enum_dropdown};
 use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
 
 use super::params::{
-    DiopserStagesParam, DistortionModeParam, DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES,
+    DIOPSER_STAGE_ITEMS, DISTORTION_MODE_CATEGORIES, DiopserStagesParam, DistortionModeParam,
     MB_DIST_MODE_ITEMS,
 };
 use super::{
@@ -143,6 +141,7 @@ fn build_2x2_knob_grid_tab_with_override<L, Params, FEnabled, FPick>(
                     let p_dim = p_r.clone();
                     let mod_cell = mod_r
                         .as_ref()
+                        .filter(|_| is_subtab || !fx_type.is_lookahead_param(p_idx))
                         .map(|(dests, host, tag)| (dests[p_idx], host.clone(), *tag));
 
                     VStack::new(cx, move |cx| {

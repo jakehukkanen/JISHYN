@@ -18,7 +18,7 @@ description: Real-time audio safety, wait-free FX provisioning, parameter hygien
 - `jishyn-dsp` must keep **zero `nih_plug` dependency**. House shared `nih_plug::Enum` parameter types and paired formatter helpers (`fx_slot_float_param`, `assert_all_params_text_roundtrip`) in `crates/jishyn-ui/src/fx_units/{params,formatters}.rs`, and re-export enums in `crates/jishyn/src/params/`.
 - Prefer `EnumParam` over custom-formatted `IntParam` for non-linear discrete musical sets for automatic CLAP `param-conversions` roundtrips and readable preset JSON.
 - Every parameter with a custom `with_value_to_string` must pair a matching `with_string_to_value`.
-- Report PDC latency (`set_latency_samples`) **only** inside `Plugin::initialize()`—never from `process()` (`nih-plug` CLAP calls `clap_host_latency::changed()` outside `activate()`).
+- Report PDC in `initialize()` and seed `PdcDebouncer` there. In `process()` report only after 250 ms of stable latency. The patched `nih-plug` CLAP wrapper uses `is_activated` to request a host restart.
 
 ## Preset Stability & Migrations
 

@@ -144,6 +144,7 @@ impl OttBandComp {
         &mut self,
         raw_l: f32,
         raw_r: f32,
+        delayed: (f32, f32),
         atk_c: f32,
         rel_c: f32,
         up_scale: f32,
@@ -174,12 +175,33 @@ impl OttBandComp {
         let total_db = self.gain_db + self.base_makeup_db + trim_db;
         let gain_lin = 10.0_f32.powf(total_db * 0.05);
         let activity = (self.gain_db.abs() / 24.0).clamp(0.0, 1.0);
-        (bl * gain_lin, br * gain_lin, self.gain_db, activity)
+        (
+            delayed.0 * self.pre_in_lin * gain_lin,
+            delayed.1 * self.pre_in_lin * gain_lin,
+            self.gain_db,
+            activity,
+        )
     }
+}
+
+const MAX_OTT_LOOKAHEAD_SAMPLES: usize = 1024;
+
+#[inline]
+pub fn ott_lookahead_ms(norm: f32) -> f32 {
+    norm.clamp(0.0, 1.0) * 5.0
+}
+
+#[inline]
+pub fn ott_lookahead_samples(sample_rate: f32, norm: f32) -> u32 {
+    (ott_lookahead_ms(norm) * 0.001 * sample_rate.max(1_000.0))
+        .round()
+        .clamp(0.0, (MAX_OTT_LOOKAHEAD_SAMPLES - 1) as f32) as u32
 }
 
 /// 3-band OTT compressor (88.3 Hz & 2500 Hz LR4 phase-coherent crossover).
 pub struct OttStereo {
+    delay: Box<[[f32; 6]]>,
+    write_idx: usize,
     low_split: [Lr4BandFilter; 2],
     high_split: [Lr4BandFilter; 2],
     low_ap: [Biquad; 2],
@@ -195,6 +217,8 @@ pub struct OttStereo {
 impl OttStereo {
     pub fn new(sample_rate: f32) -> Self {
         let mut s = Self {
+            delay: vec![[0.0; 6]; MAX_OTT_LOOKAHEAD_SAMPLES].into_boxed_slice(),
+            write_idx: 0,
             low_split: [Lr4BandFilter::default(); 2],
             high_split: [Lr4BandFilter::default(); 2],
             low_ap: [Biquad::default(); 2],
@@ -254,6 +278,8 @@ impl OttStereo {
         for band in &mut self.bands {
             band.reset();
         }
+        self.delay.fill([0.0; 6]);
+        self.write_idx = 0;
         self.last_band_deltas = [0.0; 3];
         self.idle_samples = 1024;
     }
@@ -273,8 +299,9 @@ impl OttStereo {
         eq: [f32; 4],
         extra: [f32; 4],
     ) -> (f32, f32, f32) {
+        let lookahead = ott_lookahead_samples(self.sample_rate, extra[1]);
         if track_idle(&mut self.idle_samples, in_l, in_r)
-            && self.idle_samples > 256
+            && self.idle_samples > 256 + lookahead
             && self.bands[0].is_idle()
             && self.bands[1].is_idle()
             && self.bands[2].is_idle()
@@ -307,6 +334,13 @@ impl OttStereo {
         let (mid_l, high_l) = self.high_split[0].split(rest_l);
         let (mid_r, high_r) = self.high_split[1].split(rest_r);
 
+        // Keep history even at zero delay so a live increase has valid audio.
+        self.delay[self.write_idx] = [low_l, low_r, mid_l, mid_r, high_l, high_r];
+        let read = (self.write_idx + MAX_OTT_LOOKAHEAD_SAMPLES - lookahead as usize)
+            % MAX_OTT_LOOKAHEAD_SAMPLES;
+        let [ll, lr, ml, mr, hl, hr] = self.delay[read];
+        self.write_idx = (self.write_idx + 1) % MAX_OTT_LOOKAHEAD_SAMPLES;
+
         if (time_scale - self.last_time_scale).abs() > 1e-6 {
             self.update_time_coeffs(time_scale);
         }
@@ -316,6 +350,7 @@ impl OttStereo {
         let (wl0, wr0, d0, a0) = self.bands[0].process_band(
             low_l,
             low_r,
+            (ll, lr),
             atk_c[0],
             rel_c[0],
             up_scale,
@@ -325,6 +360,7 @@ impl OttStereo {
         let (wl1, wr1, d1, a1) = self.bands[1].process_band(
             mid_l,
             mid_r,
+            (ml, mr),
             atk_c[1],
             rel_c[1],
             up_scale,
@@ -334,6 +370,7 @@ impl OttStereo {
         let (wl2, wr2, d2, a2) = self.bands[2].process_band(
             high_l,
             high_r,
+            (hl, hr),
             atk_c[2],
             rel_c[2],
             up_scale,
@@ -344,8 +381,8 @@ impl OttStereo {
         let wet_l = (wl0 + wl1 + wl2) * out_gain;
         let wet_r = (wr0 + wr1 + wr2) * out_gain;
         // Dry path sums pre-band-input split bands so `depth = 0.0` is unity gain.
-        let dry_l = (low_l + mid_l + high_l) * out_gain;
-        let dry_r = (low_r + mid_r + high_r) * out_gain;
+        let dry_l = (ll + ml + hl) * out_gain;
+        let dry_r = (lr + mr + hr) * out_gain;
 
         let l = dry_l + (wet_l - dry_l) * depth;
         let r = dry_r + (wet_r - dry_r) * depth;
@@ -1004,10 +1041,7 @@ mod ott_tests {
         }
     }
 
-    #[test]
-    fn ott_stacked_maximized_onset_has_no_snap_or_dip() {
-        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
-        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+    fn maximized_onset() -> (Vec<f32>, usize) {
         let len = SR as usize;
         let onset = (0.5 * SR) as usize;
         let mut input = vec![0.0_f32; len];
@@ -1019,6 +1053,47 @@ mod ott_tests {
             *sample = (raw * 2.0).clamp(-1.0, 1.0);
         }
 
+        (input, onset)
+    }
+
+    #[test]
+    fn ott_zero_lookahead_matches_no_delay_and_nonzero_tames_stacked_onset_dip() {
+        let (input, onset) = maximized_onset();
+        let mut p = FxSlotParams::default_params_for_type(FxType::Ott);
+        p[1] = ott_time_scale_to_norm(2.0);
+        p[3] = 24.0 / 36.0;
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+        let render = |look: f32| {
+            let mut buf = input.clone();
+            for _ in 0..4 {
+                let mut stage = OttStereo::new(SR);
+                for x in &mut buf {
+                    *x = stage.process(*x, *x, p, eq, [extra[0], look, 0.0, 0.0]).0;
+                }
+            }
+            buf
+        };
+        let default = render(extra[1]);
+        assert_eq!(default, render(0.0));
+        let delayed = render(1.0);
+        let start = onset + 4 * 240;
+        assert!(delayed[..start].iter().all(|&x| x == 0.0));
+        let dip = |x: &[f32]| {
+            let power =
+                |window: &[f32]| window.iter().map(|v| v * v).sum::<f32>() / window.len() as f32;
+            10.0 * (power(&x[1200..3840]) / power(&x[16800..23040])).log10()
+        };
+        let before = dip(&default[onset..]);
+        let after = dip(&delayed[start..]);
+        assert!(after.abs() < before.abs(), "dip {before} -> {after} dB");
+    }
+
+    #[test]
+    fn ott_stacked_maximized_onset_has_no_snap_or_dip() {
+        let eq = FxSlotParams::default_eq_params_for_type(FxType::Ott);
+        let extra = FxSlotParams::default_extra_params_for_type(FxType::Ott);
+        let (input, onset) = maximized_onset();
         let rms_db = |slice: &[f32]| -> f32 {
             let mean_sq = slice.iter().map(|&v| v * v).sum::<f32>() / slice.len() as f32;
             10.0 * mean_sq.max(1e-12).log10()

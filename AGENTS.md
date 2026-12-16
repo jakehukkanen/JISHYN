@@ -10,7 +10,7 @@
 
 ## Universal Invariants
 
-- **RT Audio Safety:** Zero heap allocations *and* zero drops/deallocs in audio-thread `process()`. Keep `fx/` DSP self-contained on `FxSlotParams` (never couple to global synth flags like `hq_mode`). Report PDC latency (`set_latency_samples`) only inside `Plugin::initialize()`.
+- **RT Audio Safety:** Zero heap allocations *and* zero drops/deallocs in audio-thread `process()`. Keep `fx/` DSP self-contained on `FxSlotParams` (never couple to global synth flags like `hq_mode`). Report PDC in `initialize()` and via `PdcDebouncer` in `process()` (patched CLAP `is_activated`).
 - **Preset & Param Stability:** Never rename `#[id = "..."]` strings or reorder/remove `Enum` variants without a migration in `crates/jishyn/src/presets/migrate.rs`. Pair every custom `with_value_to_string` with `with_string_to_value`.
 - **Terminology:** Always name slot effect cards **`FX Unit`** (`fx_unit` / `FX_UNIT_*`), never `snapin`. Do not reference third-party synth/plugin brand names in code, comments, commits, PRs, or docs.
 - **Feature Lifecycle:** `/spec-milestone-item` → `/implement-issue #<n>` → `/code-review` → `/merge`.
