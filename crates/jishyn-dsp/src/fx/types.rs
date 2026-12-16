@@ -490,9 +490,9 @@ pub enum FxBusTopology {
     /// Parallel: `Bus A`, `Bus B`, and `Bus C` process independently and sum into Master (`A | B | C`).
     Parallel = 0,
     /// Serial: `Bus A` output feeds directly into `Bus B`, while `Bus C` stays parallel (`A -> B | C`).
-    #[default]
     Serial = 1,
     /// Cascade all 3 buses (`A -> B -> C -> Master`).
+    #[default]
     SerialAll = 2,
     /// Bus A and Bus B both feed Bus C (`(A | B) -> C`).
     ABToC = 3,

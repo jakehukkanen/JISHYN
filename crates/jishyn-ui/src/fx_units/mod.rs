@@ -35,9 +35,9 @@ pub use convolution::{ConvolutionIrHost, ConvolutionUnitParams, build_convolutio
 pub use filter::{FilterUnitParams, build_filter_fx_unit_body};
 pub use formatters::{
     assert_all_params_text_roundtrip, format_distortion_drive_value, format_drive_db,
-    format_filter_drive_value, format_fx_slot_param_value, format_hz, format_insert_drive_value,
-    format_osc_warp_value, fx_slot_float_param, fx_slot_param_s2v, fx_slot_param_v2s,
-    parse_fx_slot_param_value,
+    format_filter_drive_value, format_fx_filter_drive_value, format_fx_slot_param_value, format_hz,
+    format_insert_drive_value, format_osc_warp_value, fx_slot_float_param, fx_slot_param_s2v,
+    fx_slot_param_v2s, parse_fx_slot_param_value,
 };
 pub use freq_shifter::{FreqShifterUnitParams, build_freq_shifter_fx_unit_body};
 pub use limiter::{LimiterUnitParams, build_limiter_fx_unit_body};

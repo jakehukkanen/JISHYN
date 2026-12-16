@@ -22,7 +22,7 @@ use super::params::{
     FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, FilterModeParam,
     FxFilterSlopeParam,
 };
-use super::{format_filter_drive_value, format_fx_slot_param_value, fx_slot_param_label};
+use super::{format_fx_filter_drive_value, format_fx_slot_param_value, fx_slot_param_label};
 
 /// Parameter projection trait for the shared `Filter` FX Unit view.
 pub trait FilterUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
@@ -198,7 +198,7 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
                         Arc::new(move |norm: f32, _off: Option<f32>| {
                             let mode: FilterMode = unit_params.mode(&p_fmt).value().into();
                             let use_db = flag.as_ref().is_none_or(|f| f.load(Ordering::Relaxed));
-                            format_filter_drive_value(mode, norm, use_db)
+                            format_fx_filter_drive_value(mode, norm, use_db)
                         })
                     } else {
                         Arc::new(move |norm: f32, _off: Option<f32>| {

@@ -633,7 +633,10 @@ impl Default for RoutingPluginParams {
             f2_out_bus: EnumParam::new("Filter 2 Out", FilterBusParam::BusA),
             filter_routing: EnumParam::new("Filter Routing", FilterRoutingParam::Serial),
             filter_mix: bipolar_percentage_param("Filter Mix", 0.0),
-            inserts: [InsertSlotPluginParams::new(0), InsertSlotPluginParams::new(1)],
+            inserts: [
+                InsertSlotPluginParams::new(0),
+                InsertSlotPluginParams::new(1),
+            ],
             feedback_amount: percentage_param("Feedback", 0.0),
         }
     }
@@ -771,12 +774,7 @@ pub struct OscPluginParams {
 
 impl OscPluginParams {
     pub(crate) fn new(osc_idx: usize) -> Self {
-        let default_wt = match osc_idx {
-            0 => WavetableChoice::BasicShapes,
-            1 => WavetableChoice::DigitalFormant,
-            2 => WavetableChoice::HarmonicSync,
-            _ => WavetableChoice::AggressivePwm,
-        };
+        let default_wt = WavetableChoice::BasicShapes;
         let default_level = if osc_idx == 0 { 0.75 } else { 0.5 };
 
         Self {
@@ -893,23 +891,15 @@ impl OscPluginParams {
             .with_value_to_string(formatters::v2s_f32_rounded(0)),
             retrig: BoolParam::new("Retrig", true),
             warp1_mode: EnumParam::new("Warp 1 Mode", WarpModeParam::None),
-            warp1_amount: FloatParam::new(
-                "Warp 1",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit(" %")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            warp1_amount: FloatParam::new("Warp 1", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit(" %")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
             warp2_mode: EnumParam::new("Warp 2 Mode", WarpModeParam::None),
-            warp2_amount: FloatParam::new(
-                "Warp 2",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit(" %")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            warp2_amount: FloatParam::new("Warp 2", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit(" %")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
             unison: IntParam::new("Unison", 1, IntRange::Linear { min: 1, max: 8 }),
             detune: FloatParam::new("Detune", 0.2, FloatRange::Linear { min: 0.0, max: 1.0 })
                 .with_unit(" %")
@@ -936,10 +926,14 @@ impl OscPluginParams {
             .with_unit(" %")
             .with_value_to_string(formatters::v2s_f32_percentage(0))
             .with_string_to_value(formatters::s2v_f32_percentage()),
-            level: FloatParam::new("Level", default_level, FloatRange::Linear { min: 0.0, max: 1.0 })
-                .with_unit(" %")
-                .with_value_to_string(formatters::v2s_f32_percentage(0))
-                .with_string_to_value(formatters::s2v_f32_percentage()),
+            level: FloatParam::new(
+                "Level",
+                default_level,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            )
+            .with_unit(" %")
+            .with_value_to_string(formatters::v2s_f32_percentage(0))
+            .with_string_to_value(formatters::s2v_f32_percentage()),
             keytrack: BoolParam::new("Keytrack", true),
         }
     }
@@ -978,6 +972,15 @@ impl OscPluginParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_oscillators_default_to_basic_shapes_wt_pos_zero() {
+        let params = crate::JishynPluginParams::default();
+        for osc in &params.oscs {
+            assert_eq!(osc.wt_select.value(), WavetableChoice::BasicShapes);
+            assert_eq!(osc.wt_pos.value(), 0.0);
+        }
+    }
 
     #[test]
     fn osc_coarse_param_text_roundtrip() {
