@@ -1,5 +1,5 @@
 name = "j_ott_bands_scope"
-description = "PR #92: Verifies J-OTT standalone layout lint on MAIN and BANDS tabs, live 3-band scope animation, and bidirectional BANDS gain control over compressed audio."
+description = "Verifies lookahead, J-OTT standalone layout lint on MAIN and BANDS tabs, live 3-band scope animation, and bidirectional BANDS gain control over compressed audio."
 
 [[steps]]
 action = "load_plugin"
@@ -70,19 +70,64 @@ before_id = "ott_main_idle"
 after_id = "ott_main_active"
 min_changed_pixels = 50
 
-# Switch to BANDS tab (2-over-3 knob layout: UPWD, DNWD, LOW, MID, HIGH) and verify clean layout
+# Switch to BANDS tab (3×2 knob layout: UPWD, DNWD, LOOK, LOW, MID, HIGH) and verify clean layout
 [[steps]]
 action = "ui_click"
 instance_id = "ott"
 selector = "text:BANDS"
 button = "left"
 
+# Sweep LOOK during playback, then hold 5 ms past the PDC debounce.
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1131625090"
+normalized = 0.25
+
 [[steps]]
 action = "step"
 instance_id = "ott"
-ms = 250.0
+ms = 50.0
 fps = 60.0
 realtime_pacing = true
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1131625090"
+normalized = 0.75
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 50.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1131625090"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 400.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "ott"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "assert_window_size"
+instance_id = "ott"
+width = 224
+height = 334
 
 [[steps]]
 action = "assert_ui_lint_clean"
@@ -136,6 +181,20 @@ instance_id = "ott"
 expect_finite = true
 expect_silent = false
 max_rms_db = -22.0
+
+# Return LOOK to zero during playback.
+[[steps]]
+action = "set_param"
+instance_id = "ott"
+param_id = "1131625090"
+normalized = 0.0
+
+[[steps]]
+action = "step"
+instance_id = "ott"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
 
 # Boost LOW/MID/HIGH band gains (0.85 -> +12.6 dB) and verify audibly louder RMS
 [[steps]]

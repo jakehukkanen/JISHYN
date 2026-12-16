@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use jishyn_dsp::{
     ConvolutionBank, EngineMode, FxBusParams, FxEngineSwapQueue, FxRackOrder, FxType,
-    ImpulsePrepKey, PolyMode, PreparedImpulse, RawImpulse, SynthEngine, SynthParams, Wavetable,
-    WavetableBank, NUM_FX_BUSES, NUM_FX_SLOTS,
+    ImpulsePrepKey, NUM_FX_BUSES, NUM_FX_SLOTS, PolyMode, PreparedImpulse, RawImpulse, SynthEngine,
+    SynthParams, Wavetable, WavetableBank,
 };
 use nih_plug::prelude::*;
 
@@ -137,12 +137,7 @@ impl FxProvisionWorker {
 
                             if let Some(raw) = raw_opt {
                                 let ir = PreparedImpulse::prepare(
-                                    &raw,
-                                    sr,
-                                    size_norm,
-                                    decay_norm,
-                                    reverse,
-                                    normalize,
+                                    &raw, sr, size_norm, decay_norm, reverse, normalize,
                                 );
                                 if conv_bank.set_slot_impulse(flat, Some(Arc::new(ir))) {
                                     prepared[flat] = Some((path_str.to_string(), prep_key));
@@ -154,7 +149,9 @@ impl FxProvisionWorker {
                     }
                     conv_bank.drain_garbage();
 
-                    if !did_work && !conv_bank.has_sync_request() && !stop_bg.load(Ordering::Acquire)
+                    if !did_work
+                        && !conv_bank.has_sync_request()
+                        && !stop_bg.load(Ordering::Acquire)
                     {
                         if has_active_conv {
                             std::thread::park_timeout(Duration::from_millis(25));
@@ -206,6 +203,8 @@ pub struct JishynPlugin {
     params: Arc<JishynPluginParams>,
     engine: Box<SynthEngine>,
     wavetable_bank: Arc<WavetableBank>,
+    pdc: jishyn_dsp::PdcDebouncer,
+    sample_rate: f32,
     scratch_params: Box<SynthParams>,
     staging_params: Box<SynthParams>,
     provision_worker: Option<FxProvisionWorker>,
@@ -228,6 +227,8 @@ impl Default for JishynPlugin {
             params,
             engine: Box::new(SynthEngine::new(44100.0)),
             wavetable_bank: Arc::new(WavetableBank::new()),
+            pdc: Default::default(),
+            sample_rate: 44_100.0,
             scratch_params: Box::new(SynthParams::default()),
             staging_params: Box::new(SynthParams::default()),
             provision_worker: None,
@@ -380,6 +381,15 @@ impl JishynPlugin {
             }
         })
     }
+    fn rack_latency(&self) -> u32 {
+        let sp = &self.scratch_params;
+        jishyn_dsp::fx_rack_latency_samples(
+            [&sp.fx_bus_a, &sp.fx_bus_b, &sp.fx_bus_c],
+            sp.fx_bus_topology,
+            self.sample_rate,
+        )
+    }
+
     fn populate_scratch_params(&mut self, tempo_bpm: f32) {
         Self::populate_synth_params_into(&self.params, &mut self.scratch_params, tempo_bpm);
     }
@@ -391,8 +401,7 @@ impl JishynPlugin {
     ) {
         let mod_matrix = nih_plug::util::permit_alloc(|| params.mod_matrix.snapshot());
         let modseq_steps = nih_plug::util::permit_alloc(|| params.modseq_steps.snapshot());
-        let mut fx_rack_order =
-            nih_plug::util::permit_alloc(|| params.fx_rack_order.snapshot());
+        let mut fx_rack_order = nih_plug::util::permit_alloc(|| params.fx_rack_order.snapshot());
         let active_masks = params.fx_active_masks();
         if !fx_rack_order.explicit || order_masks(&fx_rack_order) != active_masks {
             fx_rack_order.reconcile_with_active_mask(active_masks);
@@ -474,7 +483,9 @@ impl JishynPlugin {
             guard.clone()
         };
         for (idx, path_str) in paths.into_iter().enumerate() {
-            if !path_str.is_empty() && self.params.oscs[idx].wt_select.value() == WavetableChoice::Custom {
+            if !path_str.is_empty()
+                && self.params.oscs[idx].wt_select.value() == WavetableChoice::Custom
+            {
                 let bank = self.wavetable_bank.clone();
                 std::thread::spawn(move || {
                     if let Some(resolved) = crate::presets::resolve_wavetable_path(&path_str) {
@@ -526,7 +537,7 @@ impl Plugin for JishynPlugin {
         &mut self,
         _audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        _context: &mut impl InitContext<Self>,
+        context: &mut impl InitContext<Self>,
     ) -> bool {
         self.engine.set_sample_rate(buffer_config.sample_rate);
         self.engine.reset();
@@ -538,6 +549,10 @@ impl Plugin for JishynPlugin {
         self.preset_transition = PresetTransition::Steady;
         let _ = self.params.reconciled_fx_rack_order();
         self.populate_scratch_params(120.0);
+        self.sample_rate = buffer_config.sample_rate;
+        let latency = self.rack_latency();
+        context.set_latency_samples(latency);
+        self.pdc.reset_reported(self.sample_rate, latency);
         self.refresh_wt_choices();
         self.engine.prepare_fx_for_params(&self.scratch_params);
         self.reload_persisted_wavetables();
@@ -573,6 +588,11 @@ impl Plugin for JishynPlugin {
 
         let tempo_bpm = context.transport().tempo.unwrap_or(120.0) as f32;
         self.begin_process_block_transition(tempo_bpm);
+        let target = self.rack_latency();
+        if let Some(latency) = self.pdc.update_block(target, num_samples as u32) {
+            context.set_latency_samples(latency);
+        }
+
         let mut guards = self.load_custom_table_guards();
 
         let channels = buffer.as_slice();
@@ -684,8 +704,7 @@ impl Plugin for JishynPlugin {
                         tuning,
                         ..
                     } => {
-                        self.engine
-                            .set_poly_tuning(channel, note, voice_id, tuning);
+                        self.engine.set_poly_tuning(channel, note, voice_id, tuning);
                     }
                     NoteEvent::PolyBrightness {
                         voice_id,
@@ -777,10 +796,8 @@ impl ClapPlugin for JishynPlugin {
 
 impl Vst3Plugin for JishynPlugin {
     const VST3_CLASS_ID: [u8; 16] = *b"JH_JishynSynth01";
-    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] = &[
-        Vst3SubCategory::Instrument,
-        Vst3SubCategory::Synth,
-    ];
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
+        &[Vst3SubCategory::Instrument, Vst3SubCategory::Synth];
 }
 
 nih_export_clap!(JishynPlugin);
@@ -833,7 +850,10 @@ mod tests {
         restored.deserialize_fields(&serialized);
         let reserialized = restored.serialize_fields();
         assert_eq!(reserialized.get("mod_matrix"), serialized.get("mod_matrix"));
-        assert_eq!(reserialized.get("modseq_steps"), serialized.get("modseq_steps"));
+        assert_eq!(
+            reserialized.get("modseq_steps"),
+            serialized.get("modseq_steps")
+        );
         assert!(
             start_state.elapsed() < Duration::from_secs(1),
             "Plugin state serialize/deserialize round-trip took too long: {:?}",
@@ -852,12 +872,16 @@ mod tests {
 
         let start_idle = Instant::now();
         for _ in 0..4096 {
-            let (l, r) = plugin.engine.process_sample(&default_params, &plugin.wavetable_bank);
+            let (l, r) = plugin
+                .engine
+                .process_sample(&default_params, &plugin.wavetable_bank);
             assert_eq!(l, 0.0);
             assert_eq!(r, 0.0);
         }
         for _ in 0..4096 {
-            let (l, r) = plugin.engine.process_sample(&patch_fx_params, &plugin.wavetable_bank);
+            let (l, r) = plugin
+                .engine
+                .process_sample(&patch_fx_params, &plugin.wavetable_bank);
             assert!(l.abs() < 1e-6 && r.abs() < 1e-6);
         }
         assert!(
@@ -904,7 +928,10 @@ mod tests {
         assert_eq!(decoded.macro_names[0], "WOBBLE");
         assert!(decoded.plain_params.contains_key("glide_ms"));
         assert!(decoded.enum_names.contains_key("fx_type_1"));
-        assert_eq!(decoded.mod_matrix.slots[0].aux_source, jishyn_dsp::ModMatrixSource::ModWheel);
+        assert_eq!(
+            decoded.mod_matrix.slots[0].aux_source,
+            jishyn_dsp::ModMatrixSource::ModWheel
+        );
         assert!((decoded.mod_matrix.slots[0].curve - 0.35).abs() < 1e-6);
         assert!(decoded.params.contains_key("dc_blocker"));
         assert!(decoded.params.contains_key("master_limiter"));
@@ -970,8 +997,7 @@ mod tests {
 
             // Spawn worker, wake it, and wait for it to claim the pending provision mask.
             let conv_bank = Arc::new(ConvolutionBank::new(NUM_FX_BUSES * NUM_FX_SLOTS));
-            let worker =
-                FxProvisionWorker::spawn(params.clone(), swap_queue.clone(), conv_bank);
+            let worker = FxProvisionWorker::spawn(params.clone(), swap_queue.clone(), conv_bank);
             worker.wake();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while swap_queue.has_pending_provision() {
@@ -1024,8 +1050,14 @@ mod tests {
         swap_queue.set_commit_paused(true);
         plugin.params.preset_loading.store(true, Ordering::Release);
         let prev_master_gain = plugin.scratch_params.master_gain;
-        Arc::get_mut(&mut plugin.params).unwrap().master_volume_db =
-            FloatParam::new("Master", -60.0, FloatRange::Linear { min: -60.0, max: 6.0 });
+        Arc::get_mut(&mut plugin.params).unwrap().master_volume_db = FloatParam::new(
+            "Master",
+            -60.0,
+            FloatRange::Linear {
+                min: -60.0,
+                max: 6.0,
+            },
+        );
         swap_queue.provision_slot(0, 0, FxType::Ott, 1);
 
         plugin.begin_process_block_transition(120.0);
@@ -1039,7 +1071,11 @@ mod tests {
         );
 
         // 2. Commit completes: publish new epoch before clearing `commit_paused` / `preset_loading`.
-        let epoch_1 = plugin.params.preset_load_epoch.fetch_add(1, Ordering::Release) + 1;
+        let epoch_1 = plugin
+            .params
+            .preset_load_epoch
+            .fetch_add(1, Ordering::Release)
+            + 1;
         swap_queue.set_commit_epoch(epoch_1);
         plugin.params.preset_loading.store(false, Ordering::Release);
         swap_queue.set_commit_paused(false);
@@ -1088,8 +1124,14 @@ mod tests {
 
         // 3. On the next sample (`pos >= len`), `advance_sample_transition` resets voices/FX,
         //    loads the new preset snapshot, re-enables FX swap draining, and enters FadingIn.
-        Arc::get_mut(&mut plugin.params).unwrap().master_volume_db =
-            FloatParam::new("Master", -6.0, FloatRange::Linear { min: -60.0, max: 6.0 });
+        Arc::get_mut(&mut plugin.params).unwrap().master_volume_db = FloatParam::new(
+            "Master",
+            -6.0,
+            FloatRange::Linear {
+                min: -60.0,
+                max: 6.0,
+            },
+        );
         assert_eq!(
             plugin.advance_sample_transition(120.0),
             SampleTransitionAction::Continue {
@@ -1121,7 +1163,11 @@ mod tests {
         );
 
         // 4. Rapid back-to-back switch mid-FadingIn reverses smoothly into FadingOut.
-        let epoch_2 = plugin.params.preset_load_epoch.fetch_add(1, Ordering::Release) + 1;
+        let epoch_2 = plugin
+            .params
+            .preset_load_epoch
+            .fetch_add(1, Ordering::Release)
+            + 1;
         swap_queue.set_commit_epoch(epoch_2);
         plugin.begin_process_block_transition(120.0);
         assert!(matches!(

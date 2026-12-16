@@ -1,5 +1,5 @@
 //! Shared `200 px` variable-height FX Unit view for `OTT` (`64 px` live 3-band gain-delta scope +
-//! `18 px` `MAIN | BANDS` tab bar + constant-height 2-row knob area: `2×2` on `MAIN`, 2-over-3 on `BANDS`).
+//! `18 px` `MAIN | BANDS` tab bar + constant-height 2-row knob area: `2×2` on `MAIN`, 3×2 on `BANDS`).
 
 use std::sync::Arc;
 
@@ -23,12 +23,12 @@ pub trait OttUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn enabled<'a>(&self, p: &'a Params) -> &'a BoolParam;
     /// `idx` in `0..4` = `MAIN` (`DEPTH`, `TIME`, `IN GAIN`, `OUT GN`),
     /// `4..8` = `BANDS` (`UPWD`, `DNWD`, `LOW`, `MID`),
-    /// `8` = `BANDS` (`HIGH`).
+    /// `8` = HIGH (extra[0]), `9` = LOOK (extra[1], unmodulated).
     fn param<'a>(&self, p: &'a Params, idx: usize) -> &'a FloatParam;
 }
 
 /// Shared `OTT` FX Unit body (`64 px` 3-band scope + `18 px` `MAIN | BANDS` tab bar
-/// + constant-height `MAIN` `2×2` / `BANDS` `2-over-3` knob grid).
+/// + constant-height `MAIN` `2×2` / `BANDS` `3×2` knob grid).
 #[allow(clippy::too_many_arguments)]
 pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
     cx: &mut Context,
@@ -66,7 +66,7 @@ pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
         // 2. 18 px MAIN | BANDS tab bar
         super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "BANDS");
 
-        // 3. Constant-height knob grid switching between MAIN (0..4) and BANDS (4..9)
+        // 3. Constant-height knob grid switching between MAIN (0..4) and BANDS (4..10)
         Binding::new(
             cx,
             rev_grid.map(move |_| host_grid.is_subtab()),
@@ -94,119 +94,78 @@ pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
                     let mod_tab = mod_targets.clone();
 
                     VStack::new(cx, move |cx| {
-                        // Row 1: UPWD (p5), DNWD (p6) — 2 centered knobs matching MAIN Row 1
-                        let lens_r1 = lens_tab.clone();
-                        let p_r1 = p_tab.clone();
-                        let mod_r1 = mod_tab.clone();
-                        HStack::new(cx, move |cx| {
-                            for (col, &def_val) in eq_defs.iter().enumerate().take(2) {
-                                let p_idx = 4 + col;
-                                let title = fx_slot_param_label(FxType::Ott, true, false, 0, col);
-                                let formatter: ValueFormatter = Arc::new(move |norm: f32, _| {
-                                    format_fx_slot_param_value(FxType::Ott, true, 0, col, norm)
-                                });
-                                let lens_k = lens_r1.clone();
-                                let p_dim = p_r1.clone();
-                                let mod_cell = mod_r1
-                                    .as_ref()
-                                    .map(|(dests, host, tag)| (dests[p_idx], host.clone(), *tag));
-
-                                VStack::new(cx, move |cx| {
-                                    bold_label(cx, title, "knob-title")
-                                        .width(Stretch(1.0))
-                                        .height(Pixels(tokens::KNOB_TITLE_H))
-                                        .child_space(Stretch(1.0));
-
-                                    RotaryKnob::new_with_opt_mod_formatter(
-                                        cx,
-                                        lens_k,
-                                        move |p: &Arc<Params>| unit_params.param(p.as_ref(), p_idx),
-                                        false,
-                                        mod_cell,
-                                        Some(formatter),
-                                    )
-                                    .default_norm(Some(def_val))
-                                    .enabled_by(p_dim, move |p| unit_params.enabled(p).value())
-                                    .width(Pixels(knob_sz))
-                                    .height(Pixels(knob_sz))
-                                    .left(Stretch(1.0))
-                                    .right(Stretch(1.0));
-                                })
-                                .class("knob-cell")
-                                .width(Stretch(1.0))
-                                .height(Auto)
-                                .row_between(Pixels(tokens::SPACE_XS));
-                            }
-                        })
-                        .col_between(Pixels(0.0))
-                        .child_left(Pixels(tokens::FX_UNIT_2X2_INSET_X))
-                        .child_right(Pixels(tokens::FX_UNIT_2X2_INSET_X))
-                        .width(Stretch(1.0))
-                        .height(Auto);
-
-                        // Row 2: LOW (p7), MID (p8), HIGH (p9) — 3 evenly spaced bipolar knobs
-                        let lens_r2 = lens_tab.clone();
-                        let p_r2 = p_tab.clone();
-                        let mod_r2 = mod_tab.clone();
-                        HStack::new(cx, move |cx| {
-                            const BAND_SPECS: [(usize, bool, u8, usize); 3] = [
-                                (6, true, 0, 2),  // LOW  (p7 = eq[2])
-                                (7, true, 0, 3),  // MID  (p8 = eq[3])
-                                (8, false, 1, 0), // HIGH (p9 = extra[0])
-                            ];
-                            for (p_idx, is_eq, mb_tab, fmt_idx) in BAND_SPECS {
-                                let title =
-                                    fx_slot_param_label(FxType::Ott, is_eq, false, mb_tab, fmt_idx);
-                                let formatter: ValueFormatter = Arc::new(move |norm: f32, _| {
-                                    format_fx_slot_param_value(
+                        // UPWD, DNWD, LOOK above LOW, MID, HIGH.
+                        for (indices, bipolar) in [([4, 5, 9], false), ([6, 7, 8], true)] {
+                            let lens_row = lens_tab.clone();
+                            let p_row = p_tab.clone();
+                            let mod_row = mod_tab.clone();
+                            HStack::new(cx, move |cx| {
+                                for p_idx in indices {
+                                    let is_eq = p_idx < 8;
+                                    let mb_tab = u8::from(!is_eq);
+                                    let fmt_idx = p_idx % 4;
+                                    let title = fx_slot_param_label(
                                         FxType::Ott,
                                         is_eq,
+                                        false,
                                         mb_tab,
                                         fmt_idx,
-                                        norm,
-                                    )
-                                });
-                                let lens_k = lens_r2.clone();
-                                let p_dim = p_r2.clone();
-                                let mod_cell = mod_r2
-                                    .as_ref()
-                                    .map(|(dests, host, tag)| (dests[p_idx], host.clone(), *tag));
-                                let def_val = if p_idx < 8 {
-                                    eq_defs[p_idx - 4]
-                                } else {
-                                    extra_defs[0]
-                                };
+                                    );
+                                    let formatter: ValueFormatter =
+                                        Arc::new(move |norm: f32, _| {
+                                            format_fx_slot_param_value(
+                                                FxType::Ott,
+                                                is_eq,
+                                                mb_tab,
+                                                fmt_idx,
+                                                norm,
+                                            )
+                                        });
+                                    let lens_k = lens_row.clone();
+                                    let p_dim = p_row.clone();
+                                    let mod_cell =
+                                        mod_row.as_ref().and_then(|(dests, host, tag)| {
+                                            dests.get(p_idx).map(|&dest| (dest, host.clone(), *tag))
+                                        });
+                                    let def_val = if p_idx < 8 {
+                                        eq_defs[p_idx - 4]
+                                    } else {
+                                        extra_defs[fmt_idx]
+                                    };
 
-                                VStack::new(cx, move |cx| {
-                                    bold_label(cx, title, "knob-title")
-                                        .width(Stretch(1.0))
-                                        .height(Pixels(tokens::KNOB_TITLE_H))
-                                        .child_space(Stretch(1.0));
+                                    VStack::new(cx, move |cx| {
+                                        bold_label(cx, title, "knob-title")
+                                            .width(Stretch(1.0))
+                                            .height(Pixels(tokens::KNOB_TITLE_H))
+                                            .child_space(Stretch(1.0));
 
-                                    RotaryKnob::new_with_opt_mod_formatter(
-                                        cx,
-                                        lens_k,
-                                        move |p: &Arc<Params>| unit_params.param(p.as_ref(), p_idx),
-                                        true,
-                                        mod_cell,
-                                        Some(formatter),
-                                    )
-                                    .default_norm(Some(def_val))
-                                    .enabled_by(p_dim, move |p| unit_params.enabled(p).value())
-                                    .width(Pixels(knob_sz))
-                                    .height(Pixels(knob_sz))
-                                    .left(Stretch(1.0))
-                                    .right(Stretch(1.0));
-                                })
-                                .class("knob-cell")
-                                .width(Stretch(1.0))
-                                .height(Auto)
-                                .row_between(Pixels(tokens::SPACE_XS));
-                            }
-                        })
-                        .col_between(Pixels(0.0))
-                        .width(Stretch(1.0))
-                        .height(Auto);
+                                        RotaryKnob::new_with_opt_mod_formatter(
+                                            cx,
+                                            lens_k,
+                                            move |p: &Arc<Params>| {
+                                                unit_params.param(p.as_ref(), p_idx)
+                                            },
+                                            bipolar,
+                                            mod_cell,
+                                            Some(formatter),
+                                        )
+                                        .default_norm(Some(def_val))
+                                        .enabled_by(p_dim, move |p| unit_params.enabled(p).value())
+                                        .width(Pixels(knob_sz))
+                                        .height(Pixels(knob_sz))
+                                        .left(Stretch(1.0))
+                                        .right(Stretch(1.0));
+                                    })
+                                    .class("knob-cell")
+                                    .width(Stretch(1.0))
+                                    .height(Auto)
+                                    .row_between(Pixels(tokens::SPACE_XS));
+                                }
+                            })
+                            .col_between(Pixels(0.0))
+                            .width(Stretch(1.0))
+                            .height(Auto);
+                        }
                     })
                     .class("fx-unit-2x2")
                     .row_between(Pixels(tokens::SPACE_MD))

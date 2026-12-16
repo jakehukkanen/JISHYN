@@ -1,21 +1,21 @@
 //! Standalone `J-OTT` Vizia editor built directly on `jishyn-ui` shared FX Unit views.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use jishyn_dsp::mod_matrix::{FxScopeRing, FX_SCOPE_LEN};
 use jishyn_dsp::FxType;
+use jishyn_dsp::mod_matrix::{FX_SCOPE_LEN, FxScopeRing};
 use jishyn_ui::fx_units::{
+    FxSubTabHost, OttUnitParams, StandaloneFxHeaderSpec, StandaloneFxUiData,
     build_ott_fx_unit_body, build_standalone_fx_shell, create_standalone_fx_editor,
-    standalone_default_state, FxSubTabHost, OttUnitParams, StandaloneFxHeaderSpec,
-    StandaloneFxUiData,
+    standalone_default_state,
 };
 use jishyn_ui::scopes::FxSlotScopeSnapshot;
 use jishyn_ui::theme::ThemePalette;
 use jishyn_ui::tokens;
 use nih_plug::prelude::{BoolParam, Editor, FloatParam, GuiContext};
-use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::ViziaState;
+use nih_plug_vizia::vizia::prelude::*;
 
 use crate::JOttParams;
 
@@ -50,7 +50,9 @@ impl OttUnitParams<JOttParams> for StandaloneOttParams {
             5 => &p.dnwd,
             6 => &p.low_gain,
             7 => &p.mid_gain,
-            _ => &p.high_gain,
+            8 => &p.high_gain,
+            9 => &p.lookahead,
+            _ => unreachable!("invalid OTT parameter index"),
         }
     }
 }

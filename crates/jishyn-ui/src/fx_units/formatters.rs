@@ -10,14 +10,14 @@ use jishyn_dsp::{
     FxRackState, FxType, InsertMode, WarpMode, chorus_delay_ms, chorus_delay_ms_to_norm,
     chorus_rate_hz, conv_decay_pct, conv_decay_pct_to_norm, conv_ir_gain_db,
     conv_ir_gain_db_to_norm, conv_predelay_ms, conv_predelay_ms_to_norm, conv_size_ratio,
-    conv_size_ratio_to_norm, conv_width_pct, diopser_freq_hz, distortion_drive_db, flanger_delay_ms, flanger_feedback,
-    flanger_phase_deg, flanger_rate_hz, format_freq_shift_hz, format_tube_res_tune,
-    format_utility_pan, freq_shift_coarse_hz, freq_shift_coarse_norm, freq_shift_fine_hz,
-    freq_shift_fine_norm, fx_high_cut_hz, fx_low_cut_hz, limiter_ceil_db, limiter_gain_db,
-    limiter_lookahead_ms, limiter_release_ms, mb_band_level_db, mb_out_gain_db, mb_xover_high_hz,
-    mb_xover_high_norm, mb_xover_low_hz, mb_xover_low_norm, ott_comp_depth_pct, ott_gain_db,
-    ott_time_scale, ott_time_scale_to_norm, parse_freq_shift_hz, phaser_feedback, phaser_freq_hz,
-    phaser_phase_deg, phaser_rate_hz, reverb_decay_secs, reverb_decay_secs_to_norm,
+    conv_size_ratio_to_norm, conv_width_pct, diopser_freq_hz, distortion_drive_db,
+    flanger_delay_ms, flanger_feedback, flanger_phase_deg, flanger_rate_hz, format_freq_shift_hz,
+    format_tube_res_tune, format_utility_pan, freq_shift_coarse_hz, freq_shift_coarse_norm,
+    freq_shift_fine_hz, freq_shift_fine_norm, fx_high_cut_hz, fx_low_cut_hz, limiter_ceil_db,
+    limiter_gain_db, limiter_lookahead_ms, limiter_release_ms, mb_band_level_db, mb_out_gain_db,
+    mb_xover_high_hz, mb_xover_high_norm, mb_xover_low_hz, mb_xover_low_norm, ott_comp_depth_pct,
+    ott_gain_db, ott_time_scale, ott_time_scale_to_norm, parse_freq_shift_hz, phaser_feedback,
+    phaser_freq_hz, phaser_phase_deg, phaser_rate_hz, reverb_decay_secs, reverb_decay_secs_to_norm,
     tube_res_decay_ms, tube_res_flt_freq_hz, tube_res_flt_width_oct, tube_res_lfo_rate_hz,
     utility_gain_db_from_norm, utility_width_from_norm,
 };
@@ -235,6 +235,7 @@ pub fn format_fx_slot_param_value(
             if mb_tab == 1 {
                 match param_idx {
                     0 => format!("{:+.1} dB", ott_gain_db(n)),
+                    1 => format!("{:.1} ms", jishyn_dsp::ott_lookahead_ms(n)),
                     _ => String::new(),
                 }
             } else {
@@ -650,6 +651,7 @@ pub fn parse_fx_slot_param_value(
             if mb_tab == 1 {
                 match param_idx {
                     0 => parse_db(text).map(|db| ((db + 18.0) / 36.0).clamp(0.0, 1.0)),
+                    1 => parse_ms(text).map(|ms| (ms / 5.0).clamp(0.0, 1.0)),
                     _ => None,
                 }
             } else {
@@ -838,6 +840,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ott_lookahead_roundtrip() {
+        for (norm, text) in [(0.0, "0.0 ms"), (0.5, "2.5 ms"), (1.0, "5.0 ms")] {
+            assert_eq!(
+                format_fx_slot_param_value(FxType::Ott, false, 1, 1, norm),
+                text
+            );
+            assert_eq!(
+                parse_fx_slot_param_value(FxType::Ott, false, 1, 1, text),
+                Some(norm)
+            );
+        }
+    }
+
+    #[test]
     fn all_fx_slot_formatters_roundtrip_parse() {
         let all_fx = [
             FxType::Ott,
@@ -924,10 +940,7 @@ mod tests {
             format_insert_drive_value(InsertMode::ClassicA, 0.25),
             "+9.0 dB"
         );
-        assert_eq!(
-            format_insert_drive_value(InsertMode::Bitcrush, 0.25),
-            "25%"
-        );
+        assert_eq!(format_insert_drive_value(InsertMode::Bitcrush, 0.25), "25%");
         assert_eq!(format_insert_drive_value(InsertMode::Off, 0.25), "25%");
 
         assert_eq!(

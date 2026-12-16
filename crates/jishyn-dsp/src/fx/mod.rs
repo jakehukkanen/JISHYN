@@ -30,43 +30,43 @@ use crate::waveshaper::DistortionMode;
 use self::modulation::DelayStereo;
 
 pub use self::convolution::{
-    conv_decay_pct, conv_decay_pct_to_norm, conv_ir_gain_db, conv_ir_gain_db_to_norm,
-    conv_predelay_ms, conv_predelay_ms_to_norm, conv_size_ratio, conv_size_ratio_to_norm,
-    conv_width_pct, ConvolutionBank, ConvolutionStereo, ConvolutionUiInfo, ImpulseChannels,
-    ImpulsePrepKey, PreparedImpulse, RawImpulse, CONV_DECAY_DEFAULT_NORM,
-    CONV_HIGH_CUT_DEFAULT_NORM, CONV_IR_GAIN_DEFAULT_NORM, CONV_LOW_CUT_DEFAULT_NORM,
-    CONV_MAX_IR_SAMPLES, CONV_MAX_IR_SECS, CONV_MIX_DEFAULT_NORM, CONV_PREDELAY_DEFAULT_NORM,
-    CONV_SIZE_DEFAULT_NORM, CONV_WAVEFORM_BINS, CONV_WIDTH_DEFAULT_NORM,
+    CONV_DECAY_DEFAULT_NORM, CONV_HIGH_CUT_DEFAULT_NORM, CONV_IR_GAIN_DEFAULT_NORM,
+    CONV_LOW_CUT_DEFAULT_NORM, CONV_MAX_IR_SAMPLES, CONV_MAX_IR_SECS, CONV_MIX_DEFAULT_NORM,
+    CONV_PREDELAY_DEFAULT_NORM, CONV_SIZE_DEFAULT_NORM, CONV_WAVEFORM_BINS,
+    CONV_WIDTH_DEFAULT_NORM, ConvolutionBank, ConvolutionStereo, ConvolutionUiInfo,
+    ImpulseChannels, ImpulsePrepKey, PreparedImpulse, RawImpulse, conv_decay_pct,
+    conv_decay_pct_to_norm, conv_ir_gain_db, conv_ir_gain_db_to_norm, conv_predelay_ms,
+    conv_predelay_ms_to_norm, conv_size_ratio, conv_size_ratio_to_norm, conv_width_pct,
 };
 pub use self::diopser::{
-    diopser_freq_hz, diopser_stage_count, evaluate_diopser_ripple, DIOPSER_STAGE_COUNTS,
+    DIOPSER_STAGE_COUNTS, diopser_freq_hz, diopser_stage_count, evaluate_diopser_ripple,
 };
 pub use self::dynamics::{
-    ott_comp_depth_pct, ott_gain_db, ott_time_scale, ott_time_scale_to_norm,
+    ott_comp_depth_pct, ott_gain_db, ott_lookahead_ms, ott_lookahead_samples, ott_time_scale,
+    ott_time_scale_to_norm,
 };
 pub use self::engine_pool::{ActiveFxEngine, FxEngineSwapQueue, FxRackOrder, FxSwapCommand};
 pub use self::freq_shifter::{
-    format_freq_shift_hz, freq_shift_coarse_hz, freq_shift_coarse_norm, freq_shift_fine_hz,
-    freq_shift_fine_norm, freq_shift_keytrack_scale, parse_freq_shift_hz, FreqShifterStereo,
-    SsbShifterStereo, FREQ_SHIFT_KEYTRACK_REF_HZ, FREQ_SHIFT_MAX_COARSE_HZ,
-    FREQ_SHIFT_MAX_FINE_HZ,
+    FREQ_SHIFT_KEYTRACK_REF_HZ, FREQ_SHIFT_MAX_COARSE_HZ, FREQ_SHIFT_MAX_FINE_HZ,
+    FreqShifterStereo, SsbShifterStereo, format_freq_shift_hz, freq_shift_coarse_hz,
+    freq_shift_coarse_norm, freq_shift_fine_hz, freq_shift_fine_norm, freq_shift_keytrack_scale,
+    parse_freq_shift_hz,
 };
 pub use self::limiter::{
     limiter_ceil_db, limiter_gain_db, limiter_lookahead_ms, limiter_lookahead_samples,
     limiter_release_ms,
 };
 pub use self::modulation::{
-    chorus_delay_ms, chorus_delay_ms_to_norm, chorus_rate_hz, chorus_sync_index,
-    evaluate_flanger_scope_response, flanger_delay_ms, flanger_feedback, flanger_phase_deg,
-    flanger_rate_hz, fx_high_cut_hz, fx_low_cut_hz, phaser_feedback, phaser_freq_hz,
-    phaser_phase_deg, phaser_pole_count, phaser_rate_hz, reverb_decay_secs,
-    reverb_decay_secs_to_norm, CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, MAX_PHASER_STAGES,
-    PHASER_POLE_COUNTS,
+    CHORUS_SYNC_LABELS, DELAY_SYNC_LABELS, MAX_PHASER_STAGES, PHASER_POLE_COUNTS, chorus_delay_ms,
+    chorus_delay_ms_to_norm, chorus_rate_hz, chorus_sync_index, evaluate_flanger_scope_response,
+    flanger_delay_ms, flanger_feedback, flanger_phase_deg, flanger_rate_hz, fx_high_cut_hz,
+    fx_low_cut_hz, phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_pole_count,
+    phaser_rate_hz, reverb_decay_secs, reverb_decay_secs_to_norm,
 };
 pub use self::multiband_dist::{
-    mb_band_level_db, mb_band_magnitude_at_hz, mb_ordered_xover_hz, mb_out_gain_db,
-    mb_xover_high_hz, mb_xover_high_norm, mb_xover_low_hz, mb_xover_low_norm, MbDistBandParams,
     MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, MB_XOVER_LOW_DEFAULT_NORM,
+    MbDistBandParams, mb_band_level_db, mb_band_magnitude_at_hz, mb_ordered_xover_hz,
+    mb_out_gain_db, mb_xover_high_hz, mb_xover_high_norm, mb_xover_low_hz, mb_xover_low_norm,
 };
 pub use self::tube_resonator::{
     evaluate_tube_res_scope_response, format_tube_res_tune, tube_res_decay_ms,
@@ -74,8 +74,8 @@ pub use self::tube_resonator::{
     tube_res_tune_midi,
 };
 pub use self::utility::{
-    format_utility_pan, utility_gain_db_from_norm, utility_pan_bipolar, utility_width_from_norm,
-    UTILITY_WIDTH_DEFAULT_NORM,
+    UTILITY_WIDTH_DEFAULT_NORM, format_utility_pan, utility_gain_db_from_norm, utility_pan_bipolar,
+    utility_width_from_norm,
 };
 
 pub use self::fx_filter::*;
@@ -218,7 +218,10 @@ impl FxBusState {
                 let eq_mod = mod_offsets
                     [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 4 + p).index()];
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
-                if slot.fx_type == FxType::Reverb || slot.fx_type == FxType::Ott {
+                if slot.fx_type == FxType::Ott && p == 1 {
+                    // LOOK changes latency and cannot follow audio-rate modulation.
+                    eff_extra[p] = slot.extra_params[p];
+                } else if slot.fx_type == FxType::Reverb || slot.fx_type == FxType::Ott {
                     let extra_mod = mod_offsets
                         [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
                     eff_extra[p] = (slot.extra_params[p] + extra_mod).clamp(0.0, 1.0);
@@ -492,7 +495,8 @@ impl SubBusProcessor {
         mod_offsets: &[f32; NUM_MOD_DESTS],
         telemetry: Option<&ModUiTelemetry>,
     ) -> (f32, f32) {
-        let level = (sub.level + mod_offsets[ModDestination::SubLevel.index()] * 2.0).clamp(0.0, 2.0);
+        let level =
+            (sub.level + mod_offsets[ModDestination::SubLevel.index()] * 2.0).clamp(0.0, 2.0);
         if !sub.enabled {
             // Sub FX bypassed: pass raw direct signal straight through scaled by SUB LEVEL.
             let out_l = flush_denormal(in_l * level);
@@ -512,13 +516,13 @@ impl SubBusProcessor {
             return (0.0, 0.0);
         }
 
-        let cutoff_norm =
-            (sub_cutoff_hz_to_norm(sub.lp_cutoff_hz) + mod_offsets[ModDestination::SubCutoff.index()])
-                .clamp(0.0, 1.0);
+        let cutoff_norm = (sub_cutoff_hz_to_norm(sub.lp_cutoff_hz)
+            + mod_offsets[ModDestination::SubCutoff.index()])
+        .clamp(0.0, 1.0);
         let lp_off = cutoff_norm >= 0.995;
         let cutoff_hz = sub_cutoff_norm_to_hz(cutoff_norm);
-        let drive_db =
-            (sub.clip_drive_db + mod_offsets[ModDestination::SubDrive.index()] * 24.0).clamp(0.0, 24.0);
+        let drive_db = (sub.clip_drive_db + mod_offsets[ModDestination::SubDrive.index()] * 24.0)
+            .clamp(0.0, 24.0);
 
         if lp_off {
             self.last_cutoff_hz = -1.0;
@@ -571,9 +575,44 @@ impl SubBusProcessor {
     }
 }
 
+const MAX_BUS_ALIGN_SAMPLES: usize = 8192;
+
+struct BusDelayLine {
+    history: [(f32, f32); MAX_BUS_ALIGN_SAMPLES],
+    write: usize,
+}
+
+impl BusDelayLine {
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            history: [(0.0, 0.0); MAX_BUS_ALIGN_SAMPLES],
+            write: 0,
+        })
+    }
+
+    fn reset(&mut self) {
+        self.history.fill((0.0, 0.0));
+        self.write = 0;
+    }
+
+    #[inline]
+    fn process(&mut self, input: (f32, f32), delay: u32) -> (f32, f32) {
+        let delay = (delay as usize).min(MAX_BUS_ALIGN_SAMPLES - 1);
+        self.history[self.write] = input;
+        let read = (self.write + MAX_BUS_ALIGN_SAMPLES - delay) % MAX_BUS_ALIGN_SAMPLES;
+        self.write = (self.write + 1) % MAX_BUS_ALIGN_SAMPLES;
+        self.history[read]
+    }
+}
+
 /// Complete parallel 3-bus 30-slot lazy FX Rack + dedicated Sub Bus.
 pub struct FxRackState {
     buses: Box<[FxBusState]>,
+    align_b_in: Box<BusDelayLine>,
+    align_sub_in: Box<BusDelayLine>,
+    align_a_out: Box<BusDelayLine>,
+    align_b_out: Box<BusDelayLine>,
+    align_c_out: Box<BusDelayLine>,
     sub_bus: SubBusProcessor,
     swap_queue: Arc<FxEngineSwapQueue>,
     conv_bank: Arc<ConvolutionBank>,
@@ -590,6 +629,11 @@ impl FxRackState {
                 .map(|idx| FxBusState::new(idx, sr))
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
+            align_b_in: BusDelayLine::new(),
+            align_sub_in: BusDelayLine::new(),
+            align_a_out: BusDelayLine::new(),
+            align_b_out: BusDelayLine::new(),
+            align_c_out: BusDelayLine::new(),
             sub_bus: SubBusProcessor::new(sr),
             swap_queue: Arc::new(FxEngineSwapQueue::new(sr)),
             conv_bank: Arc::new(ConvolutionBank::new(total_slots)),
@@ -628,6 +672,11 @@ impl FxRackState {
         self.buses[0].reset();
         self.buses[1].reset();
         self.buses[2].reset();
+        self.align_b_in.reset();
+        self.align_sub_in.reset();
+        self.align_a_out.reset();
+        self.align_b_out.reset();
+        self.align_c_out.reset();
         self.sub_bus.reset();
     }
 
@@ -740,10 +789,10 @@ impl FxRackState {
 
         let mut master_l = 0.0_f32;
         let mut master_r = 0.0_f32;
-        let mut b_in_l = bus_b_in.0;
-        let mut b_in_r = bus_b_in.1;
-        let mut c_in_l = sub_l;
-        let mut c_in_r = sub_r;
+        let delays = RackLatency::new(*buses, topology, self.sample_rate);
+        let (mut b_in_l, mut b_in_r) = self.align_b_in.process(bus_b_in, delays.b_in);
+        let (mut c_in_l, mut c_in_r) = self.align_sub_in.process((sub_l, sub_r), delays.sub_in);
+        let (al, ar) = self.align_a_out.process((al, ar), delays.a_out);
 
         match topology.bus_a_target() {
             0 => {
@@ -772,6 +821,7 @@ impl FxRackState {
             &self.rt_impulses[NUM_FX_SLOTS..(NUM_FX_SLOTS * 2)],
             telemetry,
         );
+        let (bl, br) = self.align_b_out.process((bl, br), delays.b_out);
         match topology.bus_b_target() {
             0 => {
                 master_l += bl;
@@ -796,6 +846,7 @@ impl FxRackState {
             telemetry,
         );
 
+        let (cl, cr) = self.align_c_out.process((cl, cr), delays.c_out);
         (flush_denormal(master_l + cl), flush_denormal(master_r + cr))
     }
 
@@ -824,5 +875,41 @@ impl FxRackState {
             FREQ_SHIFT_KEYTRACK_REF_HZ,
             telemetry,
         )
+    }
+}
+
+#[test]
+fn fx_rack_parallel_bus_and_sub_alignment_prevents_comb_filtering() {
+    use FxBusTopology::*;
+    let mut rack = FxRackParams::default();
+    rack.sub.enabled = false;
+    rack.sub.level = 1.0;
+    let slot = &mut rack.buses[0].slots[0];
+    slot.enabled = true;
+    slot.fx_type = FxType::Ott;
+    slot.params = [0.0, 0.5, 0.5, 0.5];
+    let mut state = FxRackState::new(48_000.0);
+    state.prepare_for_params(&rack);
+    for topology in [Parallel, Serial, SerialAll, ABToC, AToC, BToC] {
+        rack.topology = topology;
+        // The crossover has its own phase response. Compare the entire sum
+        // with the zero-lookahead render shifted by exactly 240 samples.
+        let mut reference = [0.0; 512];
+        for delay in [0, 240] {
+            state.reset();
+            rack.buses[0].slots[0].extra_params[1] = delay as f32 / 240.0;
+            for i in 0..reference.len() + delay {
+                let x = if i == 0 { (0.25, -0.25) } else { (0.0, 0.0) };
+                let (l, r) =
+                    state.process_buses_sample(x, x, x, &rack, &[0.0; NUM_MOD_DESTS], 120.0, None);
+                if delay == 0 {
+                    reference[i] = l;
+                } else {
+                    let expected = if i < delay { 0.0 } else { reference[i - delay] };
+                    assert_eq!((l, r), (expected, -expected), "{topology:?} sample {i}");
+                }
+            }
+        }
+        assert!(reference[0] > 0.5);
     }
 }

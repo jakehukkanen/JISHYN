@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use jishyn_dsp::fx::dynamics::OttStereo;
 use jishyn_dsp::fx::MAX_FX_STACK;
+use jishyn_dsp::fx::dynamics::OttStereo;
 use jishyn_dsp::mod_matrix::{FxScopeAccum, FxScopeRing};
 use jishyn_dsp::{FxSlotParams, FxType};
 use jishyn_ui::fx_units::fx_slot_float_param;
@@ -51,6 +51,9 @@ pub struct JOttParams {
 
     #[id = "hi_gn"]
     pub high_gain: FloatParam,
+
+    #[id = "lookahead"]
+    pub lookahead: FloatParam,
 }
 
 impl Default for JOttParams {
@@ -70,6 +73,7 @@ impl Default for JOttParams {
             dnwd: fx_slot_float_param("Downward", eq_defs[1], FxType::Ott, true, 0, 1),
             low_gain: fx_slot_float_param("Low Gain", eq_defs[2], FxType::Ott, true, 0, 2),
             mid_gain: fx_slot_float_param("Mid Gain", eq_defs[3], FxType::Ott, true, 0, 3),
+            lookahead: fx_slot_float_param("Lookahead", extra_defs[1], FxType::Ott, false, 1, 1),
             high_gain: fx_slot_float_param("High Gain", extra_defs[0], FxType::Ott, false, 1, 0),
         }
     }
@@ -80,6 +84,8 @@ pub struct JOttPlugin {
     dsp: Box<[OttStereo; MAX_FX_STACK]>,
     last_stack_count: usize,
     pub scope_ring: Arc<FxScopeRing>,
+    pdc: jishyn_dsp::PdcDebouncer,
+    sample_rate: f32,
     scope_accum: FxScopeAccum,
 }
 
@@ -90,12 +96,22 @@ impl Default for JOttPlugin {
             dsp: Box::new(std::array::from_fn(|_| OttStereo::new(44_100.0))),
             last_stack_count: 1,
             scope_ring: Arc::new(FxScopeRing::default()),
+            pdc: Default::default(),
+            sample_rate: 44_100.0,
             scope_accum: FxScopeAccum::new(44_100.0),
         }
     }
 }
 
 impl JOttPlugin {
+    fn latency(&self, enabled: bool, stack: usize, lookahead: f32) -> u32 {
+        if enabled {
+            jishyn_dsp::ott_lookahead_samples(self.sample_rate, lookahead) * stack as u32
+        } else {
+            0
+        }
+    }
+
     #[inline]
     fn sync_stack_count(&mut self, stack_count: usize) {
         if stack_count > self.last_stack_count {
@@ -142,7 +158,7 @@ impl Plugin for JOttPlugin {
         &mut self,
         _audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        _context: &mut impl InitContext<Self>,
+        context: &mut impl InitContext<Self>,
     ) -> bool {
         for stage in self.dsp.iter_mut() {
             stage.set_sample_rate(buffer_config.sample_rate);
@@ -151,6 +167,14 @@ impl Plugin for JOttPlugin {
         self.last_stack_count = (self.params.stack.value() as usize).clamp(1, MAX_FX_STACK);
         self.scope_accum.set_sample_rate(buffer_config.sample_rate);
         self.scope_accum.reset();
+        self.sample_rate = buffer_config.sample_rate;
+        let latency = self.latency(
+            self.params.enabled.value(),
+            self.last_stack_count,
+            self.params.lookahead.value(),
+        );
+        context.set_latency_samples(latency);
+        self.pdc.reset_reported(self.sample_rate, latency);
         true
     }
 
@@ -166,7 +190,7 @@ impl Plugin for JOttPlugin {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         if buffer.samples() == 0 {
             return ProcessStatus::Normal;
@@ -186,7 +210,17 @@ impl Plugin for JOttPlugin {
             self.params.low_gain.value(),
             self.params.mid_gain.value(),
         ];
-        let extra = [self.params.high_gain.value(), 0.0, 0.0, 0.0];
+        let extra = [
+            self.params.high_gain.value(),
+            self.params.lookahead.value(),
+            0.0,
+            0.0,
+        ];
+
+        let target = self.latency(enabled, stack_count, extra[1]);
+        if let Some(latency) = self.pdc.update_block(target, buffer.samples() as u32) {
+            context.set_latency_samples(latency);
+        }
 
         for mut channel_samples in buffer.iter_samples() {
             let mut ch = channel_samples.iter_mut();
@@ -263,13 +297,29 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn j_ott_lookahead_default_and_pdc() {
+        let mut plugin = JOttPlugin {
+            sample_rate: 48_000.0,
+            ..Default::default()
+        };
+        assert_eq!(plugin.params.lookahead.value(), 0.0);
+        let initial = plugin.latency(true, 1, plugin.params.lookahead.value());
+        assert_eq!(initial, 0);
+        plugin.pdc.reset_reported(plugin.sample_rate, initial);
+        let target = plugin.latency(true, 4, 1.0);
+        assert_eq!(plugin.pdc.update_block(target, 6000), None);
+        assert_eq!(plugin.pdc.update_block(target, 6000), Some(960));
+        assert_eq!(plugin.latency(false, 4, 1.0), 0);
+    }
+
+    #[test]
     fn all_plugin_parameter_ids_are_unique() {
         let params = JOttParams::default();
         let mut seen = HashSet::new();
         for (id, _, _) in params.param_map() {
             assert!(seen.insert(id.clone()), "Duplicate parameter ID: '{id}'");
         }
-        assert_eq!(seen.len(), 11);
+        assert_eq!(seen.len(), 12);
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
 
