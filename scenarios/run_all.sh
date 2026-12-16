@@ -15,6 +15,7 @@ else
         "scenarios/mpe_pitch_bend_scope.toml"
         "scenarios/modseq_drag_to_knob.toml"
         "scenarios/ui_lint_scale.toml"
+        "scenarios/settings_view.toml"
         "scenarios/pr43_custom_wavetable_sync.toml"
         "scenarios/pr43_standalone_scale_sync.toml"
         "scenarios/j_ott_bands_scope.toml"
@@ -103,8 +104,7 @@ cat > "${TMP_HOME}/.config/jishyn/config.json" <<JSON
   "wavetables_dir": "${WT_DIR}",
   "impulses_dir": "${IR_DIR}",
   "theme": "Studio Amber",
-  "ui_scale": 100,
-  "gear_radius": 0.32
+  "ui_scale": 100
 }
 JSON
 
@@ -137,7 +137,30 @@ for fmt in clap vst3; do
             sed -e "s|target/inspect/bundled|${BUNDLE_DIR}|g" -e 's/\.clap/.vst3/g' "${scen}" > "${target_scen}"
         fi
         echo "--> [${fmt}] ${scen}"
-        HOME="${TMP_HOME}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"
+        # Settings changes persisted paths. Start fresh for each format and leave fixtures intact.
+        scenario_home="${TMP_HOME}"
+        if [[ "${scen}" == *"settings_view.toml" ]]; then
+            scenario_home="${TMP_ROOT}/settings-${fmt}"
+            mkdir -p "${scenario_home}"
+        fi
+        HOME="${scenario_home}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"
+        if [[ "${scen}" == *"settings_view.toml" ]]; then
+            python3 - "${scenario_home}" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+home = Path(sys.argv[1])
+cfg = json.loads((home / ".config/jishyn/config.json").read_text())
+assert cfg["folders_initialized"] is True
+assert cfg["show_osc_wt_tab"] is True
+assert cfg["filter_drive_db"] is False
+assert cfg["osc_warp_drive_db"] is True
+for folder in ("Presets", "Wavetables", "Impulses"):
+    path = home / "Documents/JISHYN" / folder
+    assert path.is_dir() and cfg[folder.lower() + "_dir"] == str(path), folder
+PYTHON
+        fi
     done
 done
 

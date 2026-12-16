@@ -1,0 +1,254 @@
+name = "jishyn_settings_view"
+description = "Settings layout, global display controls and directory defaults at 100% and 150%."
+
+[[steps]]
+action = "load_plugin"
+instance_id = "settings_100"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+instance_id = "settings_100"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 1500.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+instance_id = "settings_100"
+width = 1568
+height = 882
+
+[[steps]]
+action = "ui_click"
+instance_id = "settings_100"
+selector = "id:view_settings_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "settings_100"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:settings_wt_tab_seg"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:settings_filter_drive_seg"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:settings_osc_warp_seg"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+instance_id = "settings_100"
+x = 910
+y = 202
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+instance_id = "settings_100"
+x = 840
+y = 258
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+instance_id = "settings_100"
+x = 910
+y = 314
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "settings_100"
+id = "original"
+
+[[steps]]
+action = "ui_click"
+instance_id = "settings_100"
+selector = "id:settings_clear_presets_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "settings_100"
+id = "cleared"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "original"
+after_id = "cleared"
+region = { x = 200, y = 442, width = 900, height = 26 }
+min_changed_pixels = 100
+
+[[steps]]
+action = "ui_click"
+instance_id = "settings_100"
+selector = "id:settings_reset_dirs_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "settings_100"
+id = "reset"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "original"
+after_id = "reset"
+region = { x = 200, y = 442, width = 900, height = 26 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "ui_click"
+instance_id = "settings_100"
+selector = "id:settings_rescan_dirs_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "settings_100"
+fail_on_warnings = true
+
+[[steps]]
+action = "send_note"
+instance_id = "settings_100"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "settings_100"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "send_note"
+instance_id = "settings_100"
+channel = 0
+note = 60
+velocity = 0.0
+on = false
+
+[[steps]]
+action = "close_gui"
+instance_id = "settings_100"
+
+[[steps]]
+action = "load_plugin"
+instance_id = "settings_150"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+instance_id = "settings_150"
+scale = 1.5
+
+[[steps]]
+action = "step"
+instance_id = "settings_150"
+ms = 1500.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+instance_id = "settings_150"
+width = 2352
+height = 1323
+
+[[steps]]
+action = "ui_click"
+instance_id = "settings_150"
+selector = "id:view_settings_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_150"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "settings_150"
+fail_on_warnings = true
+
+[[steps]]
+action = "close_gui"
+instance_id = "settings_150"

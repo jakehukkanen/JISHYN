@@ -403,11 +403,7 @@ pub struct VectorArrow {
 }
 
 impl VectorArrow {
-    pub fn caret<'a>(
-        cx: &'a mut Context,
-        dir: ArrowDir,
-        class_name: &str,
-    ) -> Handle<'a, Self> {
+    pub fn caret<'a>(cx: &'a mut Context, dir: ArrowDir, class_name: &str) -> Handle<'a, Self> {
         Self { dir }
             .build(cx, |_| {})
             .class(class_name)
@@ -466,8 +462,12 @@ pub struct GearIcon {
 
 impl GearIcon {
     pub fn new<'a>(cx: &'a mut Context) -> Handle<'a, Self> {
+        Self::with_fixed_radius(cx, 0.36)
+    }
+
+    pub fn with_fixed_radius(cx: &mut Context, radius_ratio: f32) -> Handle<'_, Self> {
         Self {
-            radius_fn: Box::new(|_| 0.36),
+            radius_fn: Box::new(move |_| radius_ratio),
         }
         .build(cx, |_| {})
         .hoverable(false)

@@ -161,13 +161,11 @@ pub(crate) enum UiEvent {
     SelectTab(BottomTab),
     SelectModSeqSubTab(ModSeqSubTab),
     SelectOscTab(usize, OscCardTab),
-    ToggleOscWtTab,
-    ToggleFilterDriveDb,
-    ToggleOscWarpDriveDb,
+    SetOscWtTab(bool),
+    SetFilterDriveDb(bool),
+    SetOscWarpDriveDb(bool),
     ModUiChanged,
     ModValChanged,
-    SetGearRadius(f32),
-    CommitGearRadius,
     SetMacroName(usize, String),
     InitPatch,
     SavePatch,
@@ -180,6 +178,7 @@ pub(crate) enum UiEvent {
     ClearPresetsDir,
     ClearWavetablesDir,
     ClearImpulsesDir,
+    ResetDefaultDirs,
     RescanDirectories,
     ToggleWtFolder(String),
     TogglePresetFolder(String),
@@ -224,7 +223,6 @@ pub(crate) struct UiData {
     pub osc_warp_drive_db_flag: Arc<std::sync::atomic::AtomicBool>,
     pub mod_ui_rev: u64,
     pub mod_val_rev: u64,
-    pub gear_radius: f32,
     pub macro_names: [String; 8],
     pub current_preset_name: String,
     pub current_preset_display_name: String,
@@ -370,8 +368,8 @@ impl Model for UiData {
                 }
                 meta.consume();
             }
-            UiEvent::ToggleOscWtTab => {
-                self.show_osc_wt_tab = !self.show_osc_wt_tab;
+            UiEvent::SetOscWtTab(value) => {
+                self.show_osc_wt_tab = *value;
                 if !self.show_osc_wt_tab {
                     for tab in &mut self.osc_tabs {
                         if *tab == OscCardTab::Wt {
@@ -384,8 +382,8 @@ impl Model for UiData {
                 let _ = cfg.save();
                 meta.consume();
             }
-            UiEvent::ToggleFilterDriveDb => {
-                self.filter_drive_db = !self.filter_drive_db;
+            UiEvent::SetFilterDriveDb(value) => {
+                self.filter_drive_db = *value;
                 self.filter_drive_db_flag
                     .store(self.filter_drive_db, std::sync::atomic::Ordering::Relaxed);
                 let mut cfg = crate::presets::JishynConfig::load();
@@ -393,8 +391,8 @@ impl Model for UiData {
                 let _ = cfg.save();
                 meta.consume();
             }
-            UiEvent::ToggleOscWarpDriveDb => {
-                self.osc_warp_drive_db = !self.osc_warp_drive_db;
+            UiEvent::SetOscWarpDriveDb(value) => {
+                self.osc_warp_drive_db = *value;
                 self.osc_warp_drive_db_flag
                     .store(self.osc_warp_drive_db, std::sync::atomic::Ordering::Relaxed);
                 let mut cfg = crate::presets::JishynConfig::load();
@@ -409,16 +407,6 @@ impl Model for UiData {
             }
             UiEvent::ModValChanged => {
                 self.mod_val_rev = self.mod_val_rev.wrapping_add(1);
-                meta.consume();
-            }
-            UiEvent::SetGearRadius(r) => {
-                self.gear_radius = r.clamp(0.10, 0.60);
-                meta.consume();
-            }
-            UiEvent::CommitGearRadius => {
-                let mut cfg = crate::presets::JishynConfig::load();
-                cfg.gear_radius = self.gear_radius.clamp(0.10, 0.60);
-                let _ = cfg.save();
                 meta.consume();
             }
             UiEvent::SetMacroName(idx, name) => {
@@ -547,6 +535,7 @@ impl Model for UiData {
             UiEvent::ClearPresetsDir => {
                 let mut cfg = crate::presets::JishynConfig::load();
                 cfg.presets_dir = None;
+                cfg.folders_initialized = true;
                 let _ = cfg.save();
                 self.presets_dir_display = "(Not Set)".to_string();
                 self.expanded_preset_folder = None;
@@ -558,6 +547,7 @@ impl Model for UiData {
             UiEvent::ClearWavetablesDir => {
                 let mut cfg = crate::presets::JishynConfig::load();
                 cfg.wavetables_dir = None;
+                cfg.folders_initialized = true;
                 let _ = cfg.save();
                 self.wavetables_dir_display = "(Not Set)".to_string();
                 self.expanded_wt_folder = None;
@@ -573,8 +563,12 @@ impl Model for UiData {
                 fx_rack::convolution_ops::clear_impulses_dir(self);
                 meta.consume();
             }
-            UiEvent::RescanDirectories => {
-                let cfg = crate::presets::JishynConfig::load();
+            UiEvent::ResetDefaultDirs | UiEvent::RescanDirectories => {
+                let mut cfg = crate::presets::JishynConfig::load();
+                if matches!(ui_event, UiEvent::ResetDefaultDirs) && cfg.reset_default_folders() {
+                    let _ = cfg.save();
+                    self.pending_preset_cursor = None;
+                }
                 self.presets_dir_display = format_dir_display(cfg.presets_dir.as_deref());
                 self.wavetables_dir_display = format_dir_display(cfg.wavetables_dir.as_deref());
                 self.impulses_dir_display = format_dir_display(cfg.impulses_dir.as_deref());
@@ -956,7 +950,10 @@ fn build_jishyn_ui_inner(
     persist_settings: bool,
     #[cfg(feature = "ui-inspector")] parent_window_id: Arc<std::sync::atomic::AtomicU32>,
 ) {
-    let initial_cfg = crate::presets::JishynConfig::load();
+    let mut initial_cfg = crate::presets::JishynConfig::load();
+    if persist_settings && initial_cfg.ensure_default_folders() {
+        let _ = initial_cfg.save();
+    }
 
     let mut shell = UiShellState::new(initial_theme, initial_scale_pct);
     if persist_settings {
@@ -1016,7 +1013,6 @@ fn build_jishyn_ui_inner(
         )),
         mod_ui_rev: 0,
         mod_val_rev: 0,
-        gear_radius: initial_cfg.gear_radius.clamp(0.10, 0.60),
         macro_names: initial_macro_names,
         current_preset_name: initial_preset_name,
         current_preset_display_name: initial_preset_display_name,
