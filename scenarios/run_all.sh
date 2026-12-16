@@ -18,6 +18,7 @@ else
         "scenarios/pr43_custom_wavetable_sync.toml"
         "scenarios/pr43_standalone_scale_sync.toml"
         "scenarios/j_ott_bands_scope.toml"
+        "scenarios/j_tuberes_smoke.toml"
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_convolution_smoke.toml"
         "scenarios/preset_name_dirty.toml"

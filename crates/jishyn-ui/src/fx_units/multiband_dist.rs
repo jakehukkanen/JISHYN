@@ -470,33 +470,17 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
         .height(Pixels(tokens::CONTROL_H));
 
         // 4. 18 px 5-tab selector bar: [MAIN] [LOW] [MID] [HI] [XOV]
-        HStack::new(cx, move |cx| {
-            for (tab_idx, label) in TAB_LABELS.iter().copied().enumerate() {
-                let tab_u8 = tab_idx as u8;
-                let host_click = tab_bar_host.clone();
-                let host_cls = tab_bar_host.clone();
-                Button::new(
-                    cx,
-                    move |cx| {
-                        host_click.set_mb_tab(tab_u8);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    move |cx| bold_label(cx, label, "fx-subtab-lbl").hoverable(false),
-                )
-                .class("fx-mb-side-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    rev_tabs
-                        .clone()
-                        .map(move |_| host_cls.mb_tab() == tab_u8),
-                )
-                .width(Stretch(1.0))
-                .height(Pixels(tokens::PILL_H));
-            }
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        let current = tab_bar_host.clone();
+        crate::controls::build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2, 3, 4],
+            rev_tabs.map(move |_| current.mb_tab()),
+            |tab| TAB_LABELS[tab as usize],
+            move |cx, tab| {
+                tab_bar_host.set_mb_tab(tab);
+                cx.emit(UiKitEvent::ModUiChanged);
+            },
+        );
 
         // 5. Constant-height 20 px context strip: live crossover readout on MAIN/XOV, or Mode ▼ on LOW/MID/HI
         Binding::new(

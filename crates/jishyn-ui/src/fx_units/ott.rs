@@ -10,7 +10,7 @@ use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::bold_label;
 use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
-use crate::shell::{ModUiHost, UiKitEvent};
+use crate::shell::ModUiHost;
 use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
 
@@ -64,30 +64,7 @@ pub fn build_ott_fx_unit_body<L, R, Params, U, FScope>(
             .height(Pixels(scope_h));
 
         // 2. 18 px MAIN | BANDS tab bar
-        HStack::new(cx, move |cx| {
-            for (is_bands, label) in [(false, "MAIN"), (true, "BANDS")] {
-                let h_click = host_tabs.clone();
-                let h_cls = host_tabs.clone();
-                Button::new(
-                    cx,
-                    move |cx| {
-                        h_click.set_subtab(is_bands);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    move |cx| bold_label(cx, label, "fx-subtab-lbl").hoverable(false),
-                )
-                .class("fx-mb-side-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    rev_tabs.clone().map(move |_| h_cls.is_subtab() == is_bands),
-                )
-                .width(Stretch(1.0))
-                .height(Pixels(tokens::PILL_H));
-            }
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "BANDS");
 
         // 3. Constant-height knob grid switching between MAIN (0..4) and BANDS (4..9)
         Binding::new(

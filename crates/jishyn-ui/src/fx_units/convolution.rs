@@ -272,30 +272,7 @@ pub fn build_convolution_fx_unit_body<L, R, V, D, Params, U, FScope>(
         .height(Pixels(tokens::CONTROL_H));
 
         // 4. 18 px MAIN | EQ tab bar
-        HStack::new(cx, move |cx| {
-            for (is_sub, label) in [(false, "MAIN"), (true, "EQ")] {
-                let h_click = tab_h.clone();
-                let h_cls = tab_h.clone();
-                Button::new(
-                    cx,
-                    move |cx| {
-                        h_click.set_subtab(is_sub);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    move |cx| bold_label(cx, label, "fx-subtab-lbl").hoverable(false),
-                )
-                .class("fx-mb-side-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    tab_rev.clone().map(move |_| h_cls.is_subtab() == is_sub),
-                )
-                .width(Stretch(1.0))
-                .height(Pixels(tokens::PILL_H));
-            }
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        super::simple_units::build_fx_tabs(cx, tab_rev, tab_h, "EQ");
 
         // 5. Equidistant 2×2 knob grid switching between MAIN (0..4) and EQ (4..8)
         Binding::new(

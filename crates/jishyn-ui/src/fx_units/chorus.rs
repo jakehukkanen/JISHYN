@@ -57,46 +57,7 @@ pub fn build_chorus_fx_unit_body<L, R, Params, U>(
 
     VStack::new(cx, move |cx| {
         // 1. 18 px MAIN | TONE tab bar
-        HStack::new(cx, move |cx| {
-            let h_main_click = host_tabs.clone();
-            let h_main_cls = host_tabs.clone();
-            Button::new(
-                cx,
-                move |cx| {
-                    h_main_click.set_subtab(false);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "MAIN", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.clone().map(move |_| !h_main_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-
-            let h_sub_click = host_tabs.clone();
-            let h_sub_cls = host_tabs;
-            Button::new(
-                cx,
-                move |cx| {
-                    h_sub_click.set_subtab(true);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "TONE", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.map(move |_| h_sub_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "TONE");
 
         // 3. 20 px constant-height BPM sync context strip
         HStack::new(cx, move |cx| {

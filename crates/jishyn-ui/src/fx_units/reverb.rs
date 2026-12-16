@@ -65,34 +65,18 @@ pub fn build_reverb_fx_unit_body<L, R, Params, U>(
 
     VStack::new(cx, move |cx| {
         // 1. 18 px MAIN | TANK | EQ tab bar
-        HStack::new(cx, move |cx| {
-            const TAB_LABELS: [&str; 3] = ["MAIN", "TANK", "EQ"];
-            for (idx, label) in TAB_LABELS.iter().enumerate() {
-                let tab_idx = idx as u8;
-                let h_click = host_tabs.clone();
-                let h_cls = host_tabs.clone();
-                Button::new(
-                    cx,
-                    move |cx| {
-                        h_click.set_reverb_tab(tab_idx);
-                        cx.emit(UiKitEvent::ModUiChanged);
-                    },
-                    move |cx| bold_label(cx, *label, "fx-subtab-lbl").hoverable(false),
-                )
-                .class("fx-mb-side-btn")
-                .toggle_class(
-                    "fx-subtab-active",
-                    rev_tabs
-                        .clone()
-                        .map(move |_| h_cls.reverb_tab().min(2) == tab_idx),
-                )
-                .width(Stretch(1.0))
-                .height(Pixels(tokens::PILL_H));
-            }
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
+        const TAB_LABELS: [&str; 3] = ["MAIN", "TANK", "EQ"];
+        let current = host_tabs.clone();
+        crate::controls::build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2],
+            rev_tabs.map(move |_| current.reverb_tab().min(2)),
+            |tab| TAB_LABELS[tab as usize],
+            move |cx, tab| {
+                host_tabs.set_reverb_tab(tab);
+                cx.emit(UiKitEvent::ModUiChanged);
+            },
+        );
 
         // 3. 20 px constant-height FREEZE context strip
         HStack::new(cx, move |cx| {

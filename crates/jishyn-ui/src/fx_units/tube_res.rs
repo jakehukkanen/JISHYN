@@ -1,5 +1,5 @@
 //! Shared `200 px` variable-height FX Unit view for `Tube Resonator` (`80 px` scope +
-//! `18 px` `MAIN | LFO` tab bar + `20 px` `[● FILTER] | [DIRTY LFO]` strip +
+//! `18 px` `MAIN | LFO` tab bar + `20 px` `[● FILTER] | [● DIRTY LFO]` strip +
 //! equidistant `2×2` knob grid with semitone-snapped `TUNE` and `FLT`-linked dimming).
 
 use std::sync::Arc;
@@ -7,17 +7,17 @@ use std::sync::Arc;
 use jishyn_dsp::fx::tube_resonator::TUBE_RES_MIDI_SPAN;
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::FxType;
-use nih_plug::prelude::{BoolParam, FloatParam, GuiContext, ParamSetter};
+use nih_plug::prelude::{BoolParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::bold_label;
 use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
-use crate::shell::{ModUiHost, UiKitEvent};
+use crate::shell::ModUiHost;
 use crate::tokens;
-use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
+use crate::widgets::{KnobDimExt, LedToggleSwitch, RotaryKnob, ValueFormatter};
 
 use super::simple_units::FxSubTabHost;
-use super::{build_fx_toggle_btn, format_fx_slot_param_value, fx_slot_param_label};
+use super::{format_fx_slot_param_value, fx_slot_param_label};
 
 /// Parameter projection trait for the shared `Tube Resonator` FX Unit view.
 pub trait TubeResonatorUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
@@ -30,14 +30,14 @@ pub trait TubeResonatorUnitParams<Params: 'static>: Copy + Send + Sync + 'static
 }
 
 /// Shared `Tube Resonator` FX Unit body (`80 px` scope + `18 px` `MAIN | LFO` tab bar +
-/// `20 px` `[● FILTER] | [DIRTY LFO]` strip + constant-height `2×2` knob grid).
+/// `20 px` `[● FILTER] | [● DIRTY LFO]` strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
 pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
     cx: &mut Context,
     params_lens: L,
     ui_rev_lens: R,
     params: Arc<Params>,
-    gui_context: Arc<dyn GuiContext>,
+    _gui_context: Arc<dyn GuiContext>,
     unit_params: U,
     tab_host: Arc<dyn FxSubTabHost>,
     mod_targets: Option<([ModDestination; 8], Arc<dyn ModUiHost>, u8)>,
@@ -56,10 +56,6 @@ pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
 
     let lens_flt = params_lens.clone();
     let lens_dirty = params_lens.clone();
-    let p_flt = params.clone();
-    let p_dirty = params.clone();
-    let g_flt = gui_context.clone();
-    let g_dirty = gui_context;
     let rev_tabs = ui_rev_lens.clone();
     let rev_grid = ui_rev_lens;
     let host_tabs = tab_host.clone();
@@ -73,92 +69,28 @@ pub fn build_tube_res_fx_unit_body<L, R, Params, U, FScope>(
             .height(Pixels(scope_h));
 
         // 2. 18 px MAIN | LFO tab bar
-        HStack::new(cx, move |cx| {
-            let h_main_click = host_tabs.clone();
-            let h_main_cls = host_tabs.clone();
-            Button::new(
-                cx,
-                move |cx| {
-                    h_main_click.set_subtab(false);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "MAIN", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.clone().map(move |_| !h_main_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
+        super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "LFO");
 
-            let h_sub_click = host_tabs.clone();
-            let h_sub_cls = host_tabs;
-            Button::new(
-                cx,
-                move |cx| {
-                    h_sub_click.set_subtab(true);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| bold_label(cx, "LFO", "fx-subtab-lbl").hoverable(false),
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                rev_tabs.map(move |_| h_sub_cls.is_subtab()),
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::PILL_H));
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H));
-
-        // 3. 20 px [● FILTER] | [DIRTY LFO] toggle strip
+        // 3. 20 px [● FILTER] | [● DIRTY LFO] toggle strip
         HStack::new(cx, move |cx| {
-            Button::new(
+            LedToggleSwitch::new(
                 cx,
-                move |cx| {
-                    let setter = ParamSetter::new(g_flt.as_ref());
-                    let p = unit_params.filter_enabled(&p_flt);
-                    let next = !p.value();
-                    setter.begin_set_parameter(p);
-                    setter.set_parameter(p, next);
-                    setter.end_set_parameter(p);
-                    cx.emit(UiKitEvent::ModUiChanged);
-                },
-                |cx| {
-                    HStack::new(cx, |cx| {
-                        Element::new(cx)
-                            .class("fx-flt-dot")
-                            .hoverable(false)
-                            .width(Pixels(5.0))
-                            .height(Pixels(5.0))
-                            .top(Stretch(1.0))
-                            .bottom(Stretch(1.0));
-                        bold_label(cx, "FILTER", "fx-subtab-lbl").hoverable(false);
-                    })
-                    .col_between(Pixels(tokens::SPACE_SM))
-                    .child_space(Stretch(1.0))
-                    .hoverable(false)
-                },
-            )
-            .class("fx-mb-side-btn")
-            .toggle_class(
-                "fx-subtab-active",
-                lens_flt.map(move |p| unit_params.filter_enabled(p).value()),
+                lens_flt,
+                move |p: &Arc<Params>| unit_params.filter_enabled(p),
+                "FILTER",
+                "FILTER",
             )
             .width(Stretch(1.0))
             .height(Pixels(tokens::CONTROL_H));
-
-            build_fx_toggle_btn(
+            LedToggleSwitch::new(
                 cx,
                 lens_dirty,
-                p_dirty,
-                g_dirty,
-                "DIRTY LFO",
                 move |p: &Arc<Params>| unit_params.dirty_lfo(p),
-            );
+                "DIRTY LFO",
+                "DIRTY LFO",
+            )
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::CONTROL_H));
         })
         .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))

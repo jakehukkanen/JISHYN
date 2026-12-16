@@ -28,7 +28,7 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 ---
 
 ## 3. Tab Bars, Context Strips & Constant Height
-- **Tab Bar (if tabbed):** `HStack` of `Stretch(1.0)` `fx-mb-side-btn` pills, `height(Pixels(tokens::PILL_H))` (`18.0 px`).
+- **Tab Bar (if tabbed)** uses `build_segmented_tab_bar` at `tokens::PILL_H` (18 px). Equal-width segments share a rounded border and 1 px dividers. Keep independent parameter toggles in a separate strip.
 - **Context / Mode Strip:** Fixed `height(Pixels(tokens::CONTROL_H))` (`20.0 px`) across **all** tabs so card and standalone window heights never jump when switching tabs (e.g., live parameter readout on the main tab, `[● ON/OFF] [Mode ▼]` on sub-tabs).
 
 ---
