@@ -49,6 +49,8 @@ pub(crate) struct ModUiState {
     pub fx_drag: Arc<FxDragState>,
     param_index: crate::presets::ParamIndex,
     dragging_source: AtomicU8,
+    drag_cursor: Mutex<(f32, f32)>,
+    drag_moved: AtomicBool,
     active_mod_source: AtomicU8,
     hover_dest: AtomicU16,
     active_bottom_tab: AtomicU8,
@@ -106,6 +108,8 @@ impl ModUiState {
             fx_drag: Arc::new(FxDragState::new()),
             param_index,
             dragging_source: AtomicU8::new(0),
+            drag_cursor: Mutex::default(),
+            drag_moved: AtomicBool::new(false),
             active_mod_source: AtomicU8::new(ModMatrixSource::ModSeq1 as u8),
             hover_dest: AtomicU16::new(UNSET_DEST),
             active_bottom_tab: AtomicU8::new(bottom_tab_tag(BottomTab::ModSeq)),
@@ -628,6 +632,7 @@ impl ModUiState {
     }
 
     pub fn clear_drag(&self) {
+        self.drag_moved.store(false, Ordering::Relaxed);
         self.dragging_source.store(0, Ordering::Relaxed);
         self.hover_dest.store(UNSET_DEST, Ordering::Relaxed);
     }
@@ -749,14 +754,25 @@ impl ModUiState {
         None
     }
 
-    /// Updates hovered destination during drag; returns `true` when hover changed.
-    pub fn update_hover_from_cursor(&self, x: f32, y: f32) -> bool {
-        let next = self
-            .hit_test_cursor(x, y)
-            .map(|idx| idx as u16)
-            .unwrap_or(UNSET_DEST);
-        let prev = self.hover_dest.swap(next, Ordering::Relaxed);
-        prev != next
+    // Vizia mouse events and canvas bounds both use physical pixels.
+    pub fn update_drag_cursor(&self, x: f32, y: f32, moved: bool) {
+        if let Ok(mut cursor) = self.drag_cursor.lock() {
+            *cursor = (x, y);
+        }
+        self.drag_moved.store(moved, Ordering::Relaxed);
+        let target = if moved { self.hit_test_cursor(x, y) } else { None };
+        self.hover_dest.store(target.map_or(UNSET_DEST, |idx| idx as u16), Ordering::Relaxed);
+    }
+
+    pub fn drag_cursor(&self) -> Option<(f32, f32)> {
+        if !self.drag_moved.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.drag_cursor.lock().ok().map(|pos| *pos)
+    }
+
+    pub fn has_drop_target(&self) -> bool {
+        self.hover_dest.load(Ordering::Relaxed) != UNSET_DEST
     }
 
     /// Completes a drag-drop onto any hovered destination; returns `true` if matrix state changed.
@@ -1359,6 +1375,35 @@ mod tests {
                 Some(std::path::PathBuf::from("/tmp/Saved.json")),
             ))
         );
+    }
+
+    #[test]
+    fn drag_badge_tracks_motion_and_clears_on_cancel_or_drop() {
+        let ui = ModUiState::new(
+            Arc::new(JishynPluginParams::default()),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(FxEngineSwapQueue::new(48_000.0)),
+        );
+        let dest = ModDestination::Filter1Cutoff;
+        ui.register_drop_rect(dest, 0, BoundingBox { x: 0.0, y: 0.0, w: 30.0, h: 30.0 });
+        ui.start_drag(ModMatrixSource::Env1);
+        ui.update_drag_cursor(2.0, 3.0, false);
+        assert!(!ui.has_drop_target());
+        assert_eq!(ui.drag_cursor(), None);
+        ui.update_drag_cursor(10.5, 12.0, true);
+        assert_eq!(ui.drag_cursor(), Some((10.5, 12.0)));
+        assert!(ui.is_drop_target(dest));
+        ui.clear_drag();
+        assert!(!ui.has_drop_target());
+        assert_eq!(ui.drag_cursor(), None);
+        ui.start_drag(ModMatrixSource::ModSeq1);
+        ui.update_drag_cursor(-1.0, -1.0, true);
+        assert!(!ui.has_drop_target());
+        ui.update_drag_cursor(12.0, 12.0, true);
+        assert!(ui.finish_drop_at_cursor(12.0, 12.0));
+        assert_eq!(ui.active_slot_for_dest(dest).unwrap().1.source, ModMatrixSource::ModSeq1);
+        assert_eq!(ui.drag_cursor(), None);
+        assert!(!ui.has_drop_target());
     }
 
     #[test]

@@ -110,6 +110,7 @@ impl View for MatrixDragBox {
                 self.start_y = cx.mouse().cursory;
                 self.start_val = self.current_val();
                 cx.capture();
+                cx.lock_cursor_icon();
                 meta.consume();
             }
             WindowEvent::MouseDoubleClick(MouseButton::Left) => {
@@ -134,6 +135,7 @@ impl View for MatrixDragBox {
             WindowEvent::MouseUp(MouseButton::Left) if self.dragging => {
                 self.dragging = false;
                 cx.release();
+                cx.unlock_cursor_icon();
                 cx.emit(UiEvent::ModUiChanged);
                 meta.consume();
             }

@@ -122,15 +122,19 @@ pub enum ResizeCursorAxis {
 
 #[cfg(target_os = "macos")]
 #[allow(unexpected_cfgs)]
-fn set_macos_cursor(axis: ResizeCursorAxis) {
+pub(crate) fn set_macos_cursor(icon: CursorIcon) {
     use objc::runtime::Object;
     use objc::{class, msg_send, sel, sel_impl};
 
     unsafe {
-        let cursor: *mut Object = match axis {
-            ResizeCursorAxis::Vertical => msg_send![class!(NSCursor), resizeUpDownCursor],
-            ResizeCursorAxis::Horizontal => msg_send![class!(NSCursor), resizeLeftRightCursor],
-            ResizeCursorAxis::Default => msg_send![class!(NSCursor), arrowCursor],
+        let cursor: *mut Object = match icon {
+            CursorIcon::NsResize | CursorIcon::RowResize => msg_send![class!(NSCursor), resizeUpDownCursor],
+            CursorIcon::EwResize | CursorIcon::ColResize => msg_send![class!(NSCursor), resizeLeftRightCursor],
+            CursorIcon::Hand => msg_send![class!(NSCursor), pointingHandCursor],
+            CursorIcon::Grab => msg_send![class!(NSCursor), openHandCursor],
+            CursorIcon::Grabbing => msg_send![class!(NSCursor), closedHandCursor],
+            CursorIcon::Text => msg_send![class!(NSCursor), IBeamCursor],
+            _ => msg_send![class!(NSCursor), arrowCursor],
         };
         if !cursor.is_null() {
             let _: () = msg_send![cursor, set];
@@ -145,22 +149,6 @@ pub fn set_resize_cursor(cx: &mut EventContext, axis: ResizeCursorAxis) {
         ResizeCursorAxis::Default => CursorIcon::Default,
     };
     cx.emit(WindowEvent::SetCursor(icon));
-    #[cfg(target_os = "macos")]
-    set_macos_cursor(axis);
-}
-
-pub(super) fn update_mod_collar_cursor(
-    cx: &mut EventContext,
-    active: bool,
-    cursor_active: &mut bool,
-) {
-    if active {
-        set_resize_cursor(cx, ResizeCursorAxis::Vertical);
-        *cursor_active = true;
-    } else if *cursor_active {
-        set_resize_cursor(cx, ResizeCursorAxis::Default);
-        *cursor_active = false;
-    }
 }
 
 const SCROLL_WHEEL_COOLDOWN_MS: u64 = 250;

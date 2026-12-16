@@ -137,6 +137,14 @@ impl UiShellState {
 
     /// Registers fonts, dynamic CSS stylesheet, and builds `UiShellState` on `cx`.
     pub fn install(self, cx: &mut Context) {
+        #[cfg(target_os = "macos")]
+        cx.add_global_listener(|_, event| {
+            event.map(|event, _| {
+                if let WindowEvent::SetCursor(icon) = event {
+                    crate::widgets::set_macos_cursor(*icon);
+                }
+            });
+        });
         register_fonts(cx);
         let _ = cx.add_stylesheet(DynamicCssSource(self.dynamic_css.clone()));
         self.build(cx);
