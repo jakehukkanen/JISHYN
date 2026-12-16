@@ -64,7 +64,7 @@ use fx_picker_menu::{
 };
 use fx_rack::build_three_lane_fx_rack;
 use header_bar::build_header_bar;
-use insert_panel::build_insert_panel;
+use insert_panel::build_insert_card;
 use macros_tab::build_macros_tab;
 use mod_bar::{ModSourcePill, ModUiState};
 use modseq::{ModSeqSubTab, build_modseq_tab};
@@ -803,8 +803,21 @@ fn build_left_wing(
             );
         }
 
-        build_noise_panel(cx, params.clone(), gui_context.clone(), mod_ui.clone());
-        build_insert_panel(cx, params, gui_context, mod_ui);
+        HStack::new(cx, move |cx| {
+            build_noise_panel(cx, params.clone(), gui_context.clone(), mod_ui.clone());
+            build_insert_card(
+                cx,
+                0,
+                "INS 1",
+                params.clone(),
+                gui_context.clone(),
+                mod_ui.clone(),
+            );
+            build_insert_card(cx, 1, "INS 2", params, gui_context, mod_ui);
+        })
+        .col_between(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::LEFT_DOCK_H));
     })
     .row_between(Pixels(tokens::SPACE_SM))
     .width(Pixels(tokens::LEFT_WING_W))
