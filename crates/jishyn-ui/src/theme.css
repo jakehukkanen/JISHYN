@@ -431,6 +431,15 @@ dropdown popup {
   child-left: 4px;
 }
 
+/* Keep both panes and popup padding inside an FX Unit. */
+.dropdown-cascade.categories-only .dropdown-cascade-pane-compact {
+  width: 82px;
+}
+
+.dropdown-cascade.categories-only .dropdown-cascade-subpane-compact {
+  width: 100px;
+}
+
 .dropdown-folder {
   width: 1s;
   height: 21px;

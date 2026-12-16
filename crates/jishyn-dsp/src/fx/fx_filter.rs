@@ -47,7 +47,7 @@ impl FxFilterStereo {
             FilterMode::Scream => p[2].clamp(0.0, 1.0),
             FilterMode::Comb => 0.35,
             m if m.is_multi() => freq2_norm.clamp(0.0, 1.0),
-            _ => p[3].clamp(0.0, 1.0),
+            _ => 0.5,
         };
         let drive = if mode == FilterMode::Scream {
             0.0
@@ -63,6 +63,7 @@ impl FxFilterStereo {
             drive,
             keytrack: 0.0,
             aux,
+            mix: p[3].clamp(0., 1.),
         }
     }
 
@@ -77,18 +78,10 @@ impl FxFilterStereo {
         freq2_norm: f32,
     ) -> (f32, f32, f32) {
         let fp = Self::filter_params(mode, slope, p, freq2_norm);
-        let mix = p[3].clamp(0.0, 1.0);
-        let (wl, wr) =
+        let (ol, or) =
             self.state
                 .process_stereo(in_l, in_r, &fp, 60.0, self.sample_rate, EngineMode::Hq);
-        // `Scream`, `Comb`, and multi-filters repurpose `fp.aux`, so apply Mix manually here.
-        let (ol, or) = if mode == FilterMode::Scream || mode == FilterMode::Comb || mode.is_multi()
-        {
-            (in_l + (wl - in_l) * mix, in_r + (wr - in_r) * mix)
-        } else {
-            (wl, wr)
-        };
-        let act = ol.abs().max(or.abs()).clamp(0.0, 1.0) * mix;
+        let act = ol.abs().max(or.abs()).clamp(0.0, 1.0) * fp.mix;
         (flush_denormal(ol), flush_denormal(or), act)
     }
 }
@@ -113,13 +106,5 @@ pub fn filter_response_db_from_slot_at_rate(
     sample_rate: f32,
 ) -> f32 {
     let fp = FxFilterStereo::filter_params(mode, slope, p, freq2_norm);
-    let mix = p[3].clamp(0.0, 1.0);
-    let wet_db = evaluate_filter_response_db_at_rate(&fp, freq_hz, sample_rate);
-    if (mode == FilterMode::Scream || mode == FilterMode::Comb || mode.is_multi()) && mix < 0.999 {
-        let wet_mag = 10.0_f32.powf(wet_db / 20.0);
-        let mag = (1.0 - mix) + mix * wet_mag;
-        (20.0 * mag.max(1e-4).log10()).clamp(-36.0, 24.0)
-    } else {
-        wet_db
-    }
+    evaluate_filter_response_db_at_rate(&fp, freq_hz, sample_rate)
 }

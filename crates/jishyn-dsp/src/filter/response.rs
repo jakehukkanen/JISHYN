@@ -77,11 +77,14 @@ pub fn evaluate_filter_response_db_at_rate(
     let res = params.resonance.clamp(0.0, 1.0);
     let drive = params.drive.clamp(0.0, 1.0);
     let aux = params.aux.clamp(0.0, 1.0);
+    let mix = params.mix.clamp(0.0, 1.0);
     let w = (freq_hz.max(1.0) / fc).max(1e-4);
     let w2 = w * w;
     let one_minus_w2 = 1.0 - w2;
 
+    let to_db = |mag: f32| (20.0 * mag.max(1e-4).log10()).clamp(-36.0, 24.0);
     let mag = match params.mode {
+        // These modes retain phase, so combine dry and wet before taking the magnitude.
         FilterMode::PhaserPos | FilterMode::PhaserNeg => {
             // A = ((a + z^-1)/(1 + a z^-1))^N has unit magnitude.
             // Feedback includes one sample of delay and the saturator's small-signal gain.
@@ -94,29 +97,30 @@ pub fn evaluate_filter_response_db_at_rate(
             let fb = res * 0.90 * 0.85 * 1.15;
             let (ls, lc) = (phase - omega).sin_cos();
             let (re, im) = (1.0 - fb * lc, -fb * ls);
-            // H = dry + wet * (1 ± A / (1 - fb z^-1 A))
-            let wet = 0.5 * aux * (1.0 + 3.0 * drive);
-            let direct = 1.0 - aux + wet;
+            // H = (1 - mix) + wet * (1 ± A / (1 - fb z^-1 A))
+            let wet = 0.5 * mix * (1.0 + 3.0 * drive);
+            let direct = 1.0 - mix + wet;
             let signed = if params.mode == FilterMode::PhaserNeg {
                 -wet
             } else {
                 wet
             };
             let (ps, pc) = phase.sin_cos();
-            (direct * re + signed * pc).hypot(direct * im + signed * ps) / re.hypot(im)
+            let mag = (direct * re + signed * pc).hypot(direct * im + signed * ps) / re.hypot(im);
+            return to_db(mag);
         }
         FilterMode::TalkWah => {
             return crate::fx::evaluate_talk_wah_response_db(
                 freq_hz,
-                crate::fx::talk_wah_freqs_hz(super::cutoff_hz_to_norm(fc), res, 0., 48000.),
+                crate::fx::talk_wah_freqs_hz(super::cutoff_hz_to_norm(fc), res, 0., sample_rate),
                 0.5,
                 drive,
-                aux,
+                mix,
                 1,
             );
         }
         FilterMode::Lp | FilterMode::Bp | FilterMode::Hp | FilterMode::Notch | FilterMode::Peak => {
-            let wet = if params.slope == FilterSlope::Db6
+            if params.slope == FilterSlope::Db6
                 && !matches!(params.mode, FilterMode::Notch | FilterMode::Peak)
             {
                 let den = (1.0 + w2).sqrt().max(1e-4);
@@ -168,8 +172,7 @@ pub fn evaluate_filter_response_db_at_rate(
                     m *= stage_gain.powi((stages - 1) as i32);
                 }
                 m
-            };
-            (1.0 - aux) + aux * wet
+            }
         }
         FilterMode::Scream => {
             const MIDI_20HZ: f32 = 15.486_821;
@@ -198,8 +201,7 @@ pub fn evaluate_filter_response_db_at_rate(
             let d0 = (one_minus_w2 * one_minus_w2 + (k0 * w).powi(2)).sqrt();
             let d1 = (one_minus_w2 * one_minus_w2 + (k1 * w).powi(2)).sqrt();
             let bass_shelf = 1.0 + 0.30 * res * (-w).exp();
-            let wet = bass_shelf / (d0 * d1).max(1e-4);
-            (1.0 - aux) + aux * wet
+            bass_shelf / (d0 * d1).max(1e-4)
         }
         FilterMode::Comb => {
             let fb = res * 0.90;
@@ -216,15 +218,15 @@ pub fn evaluate_filter_response_db_at_rate(
             let den = (one_minus_w2 * one_minus_w2 + (k * w).powi(2))
                 .sqrt()
                 .max(1e-4);
-            let wet = (one_minus_w2.abs() * (1.0 + 0.15 * drive)) / den;
-            (1.0 - aux) + aux * wet
+            (one_minus_w2.abs() * (1.0 + 0.15 * drive)) / den
         }
         FilterMode::HpPeak
         | FilterMode::HpNotch
         | FilterMode::LpNotch
         | FilterMode::LpPeak
         | FilterMode::PeakPeak
-        | FilterMode::NotchNotch => {
+        | FilterMode::NotchNotch
+        | FilterMode::PeakNotch => {
             let (band1, band2) = ComboBandKind::from_mode(params.mode);
             let mag1 = evaluate_combo_band_mag(band1, w, params.slope, res, 1.0 + 0.15 * drive);
             let freq2 = aux_to_freq2_hz(aux);
@@ -234,5 +236,10 @@ pub fn evaluate_filter_response_db_at_rate(
         }
     };
 
-    (20.0 * mag.max(1e-4).log10()).clamp(-36.0, 24.0)
+    let mag = if mix < 0.999 {
+        1. - mix + mix * mag
+    } else {
+        mag
+    };
+    to_db(mag)
 }

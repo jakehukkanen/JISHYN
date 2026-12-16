@@ -166,7 +166,10 @@ impl SynthEngine {
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(1000.0);
         let mut engine = Self {
-            voices: (0..MAX_VOICES).map(|_| Voice::new()).collect::<Vec<_>>().into_boxed_slice(),
+            voices: (0..MAX_VOICES)
+                .map(|_| Voice::new())
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
             tail_voices: (0..MAX_TAIL_VOICES)
                 .map(|_| TailVoice::new())
                 .collect::<Vec<_>>()
@@ -563,13 +566,7 @@ impl SynthEngine {
         self.last_note = Some(note as f32);
     }
 
-    pub fn note_off(
-        &mut self,
-        channel: u8,
-        note: u8,
-        voice_id: Option<i32>,
-        params: &SynthParams,
-    ) {
+    pub fn note_off(&mut self, channel: u8, note: u8, voice_id: Option<i32>, params: &SynthParams) {
         if params.poly_mode == PolyMode::MonoLegato {
             self.remove_from_mono_stack(channel, note);
             if self.mono_stack_len > 0 {
@@ -895,7 +892,11 @@ impl SynthEngine {
         let abs_l = if out_l.is_finite() { out_l.abs() } else { 0.0 };
         let abs_r = if out_r.is_finite() { out_r.abs() } else { 0.0 };
         let post_limit_peak = abs_l.max(abs_r);
-        let master_ceil = if params.master_limiter { 0.988_553_1 } else { 1.0 };
+        let master_ceil = if params.master_limiter {
+            0.988_553_1
+        } else {
+            1.0
+        };
         let over = (pre_limit_peak - master_ceil).max(0.0);
         let limit_act = (over / pre_limit_peak.max(0.05)).clamp(0.0, 1.0);
         self.master_scope_accum.push_peaks(
@@ -954,7 +955,12 @@ impl SynthEngine {
 
     #[inline]
     fn refresh_global_mod_offsets(&mut self, params: &SynthParams) {
-        if let Some(v) = self.voices.iter().filter(|v| v.active).max_by_key(|v| v.age) {
+        if let Some(v) = self
+            .voices
+            .iter()
+            .filter(|v| v.active)
+            .max_by_key(|v| v.age)
+        {
             params
                 .mod_matrix
                 .evaluate_destinations(&v.last_sources, &mut self.global_mod_offsets);
@@ -978,7 +984,12 @@ impl SynthEngine {
     }
 
     fn publish_telemetry(&self, params: &SynthParams) {
-        if let Some(v) = self.voices.iter().filter(|v| v.active).max_by_key(|v| v.age) {
+        if let Some(v) = self
+            .voices
+            .iter()
+            .filter(|v| v.active)
+            .max_by_key(|v| v.age)
+        {
             let mut modseq_phases = [0.0_f32; NUM_MODSEQS];
             let mut modseq_display_phases = [0.0_f32; NUM_MODSEQS];
             for i in 0..NUM_MODSEQS {
@@ -1007,7 +1018,7 @@ impl SynthEngine {
                 let kt_semi = (v.current_midi_note - 60.0) * mf.keytrack.clamp(0.0, 1.0);
                 let fc = (mf.cutoff_hz * 2.0_f32.powf(kt_semi / 12.0)).clamp(20.0, 20_000.0);
                 self.telemetry
-                    .store_filter_live(i, fc, mf.resonance, mf.drive, mf.aux);
+                    .store_filter_live(i, fc, mf.resonance, mf.drive, mf.aux, mf.mix);
             }
         } else {
             let idle_sources = self.build_idle_sources(params);
@@ -1035,6 +1046,7 @@ impl SynthEngine {
                     mf.resonance,
                     mf.drive,
                     mf.aux,
+                    mf.mix,
                 );
             }
         }
@@ -1092,11 +1104,7 @@ impl SynthEngine {
                 v.osc_out[i] = 0.0;
                 v.prev_osc_out[i] = 0.0;
             }
-            osc.on_note_on(
-                params.oscs[i].retrig,
-                params.oscs[i].unison_rand,
-                rng_state,
-            );
+            osc.on_note_on(params.oscs[i].retrig, params.oscs[i].unison_rand, rng_state);
         }
 
         v.noise.on_note_on(rng_state);
@@ -1137,12 +1145,7 @@ impl SynthEngine {
         best_idx
     }
 
-    fn push_tail_voice(
-        tail_voices: &mut [TailVoice],
-        voice: &Voice,
-        fade_samples: u32,
-        age: u64,
-    ) {
+    fn push_tail_voice(tail_voices: &mut [TailVoice], voice: &Voice, fade_samples: u32, age: u64) {
         if voice.amp_env.level() <= 1e-4 {
             return;
         }

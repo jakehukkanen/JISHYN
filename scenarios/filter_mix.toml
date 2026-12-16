@@ -1,0 +1,244 @@
+name = "filter_mix"
+description = "Check filter controls, cascading menus and Peak + Notch in both synth filters and Bus C."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1000.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "set_param"
+param_id = "1080172578" # flt_enabled_1
+normalized = 1.0
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_cutoff_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_res_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_drive_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_aux_1"
+expect_visible = true
+expect_enabled = false
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_mix_1"
+expect_visible = true
+expect_enabled = true
+
+[[steps]]
+action = "set_param"
+param_id = "1080172579" # flt_enabled_2
+normalized = 1.0
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_cutoff_2"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_res_2"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_drive_2"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_aux_2"
+expect_visible = true
+expect_enabled = false
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_mix_2"
+expect_visible = true
+expect_enabled = true
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:NORMAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECIAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MULTI[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MULTI[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Peak + Notch[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ 2[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:flt_aux_1"
+expect_enabled = true
+
+[[steps]]
+action = "set_param"
+param_id = "250031198" # bus_c_fx_type_1
+normalized = 0.4117647058823529 # Filter (7 of 17 steps)
+
+[[steps]]
+action = "step"
+ms = 550.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LP[1]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:NORMAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECIAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MULTI[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MULTI[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[1]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Peak + Notch[1]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 550.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[1]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1399717852" # bus_c_fx_flt_m_1
+expected = 18.0

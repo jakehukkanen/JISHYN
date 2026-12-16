@@ -6,6 +6,8 @@ use jishyn_dsp::{ModDestination, ModMatrixState};
 use nih_plug::params::internals::ParamPtr;
 
 use super::JishynPatch;
+use crate::FilterModeParam;
+use nih_plug::prelude::{EnumParam, Param};
 
 #[inline]
 fn clamp_finite_norm(norm: f32, ptr: ParamPtr) -> f32 {
@@ -74,7 +76,11 @@ fn migrate_legacy_v1_enum_norm(
         }
     } else if matches!(id, "flt_mode_1" | "flt_mode_2") || id.contains("fx_flt_m_") {
         // Normalized v1 values predate Talk-Wah. Slopes arrived with three more modes.
-        Some(if params.contains_key("flt_slope_1") { 14 } else { 11 })
+        Some(if params.contains_key("flt_slope_1") {
+            14
+        } else {
+            11
+        })
     } else if id.starts_with("ms_sync_") {
         // `v1` presets stored 4 variants (Free, Straight, Triplet, Dotted) -> 3 steps.
         Some(3)
@@ -289,8 +295,7 @@ fn legacy_osc_warp_state(patch: &JishynPatch, osc_num: usize) -> LegacyOscWarpSt
         true
     };
 
-    let swapped =
-        legacy_is_pm_then_warp && legacy_warp_mode_idx != 0 && legacy_mod_mode_idx != 0;
+    let swapped = legacy_is_pm_then_warp && legacy_warp_mode_idx != 0 && legacy_mod_mode_idx != 0;
     if swapped {
         LegacyOscWarpState {
             warp1_mode_idx: legacy_mod_mode_idx,
@@ -402,11 +407,30 @@ fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
         .unwrap_or(fallback)
 }
 
+// Resolve the stored mode through the same name, index and v1 normalization
+// rules as patch application, independent of host parameter write order.
+fn legacy_aux_is_mix(patch: &JishynPatch, idx: usize) -> bool {
+    let mode = EnumParam::new("Filter Mode", FilterModeParam::Lp);
+    let norm = resolve_patch_param_norm(patch, ["flt_mode_1", "flt_mode_2"][idx], mode.as_ptr());
+    !jishyn_dsp::FilterMode::from(mode.preview_plain(norm)).uses_aux()
+}
+
 pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixState {
-    if patch.version >= 9 {
-        return patch.mod_matrix;
-    }
     let mut mm = patch.mod_matrix;
+    if patch.version < 12 {
+        for idx in 0..2 {
+            if legacy_aux_is_mix(patch, idx) {
+                for slot in &mut mm.slots {
+                    if slot.destination == ModDestination::filter_aux(idx) {
+                        slot.destination = ModDestination::filter_mix(idx);
+                    }
+                }
+            }
+        }
+    }
+    if patch.version >= 9 {
+        return mm;
+    }
     if patch.version < 4 {
         for osc_idx in 0..4 {
             if legacy_osc_warp_state(patch, osc_idx + 1).swapped {
@@ -477,15 +501,13 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
             if let Some((prefix, osc_num)) = parse_osc_suffix(id) {
                 let st = legacy_osc_warp_state(patch, osc_num);
                 return match prefix {
-                    "warp_mode_" => clamp_finite_norm(
-                        ptr.preview_normalized(st.warp1_mode_idx as f32),
-                        ptr,
-                    ),
+                    "warp_mode_" => {
+                        clamp_finite_norm(ptr.preview_normalized(st.warp1_mode_idx as f32), ptr)
+                    }
                     "warp_amt_" => st.warp1_amt,
-                    "warp2_mode_" => clamp_finite_norm(
-                        ptr.preview_normalized(st.warp2_mode_idx as f32),
-                        ptr,
-                    ),
+                    "warp2_mode_" => {
+                        clamp_finite_norm(ptr.preview_normalized(st.warp2_mode_idx as f32), ptr)
+                    }
                     "mod_depth_" => st.warp2_amt,
                     _ => ptr.default_normalized_value(),
                 };
@@ -540,6 +562,13 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                 return migrated;
                             }
                         }
+                        if patch.version == 11
+                            && (matches!(id, "flt_mode_1" | "flt_mode_2")
+                                || id.contains("fx_flt_m_"))
+                        {
+                            let old_idx = (n * 17.).round();
+                            return clamp_finite_norm(ptr.preview_normalized(old_idx), ptr);
+                        }
                         return n;
                     }
                 }
@@ -583,6 +612,22 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                if patch.version < 12 {
+                    for (idx, (aux, mix)) in
+                        [("flt_aux_1", "flt_mix_1"), ("flt_aux_2", "flt_mix_2")]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        if id == aux || id == mix {
+                            let old = read_patch_norm_or(patch, aux, 1.);
+                            return match (legacy_aux_is_mix(patch, idx), id == mix) {
+                                (true, true) | (false, false) => old,
+                                (true, false) => 0.5,
+                                (false, true) => 1.,
+                            };
+                        }
+                    }
+                }
                 if patch.version < 10 {
                     if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_ott_slot(patch, bus_idx, suffix) {
@@ -694,7 +739,9 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 6.5);
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(
+                                        6.5 + old_dim * 6.5,
+                                    );
                                 }
                                 "fx_p5_" => {
                                     let old_dim = read_patch_norm_or(
@@ -702,7 +749,9 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 7.7);
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(
+                                        6.5 + old_dim * 7.7,
+                                    );
                                 }
                                 "fx_p6_" => {
                                     let old_fb = read_patch_norm_or(

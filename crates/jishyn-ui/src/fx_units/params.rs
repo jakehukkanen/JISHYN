@@ -249,6 +249,8 @@ pub enum FilterModeParam {
     PhaserPos,
     #[name = "Phaser -"]
     PhaserNeg,
+    #[name = "Peak + Notch"]
+    PeakNotch,
 }
 
 impl From<FilterModeParam> for FilterMode {
@@ -272,6 +274,7 @@ impl From<FilterModeParam> for FilterMode {
             FilterModeParam::TalkWah => FilterMode::TalkWah,
             FilterModeParam::PhaserPos => FilterMode::PhaserPos,
             FilterModeParam::PhaserNeg => FilterMode::PhaserNeg,
+            FilterModeParam::PeakNotch => FilterMode::PeakNotch,
         }
     }
 }
@@ -295,11 +298,12 @@ pub const FX_FILTER_MODE_ITEMS: &[(&str, FilterModeParam)] = &[
     ("HP + Notch", FilterModeParam::HpNotch),
     ("Peak + Peak", FilterModeParam::PeakPeak),
     ("Notch + Notch", FilterModeParam::NotchNotch),
+    ("Peak + Notch", FilterModeParam::PeakNotch),
 ];
 
 pub const FX_FILTER_MODE_CATEGORIES: &[EnumDropdownCategory<FilterModeParam>] = &[
     EnumDropdownCategory {
-        name: "BASIC",
+        name: "NORMAL",
         items: &[
             ("LP", FilterModeParam::Lp),
             ("BP", FilterModeParam::Bp),
@@ -329,6 +333,7 @@ pub const FX_FILTER_MODE_CATEGORIES: &[EnumDropdownCategory<FilterModeParam>] = 
             ("HP + Notch", FilterModeParam::HpNotch),
             ("Peak + Peak", FilterModeParam::PeakPeak),
             ("Notch + Notch", FilterModeParam::NotchNotch),
+            ("Peak + Notch", FilterModeParam::PeakNotch),
         ],
     },
 ];
@@ -406,7 +411,17 @@ mod tests {
 
     #[test]
     fn filter_categories_complete_and_ordered() {
-        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 18);
+        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 19);
+        for &(_, mode) in FX_FILTER_MODE_ITEMS {
+            assert_eq!(FilterMode::from(mode) as usize, mode.to_index());
+        }
+        assert_eq!(
+            FX_FILTER_MODE_CATEGORIES
+                .iter()
+                .map(|cat| cat.name)
+                .collect::<Vec<_>>(),
+            ["NORMAL", "SPECIAL", "MULTI"]
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@
 use std::f32::consts::PI;
 
 use crate::adaa::TanhAdaa2;
+use crate::fx::flush_denormal;
 use crate::fx::modulation::{phaser_coeff, phaser_sample};
 use crate::oscillator::EngineMode;
 
@@ -139,6 +140,9 @@ impl FilterSvfCore {
             *ic1 = soft_limit_state(next_ic1);
             *ic2 = soft_limit_state(next_ic2);
         }
+        // Keep invalid or subnormal state from propagating into the next stage.
+        *ic1 = flush_denormal(*ic1);
+        *ic2 = flush_denormal(*ic2);
         let hp = x - k * v1 - v2;
         (v2, v1, hp) // (lp, bp, hp)
     }
@@ -243,7 +247,7 @@ impl FilterSvfCore {
         let drive = self.smooth_drive.clamp(0.0, 1.0);
         let aux = params.aux.clamp(0.0, 1.0);
 
-        match params.mode {
+        let (wet_l, wet_r) = match params.mode {
             FilterMode::PhaserPos | FilterMode::PhaserNeg => {
                 let a = phaser_coeff(fc, sr);
                 let stages = params.slope.phaser_stages();
@@ -264,7 +268,7 @@ impl FilterSvfCore {
                         &mut self.phaser_fb[ch],
                         params.mode == FilterMode::PhaserNeg,
                     );
-                    *sample += (wet - *sample) * aux;
+                    *sample = wet;
                 }
                 (out[0], out[1])
             }
@@ -278,7 +282,7 @@ impl FilterSvfCore {
                 );
                 let dry = [in_l, in_r];
                 let wet = bank.bank(&mut self.svfs, dry, 1.);
-                bank.finish(dry, wet, &mut self.prev_in, drive, aux)
+                bank.finish(dry, wet, &mut self.prev_in, drive, 1.0)
             }
             FilterMode::Lp
             | FilterMode::Bp
@@ -307,7 +311,7 @@ impl FilterSvfCore {
                             }
                             _ => lp1,
                         };
-                        out[ch] = x * (1.0 - aux) + wet * aux;
+                        out[ch] = wet;
                     }
                 } else {
                     let stages = params.slope.num_2pole_stages().max(1);
@@ -360,7 +364,7 @@ impl FilterSvfCore {
                                 _ => lp_s,
                             };
                         }
-                        out[ch] = x * (1.0 - aux) + sig * aux;
+                        out[ch] = sig;
                     }
                 }
                 (out[0], out[1])
@@ -471,7 +475,7 @@ impl FilterSvfCore {
                         true,
                     );
                     let wet = lp2 + 0.35 * res * fast_tanh(lp1);
-                    out[ch] = x * (1.0 - aux) + wet * aux;
+                    out[ch] = wet;
                 }
                 (out[0], out[1])
             }
@@ -496,7 +500,7 @@ impl FilterSvfCore {
                         sat,
                     );
                     let notch = lp0 + hp0;
-                    out[ch] = x * (1.0 - aux) + notch * aux;
+                    out[ch] = notch;
                 }
                 (out[0], out[1])
             }
@@ -505,7 +509,8 @@ impl FilterSvfCore {
             | FilterMode::LpNotch
             | FilterMode::LpPeak
             | FilterMode::PeakPeak
-            | FilterMode::NotchNotch => {
+            | FilterMode::NotchNotch
+            | FilterMode::PeakNotch => {
                 let g1 = (PI * fc / sr).tan().min(8.0);
                 let freq2 = aux_to_freq2_hz(aux).clamp(20.0, (sr * 0.47).min(20_000.0));
                 let g2 = (PI * freq2 / sr).tan().min(8.0);
@@ -544,7 +549,8 @@ impl FilterSvfCore {
                 (out[0], out[1])
             }
             FilterMode::Comb => (in_l, in_r),
-        }
+        };
+        params.blend(in_l, in_r, wet_l, wet_r)
     }
 }
 
@@ -566,6 +572,7 @@ impl ComboBandKind {
             FilterMode::LpPeak => (Self::Lp, Self::Peak),
             FilterMode::PeakPeak => (Self::Peak, Self::Peak),
             FilterMode::NotchNotch => (Self::Notch, Self::Notch),
+            FilterMode::PeakNotch => (Self::Peak, Self::Notch),
             _ => (Self::Lp, Self::Notch),
         }
     }
@@ -643,7 +650,7 @@ impl FilterSvfCore {
                 ComboBandKind::Notch => lp_s + hp_s,
             };
         }
-        sig
+        flush_denormal(sig)
     }
 }
 
@@ -753,6 +760,6 @@ impl FilterState {
         }
         self.comb_write = (self.comb_write + 1) & mask;
 
-        (out[0], out[1])
+        params.blend(in_l, in_r, out[0], out[1])
     }
 }

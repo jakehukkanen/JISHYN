@@ -23,14 +23,14 @@ fn filter_phaser_response_matches_audio() {
     for sr in [44100., 48000., 96000., 192000.] {
         for mode in [FilterMode::PhaserPos, FilterMode::PhaserNeg] {
             for slope in [Db6, Db12, Db24, Db36, Db48] {
-                for (hz, resonance, drive, aux) in [(1500., 0., 0., 1.), (3125., 0.88, 0.4, 0.67)] {
+                for (hz, resonance, drive, mix) in [(1500., 0., 0., 1.), (3125., 0.88, 0.4, 0.67)] {
                     let p = FilterParams {
                         mode,
                         slope,
                         cutoff_hz: 1500.,
                         resonance,
                         drive,
-                        aux,
+                        mix,
                         ..FilterParams::default_filter_1()
                     };
                     let mut state = FilterState::new(p.cutoff_hz);

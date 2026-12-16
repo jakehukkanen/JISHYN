@@ -10,7 +10,7 @@ use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 use super::bold_label;
 use super::icon_buttons::{ArrowDir, VectorArrow};
-use crate::shell::{notify_baseview_resize_macos, UiKitEvent, UiShellState};
+use crate::shell::{UiKitEvent, UiShellState, notify_baseview_resize_macos};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryFileEntry {
@@ -215,8 +215,7 @@ impl View for PopupScrollCapture {
     }
 }
 
-type EnumLabelOverride<Params> =
-    Arc<dyn Fn(&Arc<Params>) -> Option<&'static str> + Send + Sync>;
+type EnumLabelOverride<Params> = Arc<dyn Fn(&Arc<Params>) -> Option<&'static str> + Send + Sync>;
 
 #[inline]
 fn set_enum_param<Params, E, P, FMap>(
@@ -608,48 +607,69 @@ where
                                         .on_hover(move |cx| {
                                             cx.emit(CascadingMenuEvent::Open(Some(cat_idx)));
                                         })
-                                        .on_press(move |cx| {
-                                            cx.emit(CascadingMenuEvent::Toggle(cat_idx));
-                                        });
+                                        .on_press(
+                                            move |cx| {
+                                                // A click follows hover, which already opened the category.
+                                                if root_items.is_empty() {
+                                                    cx.emit(CascadingMenuEvent::Open(Some(
+                                                        cat_idx,
+                                                    )));
+                                                } else {
+                                                    cx.emit(CascadingMenuEvent::Toggle(cat_idx));
+                                                }
+                                            },
+                                        );
                                     }
                                 },
                             );
 
-                            Binding::new(cx, CascadingMenuState::open_category, move |cx, open_lens| {
-                                let open_cat = open_lens.get(cx);
-                                if let Some(cat_idx) = open_cat
-                                    && let Some(cat) = categories.get(cat_idx)
-                                {
-                                    let p_s = p_sub.clone();
-                                    let g_s = g_sub.clone();
-                                    build_cascade_pane(
-                                        cx,
-                                        cat.items.len(),
-                                        "dropdown-cascade-subpane-compact",
-                                        move |cx| {
-                                            for &(label, val) in cat.items {
-                                                let p_ref = p_s.clone();
-                                                let g_ref = g_s.clone();
-                                                bold_label(cx, label, "dropdown-item").on_press(
-                                                    move |cx| {
-                                                        set_enum_param(
-                                                            cx,
-                                                            &p_ref,
-                                                            &g_ref,
-                                                            params_to_param,
-                                                            val,
-                                                        );
-                                                        cx.emit(CascadingMenuEvent::Open(None));
-                                                        cx.emit(PopupEvent::Close);
-                                                    },
-                                                );
-                                            }
-                                        },
-                                    );
-                                }
-                            });
+                            Binding::new(
+                                cx,
+                                CascadingMenuState::open_category,
+                                move |cx, open_lens| {
+                                    let open_cat = open_lens.get(cx);
+                                    if let Some(cat_idx) = open_cat
+                                        && let Some(cat) = categories.get(cat_idx)
+                                    {
+                                        let p_s = p_sub.clone();
+                                        let g_s = g_sub.clone();
+                                        build_cascade_pane(
+                                            cx,
+                                            cat.items.len(),
+                                            "dropdown-cascade-subpane-compact",
+                                            move |cx| {
+                                                for &(label, val) in cat.items {
+                                                    let p_ref = p_s.clone();
+                                                    let g_ref = g_s.clone();
+                                                    bold_label(cx, label, "dropdown-item")
+                                                        .on_press(move |cx| {
+                                                            set_enum_param(
+                                                                cx,
+                                                                &p_ref,
+                                                                &g_ref,
+                                                                params_to_param,
+                                                                val,
+                                                            );
+                                                            cx.emit(CascadingMenuEvent::Open(None));
+                                                            cx.emit(PopupEvent::Close);
+                                                        });
+                                                }
+                                            },
+                                        );
+                                    }
+                                },
+                            );
                         })
-                        .class("dropdown-cascade");
+                        .class("dropdown-cascade")
+                        .toggle_class("categories-only", root_items.is_empty())
+                        .on_geo_changed(|cx, _| {
+                            let bounds = cx.bounds();
+                            let window = cx.with_current(Entity::root(), |cx| cx.bounds());
+                            let scale = cx.scale_factor();
+                            let overflow =
+                                (bounds.right() - window.right()) / scale + crate::tokens::SPACE_SM;
+                            cx.set_translate((Pixels(-overflow.max(0.)), Pixels(0.)));
+                        });
                     })
                     .width(Auto);
                 },
@@ -729,13 +749,7 @@ where
                                     let p_ref = p_popup.clone();
                                     let g_ref = g_popup.clone();
                                     bold_label(cx, label, "dropdown-item").on_press(move |cx| {
-                                        set_enum_param(
-                                            cx,
-                                            &p_ref,
-                                            &g_ref,
-                                            params_to_param,
-                                            val,
-                                        );
+                                        set_enum_param(cx, &p_ref, &g_ref, params_to_param, val);
                                         cx.emit(PopupEvent::Close);
                                     });
                                 }
@@ -1165,8 +1179,7 @@ pub fn build_ui_scale_picker(cx: &mut Context) -> Handle<'_, ScrollDropdown> {
                 .iter()
                 .position(|&(_, pct, _)| pct == cur_pct)
                 .unwrap_or(1);
-            let next =
-                (pos as isize + delta).clamp(0, UI_SCALE_ITEMS.len() as isize - 1) as usize;
+            let next = (pos as isize + delta).clamp(0, UI_SCALE_ITEMS.len() as isize - 1) as usize;
             if next != pos {
                 let (_, pct, factor) = UI_SCALE_ITEMS[next];
                 cx.set_user_scale_factor(factor);

@@ -77,17 +77,15 @@ pub fn paint_filter_scope(
     snap: &FxSlotScopeSnapshot,
     pal: &ThemePalette,
 ) {
-    if snap.filter_mode == jishyn_dsp::FilterMode::TalkWah {
-        return paint_talk_wah_scope(canvas, bounds, dpx, snap, pal);
-    }
     let enabled = snap.enabled;
     let f = ScopeFrame::begin(canvas, bounds, dpx, 4.0, 3.0, enabled, pal);
-    let fp = FxRackState::filter_params_from_fx(
+    let mut fp = FxRackState::filter_params_from_fx(
         snap.filter_mode,
         snap.filter_slope,
         snap.eff_p,
         snap.eff_eq[0],
     );
+    fp.enabled = enabled;
 
     const DB_MIN: f32 = -24.0;
     const DB_MAX: f32 = 18.0;
@@ -104,31 +102,21 @@ pub fn paint_filter_scope(
         DB_MIN,
         DB_MAX,
     );
-    paint_filter_response_curve_with_eval(
+    super::super::paint_filter_response_curve(
         canvas,
-        enabled,
-        &[fp.cutoff_hz],
+        &fp,
+        snap.sample_rate,
         f.ix,
         f.iy,
         f.iw,
         f.ih,
         DB_MIN,
         DB_MAX,
-        if snap.filter_mode.is_phaser() { 512 } else { 72 },
+        72,
         dpx,
         1.6 * dpx,
         fx_accent_rgb(FxType::Filter),
         pal,
-        |freq_hz| {
-            jishyn_dsp::fx::filter_response_db_from_slot_at_rate(
-                snap.filter_mode,
-                snap.filter_slope,
-                snap.eff_p,
-                snap.eff_eq[0],
-                freq_hz,
-                snap.sample_rate,
-            )
-        },
     );
 
     f.end(canvas, pal);

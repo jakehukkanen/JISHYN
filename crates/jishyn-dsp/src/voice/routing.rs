@@ -141,9 +141,8 @@ fn apply_osc_modulation(
         (out.detune + mod_offsets[ModDestination::osc_detune(idx).index()]).clamp(0.0, 1.0);
     out.spread =
         (out.spread + mod_offsets[ModDestination::osc_spread(idx).index()]).clamp(0.0, 1.0);
-    out.unison_blend = (out.unison_blend
-        + mod_offsets[ModDestination::osc_uni_blend(idx).index()])
-    .clamp(0.0, 1.0);
+    out.unison_blend = (out.unison_blend + mod_offsets[ModDestination::osc_uni_blend(idx).index()])
+        .clamp(0.0, 1.0);
     out.unison_wt_spread = (out.unison_wt_spread
         + mod_offsets[ModDestination::osc_uni_wt_spread(idx).index()])
     .clamp(0.0, 1.0);
@@ -182,6 +181,7 @@ pub fn apply_filter_modulation(
         (out.resonance + mod_offsets[ModDestination::filter_res(idx).index()]).clamp(0.0, 1.0);
     out.drive =
         (out.drive + mod_offsets[ModDestination::filter_drive(idx).index()]).clamp(0.0, 1.0);
+    out.mix = (out.mix + mod_offsets[ModDestination::filter_mix(idx).index()]).clamp(0., 1.);
     out.aux = (out.aux + mod_offsets[ModDestination::filter_aux(idx).index()]).clamp(0.0, 1.0);
     out
 }
@@ -359,10 +359,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
 
         let mut mod_sigs = [0.0_f32; 2];
         let mut is_fbs = [false; 2];
-        for (s, mode) in [osc_p.warp1_mode, osc_p.warp2_mode]
-            .into_iter()
-            .enumerate()
-        {
+        for (s, mode) in [osc_p.warp1_mode, osc_p.warp2_mode].into_iter().enumerate() {
             if let Some(b) = mode.mod_source_osc_index() {
                 if b < a {
                     mod_sigs[s] = osc_out[b];
@@ -639,7 +636,7 @@ mod tests {
 
     #[test]
     fn apply_osc_modulation_routes_unison_spread_and_blend_destinations() {
-        assert_eq!(NUM_VOICE_MOD_DESTS, 108);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 110);
         let params = SynthParams::default();
         let overrides = VoiceControlOverrides::from_params(&params);
         let osc_p = OscParams {
@@ -658,7 +655,7 @@ mod tests {
         assert!((modulated.unison_wt_spread - 0.7).abs() < 1e-5);
         assert!((modulated.unison_warp_spread - 0.7).abs() < 1e-5);
 
-        // Verify index roundtrip for all 108 voice mod destinations.
+        // Verify index roundtrip for all 110 voice mod destinations.
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");
             assert_eq!(dest.index(), idx);

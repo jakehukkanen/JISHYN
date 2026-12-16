@@ -11,7 +11,7 @@ use nih_plug::prelude::{BoolParam, EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use crate::controls::{
-    bold_label, build_enum_dropdown_with_override, build_sectioned_enum_dropdown,
+    bold_label, build_categorized_enum_dropdown, build_enum_dropdown_with_override,
 };
 use crate::scopes::{FxSlotScopeSnapshot, FxSlotVisualizer};
 use crate::shell::ModUiHost;
@@ -74,7 +74,7 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
 
         // 2. 20 px [Mode ▼ (Stretch)] [Slope ▼ (58 px)] context strip
         HStack::new(cx, move |cx| {
-            build_sectioned_enum_dropdown(
+            build_categorized_enum_dropdown(
                 cx,
                 lens_mode,
                 p_mode,
