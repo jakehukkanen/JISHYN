@@ -30,6 +30,7 @@ fn filter_phaser_response_matches_audio() {
                         cutoff_hz: 1500.,
                         resonance,
                         drive,
+                        mix,
                         ..FilterParams::default_filter_1()
                     };
                     let mut state = FilterState::new(p.cutoff_hz);
@@ -47,10 +48,8 @@ fn filter_phaser_response_matches_audio() {
                         };
                         assert!((gain - expected).abs() < 0.001);
                     }
-                    // The scope blends magnitudes, so measure the fully wet transfer first.
-                    let plotted =
-                        evaluate_filter_response_db_at_rate(&FilterParams { mix, ..p }, hz, sr);
-                    let measured = (20. * (1. - mix + mix * gain).log10()).clamp(-36., 24.);
+                    let plotted = evaluate_filter_response_db_at_rate(&p, hz, sr);
+                    let measured = (20. * gain.log10()).clamp(-36., 24.);
                     assert!(
                         (measured - plotted).abs() < 0.02,
                         "{mode:?} {slope:?} at {sr}: {measured} vs {plotted}"

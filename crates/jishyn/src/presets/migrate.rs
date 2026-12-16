@@ -566,7 +566,8 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                             && (matches!(id, "flt_mode_1" | "flt_mode_2")
                                 || id.contains("fx_flt_m_"))
                         {
-                            return ptr.preview_normalized((n * 17.).round());
+                            let old_idx = (n * 17.).round();
+                            return clamp_finite_norm(ptr.preview_normalized(old_idx), ptr);
                         }
                         return n;
                     }

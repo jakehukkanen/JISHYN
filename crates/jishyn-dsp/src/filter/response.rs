@@ -77,11 +77,14 @@ pub fn evaluate_filter_response_db_at_rate(
     let res = params.resonance.clamp(0.0, 1.0);
     let drive = params.drive.clamp(0.0, 1.0);
     let aux = params.aux.clamp(0.0, 1.0);
+    let mix = params.mix.clamp(0.0, 1.0);
     let w = (freq_hz.max(1.0) / fc).max(1e-4);
     let w2 = w * w;
     let one_minus_w2 = 1.0 - w2;
 
+    let to_db = |mag: f32| (20.0 * mag.max(1e-4).log10()).clamp(-36.0, 24.0);
     let mag = match params.mode {
+        // These modes retain phase, so combine dry and wet before taking the magnitude.
         FilterMode::PhaserPos | FilterMode::PhaserNeg => {
             // A = ((a + z^-1)/(1 + a z^-1))^N has unit magnitude.
             // Feedback includes one sample of delay and the saturator's small-signal gain.
@@ -94,27 +97,27 @@ pub fn evaluate_filter_response_db_at_rate(
             let fb = res * 0.90 * 0.85 * 1.15;
             let (ls, lc) = (phase - omega).sin_cos();
             let (re, im) = (1.0 - fb * lc, -fb * ls);
-            // H = wet * (1 ± A / (1 - fb z^-1 A))
-            let wet = 0.5 * (1.0 + 3.0 * drive);
-            let direct = wet;
+            // H = (1 - mix) + wet * (1 ± A / (1 - fb z^-1 A))
+            let wet = 0.5 * mix * (1.0 + 3.0 * drive);
+            let direct = 1.0 - mix + wet;
             let signed = if params.mode == FilterMode::PhaserNeg {
                 -wet
             } else {
                 wet
             };
             let (ps, pc) = phase.sin_cos();
-            (direct * re + signed * pc).hypot(direct * im + signed * ps) / re.hypot(im)
+            let mag = (direct * re + signed * pc).hypot(direct * im + signed * ps) / re.hypot(im);
+            return to_db(mag);
         }
         FilterMode::TalkWah => {
-            let db = crate::fx::evaluate_talk_wah_response_db(
+            return crate::fx::evaluate_talk_wah_response_db(
                 freq_hz,
-                crate::fx::talk_wah_freqs_hz(super::cutoff_hz_to_norm(fc), res, 0., 48000.),
+                crate::fx::talk_wah_freqs_hz(super::cutoff_hz_to_norm(fc), res, 0., sample_rate),
                 0.5,
                 drive,
-                1.,
+                mix,
                 1,
             );
-            10.0_f32.powf(db / 20.)
         }
         FilterMode::Lp | FilterMode::Bp | FilterMode::Hp | FilterMode::Notch | FilterMode::Peak => {
             if params.slope == FilterSlope::Db6
@@ -233,11 +236,10 @@ pub fn evaluate_filter_response_db_at_rate(
         }
     };
 
-    let mix = params.mix.clamp(0., 1.);
     let mag = if mix < 0.999 {
         1. - mix + mix * mag
     } else {
         mag
     };
-    (20.0 * mag.max(1e-4).log10()).clamp(-36.0, 24.0)
+    to_db(mag)
 }

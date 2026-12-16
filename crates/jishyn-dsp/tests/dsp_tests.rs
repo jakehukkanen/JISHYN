@@ -6120,11 +6120,10 @@ mod talk_wah {
             };
             let mouth = cutoff_hz_to_norm(params.cutoff_hz);
             let freqs = talk_wah_freqs_hz(mouth, 0.5, 0., SR);
-            for hz in freqs {
-                let wet_db = evaluate_talk_wah_response_db(hz, freqs, 0.5, drive, 1., 1);
-                let mixed = 1. - params.mix + params.mix * 10f32.powf(wet_db / 20.);
-                assert!(
-                    (evaluate_filter_response_db(&params, hz) - 20. * mixed.log10()).abs() < 1e-5
+            for hz in freqs.into_iter().chain([900.]) {
+                assert_eq!(
+                    evaluate_filter_response_db(&params, hz),
+                    evaluate_talk_wah_response_db(hz, freqs, 0.5, drive, params.mix, 1)
                 );
             }
             for (note, shift) in [(48., 0.), (60., 0.5), (72., 1.)] {
