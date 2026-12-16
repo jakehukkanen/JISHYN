@@ -5463,3 +5463,146 @@ fn adsr_sustain_tracking_is_sample_rate_invariant() {
         );
     }
 }
+
+mod talk_wah {
+    use jishyn_dsp::{filter::FilterState, *};
+    use std::f64::consts::TAU;
+
+    const SR: f32 = 48000.;
+    const P: [f32; 4] = [0., 0.5, 1., 0.5];
+    const EQ: [f32; 4] = [0.5, 0., 0., 0.];
+
+    // Measure fundamental gain and residual energy across an integer number of cycles.
+    fn probe(hz: f64, db: f64, drive: f32, bright: bool) -> (f64, f64) {
+        let mut stage = TalkWahStereo::new(SR);
+        let amp = 10_f64.powf(db / 20.);
+        let mut power = 0.;
+        let mut re = 0.;
+        let mut im = 0.;
+        let n = 48000;
+        for i in 0..n * 2 {
+            let (sin, cos) = (TAU * hz * i as f64 / n as f64).sin_cos();
+            let (y, r, _) = TalkWahStereo::process_stacked(
+                std::iter::once(&mut stage),
+                (amp * sin) as f32,
+                0.,
+                P,
+                [0.5, drive, 0., 0.],
+                bright,
+            );
+            assert_eq!(r, 0.);
+            if i >= n {
+                let y = y as f64;
+                power += y * y;
+                re += y * cos;
+                im += y * sin;
+            }
+        }
+        let fund = 2. * re.hypot(im) / n as f64;
+        let residual = (2. * power / n as f64 - fund * fund).max(0.).sqrt() / fund;
+        (20. * (fund / amp).log10(), residual)
+    }
+
+    #[test]
+    fn peaks_notches_and_bright_tilt() {
+        let gain = |hz, bright| probe(hz, -26., 0., bright).0;
+        for (hz, expected) in [(170., 15.), (821., 8.), (2051., 3.)] {
+            let db = gain(hz, false);
+            assert!((db - expected).abs() < 0.5, "{hz} Hz: {db} dB");
+        }
+        for hz in [550., 1780.] {
+            let db = gain(hz, false);
+            assert!(db < -10., "{hz} Hz: {db} dB");
+        }
+        let tilt = |hz| gain(hz, true) - gain(hz, false);
+        assert!(tilt(900.).abs() < 0.05);
+        assert!((tilt(4000.) - tilt(200.) - 26.).abs() < 0.2);
+    }
+
+    #[test]
+    fn linear_until_driven() {
+        for hz in [200., 800.] {
+            let (quiet, q_noise) = probe(hz, -36., 0., false);
+            let (loud, l_noise) = probe(hz, -3., 0., false);
+            assert!((quiet - loud).abs() < 0.05);
+            assert!(q_noise < 1e-4 && l_noise < 1e-4);
+            let (db, distortion) = probe(hz, -3., 1., false);
+            assert!(db.is_finite() && distortion > 0.001);
+        }
+    }
+
+    #[test]
+    fn compensated_saw_stack() {
+        for bright in [false, true] {
+            let mut reference = 0.;
+            for count in 1..=4 {
+                let mut stages: [_; 4] = std::array::from_fn(|_| TalkWahStereo::new(SR));
+                let mut power = 0_f64;
+                for i in 0..48000 {
+                    let x = 0.1 * ((i as f32 * 110. / SR).fract() * 2. - 1.);
+                    let (y, _, _) = TalkWahStereo::process_stacked(
+                        stages[..count].iter_mut(),
+                        x,
+                        x,
+                        [0.66, 0.5, 1., 0.5],
+                        EQ,
+                        bright,
+                    );
+                    if i >= 24000 {
+                        power += (y as f64).powi(2);
+                    }
+                }
+                if count == 1 {
+                    reference = power;
+                }
+                let delta = 10. * (power / reference).log10();
+                assert!(
+                    delta.abs() <= 6.,
+                    "bright={bright}, stack={count}, delta={delta}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn voice_keytracking_and_response_match_fx() {
+        for bright in [false, true] {
+            let drive = u8::from(bright) as f32;
+            let params = FilterParams {
+                mode: FilterMode::TalkWah,
+                cutoff_hz: cutoff_norm_to_hz(0.66),
+                resonance: 0.5,
+                drive,
+                keytrack: 1.,
+                aux: 0.7,
+                ..FilterParams::default()
+            };
+            let mouth = cutoff_hz_to_norm(params.cutoff_hz);
+            let freqs = talk_wah_freqs_hz(mouth, 0.5, 0., SR);
+            for hz in freqs {
+                assert_eq!(
+                    evaluate_filter_response_db(&params, hz),
+                    evaluate_talk_wah_response_db(hz, freqs, 0.5, drive, params.aux, 1)
+                );
+            }
+            for (note, shift) in [(48., 0.), (60., 0.5), (72., 1.)] {
+                let mut filter = FilterState::new(params.cutoff_hz);
+                filter.on_note_on(params.cutoff_hz, params.resonance, drive);
+                let mut stage = TalkWahStereo::new(SR);
+                for i in 0..4096 {
+                    let x = if i == 0 { 1. } else { 0. };
+                    let voice = filter.process_stereo(x, -x, &params, note, SR, EngineMode::Hq);
+                    let (l, r, _) = TalkWahStereo::process_stacked(
+                        std::iter::once(&mut stage),
+                        x,
+                        -x,
+                        [mouth, 0.5, params.aux, shift],
+                        EQ,
+                        bright,
+                    );
+                    assert_eq!(voice, (l, r));
+                }
+            }
+        }
+    }
+}

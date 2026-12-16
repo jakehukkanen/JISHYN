@@ -92,7 +92,7 @@ pub fn format_insert_drive_value(mode: InsertMode, norm: f32) -> String {
 #[inline]
 pub fn format_filter_drive_value(mode: FilterMode, norm: f32, use_db: bool) -> String {
     let n = norm.clamp(0.0, 1.0);
-    if use_db {
+    if use_db && mode != FilterMode::TalkWah {
         format_drive_db(mode.drive_gain_db(n))
     } else {
         format!("{:.0}%", n * 100.0)
@@ -188,6 +188,13 @@ pub fn format_fx_slot_param_value(
         }
         if fx_ty == FxType::FreqShifter {
             return format_hz(mb_xover_high_hz(n));
+        }
+        if fx_ty == FxType::TalkWah {
+            return if param_idx == 0 {
+                format!("{:.2}x", jishyn_dsp::talk_wah_peak_scale(n))
+            } else {
+                format!("{:+.1} dB", jishyn_dsp::talk_wah_drive_db(n))
+            };
         }
         if fx_ty == FxType::Convolution {
             return match param_idx {
@@ -324,6 +331,13 @@ pub fn format_fx_slot_param_value(
             2 => format!("{:.2} ms", flanger_delay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
+        FxType::TalkWah => {
+            if param_idx == 3 {
+                format!("{:+.1} st", jishyn_dsp::talk_wah_shift_st(n))
+            } else {
+                format!("{:.0}%", 100. * n)
+            }
+        }
         FxType::FreqShifter => match param_idx {
             0 => format_freq_shift_hz(freq_shift_coarse_hz(n)),
             1 => format_freq_shift_hz(freq_shift_fine_hz(n)),
@@ -598,6 +612,13 @@ pub fn parse_fx_slot_param_value(
         if fx_ty == FxType::FreqShifter {
             return parse_hz(text).map(mb_xover_high_norm);
         }
+        if fx_ty == FxType::TalkWah {
+            return if param_idx == 0 {
+                parse_mult_x(text).map(jishyn_dsp::talk_wah_peak_scale_to_norm)
+            } else {
+                parse_db(text).map(|db| (db / 24.).clamp(0., 1.))
+            };
+        }
         if fx_ty == FxType::Convolution {
             return match param_idx {
                 0 => parse_hz(text).map(|hz| invert_monotone(hz, fx_low_cut_hz)),
@@ -737,6 +758,14 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(|ms| invert_monotone(ms, flanger_delay_ms)),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
+        FxType::TalkWah => {
+            if param_idx == 3 {
+                parse_finite(strip_suffix_ci(text.trim(), "st").unwrap_or(text))
+                    .map(|st| ((st + 12.) / 24.).clamp(0., 1.))
+            } else {
+                parse_pct(text).map(|pct| (pct / 100.).clamp(0., 1.))
+            }
+        }
         FxType::FreqShifter => match param_idx {
             0 => parse_freq_shift_hz(text).map(freq_shift_coarse_norm),
             1 => parse_freq_shift_hz(text).map(freq_shift_fine_norm),
@@ -825,6 +854,7 @@ mod tests {
             FxType::Limiter,
             FxType::Flanger,
             FxType::FreqShifter,
+            FxType::TalkWah,
             FxType::MultibandDist,
         ];
 

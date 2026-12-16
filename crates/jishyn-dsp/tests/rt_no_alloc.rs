@@ -259,3 +259,50 @@ impl SubBusClampHelper for jishyn_dsp::SubBusParams {
         self.level = 0.8;
     }
 }
+
+#[test]
+fn talk_wah_rack_and_voice_zero_alloc() {
+    use jishyn_dsp::{
+        FilterParams, FxRackParams, FxRackState, filter::FilterState, mod_matrix::NUM_MOD_DESTS,
+    };
+    let mut rack = FxRackParams::default();
+    let mut state = FxRackState::new(48000.);
+    let mut voice = FilterState::new(2000.);
+    let params = FilterParams {
+        mode: FilterMode::TalkWah,
+        drive: 0.5,
+        ..FilterParams::default()
+    };
+    rack.buses[0].slots[0] = FxSlotParams {
+        fx_type: FxType::TalkWah,
+        enabled: true,
+        stack: 4,
+        params: FxSlotParams::default_params_for_type(FxType::TalkWah),
+        eq_params: FxSlotParams::default_eq_params_for_type(FxType::TalkWah),
+        ..FxSlotParams::default()
+    };
+    state.prepare_for_params(&rack);
+    let offsets = [0.; NUM_MOD_DESTS];
+    assert_no_alloc(|| {
+        for bright in [false, true] {
+            for stack in 1..=4 {
+                rack.buses[0].slots[0].stack = stack;
+                rack.buses[0].slots[0].talk_wah_bright = bright;
+                for _ in 0..512 {
+                    let input =
+                        voice.process_stereo(0.1, -0.1, &params, 64., 48000., EngineMode::Hq);
+                    let (l, r) = state.process_buses_sample(
+                        input,
+                        (0., 0.),
+                        (0., 0.),
+                        &rack,
+                        &offsets,
+                        120.,
+                        None,
+                    );
+                    assert!(l.is_finite() && r.is_finite());
+                }
+            }
+        }
+    });
+}

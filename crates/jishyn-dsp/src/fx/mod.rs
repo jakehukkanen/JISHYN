@@ -7,6 +7,8 @@ pub mod diopser;
 pub mod dynamics;
 pub mod engine_pool;
 pub mod freq_shifter;
+pub mod talk_wah;
+pub use talk_wah::*;
 pub mod limiter;
 pub mod modulation;
 pub mod multiband_dist;
@@ -276,32 +278,55 @@ impl FxBusState {
             }
             self.last_stack_count[slot_idx] = stack_count as u8;
             let mut needs_provision = false;
-            for stage in self.stages[slot_idx].iter_mut().take(stack_count) {
-                if stage.fx_type() == slot.fx_type {
-                    let (nl, nr, act) = stage.process_sample(
-                        slot,
+            let stages = &mut self.stages[slot_idx][..stack_count];
+            if slot.fx_type == FxType::TalkWah {
+                if stages
+                    .iter()
+                    .all(|s| matches!(s, ActiveFxEngine::TalkWah(_)))
+                {
+                    let engines = stages.iter_mut().filter_map(|s| match s {
+                        ActiveFxEngine::TalkWah(e) => Some(e.as_mut()),
+                        _ => None,
+                    });
+                    (l, r, slot_activity) = TalkWahStereo::process_stacked(
+                        engines,
                         l,
                         r,
                         eff,
                         eff_eq,
-                        eff_extra,
-                        &eff_bands,
-                        tempo_bpm,
-                        keytrack_hz,
-                        conv_impulse,
+                        slot.talk_wah_bright,
                     );
-                    l = nl;
-                    r = nr;
-                    slot_activity = slot_activity.max(act);
-                    if let Some(bd) = stage.ott_band_deltas() {
-                        for (dst, src) in slot_band_deltas.iter_mut().zip(bd.iter()) {
-                            if src.abs() >= dst.abs() {
-                                *dst = *src;
-                            }
-                        }
-                    }
                 } else {
                     needs_provision = true;
+                }
+            } else {
+                for stage in stages {
+                    if stage.fx_type() == slot.fx_type {
+                        let (nl, nr, act) = stage.process_sample(
+                            slot,
+                            l,
+                            r,
+                            eff,
+                            eff_eq,
+                            eff_extra,
+                            &eff_bands,
+                            tempo_bpm,
+                            keytrack_hz,
+                            conv_impulse,
+                        );
+                        l = nl;
+                        r = nr;
+                        slot_activity = slot_activity.max(act);
+                        if let Some(bd) = stage.ott_band_deltas() {
+                            for (dst, src) in slot_band_deltas.iter_mut().zip(bd.iter()) {
+                                if src.abs() >= dst.abs() {
+                                    *dst = *src;
+                                }
+                            }
+                        }
+                    } else {
+                        needs_provision = true;
+                    }
                 }
             }
             if needs_provision {

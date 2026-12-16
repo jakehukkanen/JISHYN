@@ -15,6 +15,61 @@ use super::super::{
 };
 use super::{FxSlotScopeSnapshot, fx_accent_rgb, scope_elapsed_secs};
 
+pub fn paint_talk_wah_scope(
+    canvas: &mut Canvas,
+    bounds: BoundingBox,
+    dpx: f32,
+    snap: &FxSlotScopeSnapshot,
+    pal: &ThemePalette,
+) {
+    let enabled = snap.enabled;
+    let f = ScopeFrame::begin(canvas, bounds, dpx, 4., 3., enabled, pal);
+    let [mouth, size, p2, p3] = snap.eff_p;
+    let (shift, peak, bright, mix, stack) = if snap.fx_type == FxType::Filter {
+        (0., 0.5, p2, p3, 1)
+    } else {
+        (
+            jishyn_dsp::talk_wah_shift_st(p3),
+            snap.eff_eq[0],
+            u8::from(snap.talk_wah_bright) as f32,
+            p2,
+            snap.stack,
+        )
+    };
+    let freqs = jishyn_dsp::talk_wah_freqs_hz(mouth, size, shift, 48000.);
+    paint_filter_freq_grid(
+        canvas,
+        f.ix,
+        f.iy,
+        f.iw,
+        f.ih,
+        dpx,
+        pal,
+        enabled,
+        &[(0., 165, 75)],
+        -24.,
+        18.,
+    );
+    paint_filter_response_curve_with_eval(
+        canvas,
+        enabled,
+        &freqs,
+        f.ix,
+        f.iy,
+        f.iw,
+        f.ih,
+        -24.,
+        18.,
+        512,
+        dpx,
+        1.6 * dpx,
+        fx_accent_rgb(snap.fx_type),
+        pal,
+        |hz| jishyn_dsp::evaluate_talk_wah_response_db(hz, freqs, peak, bright, mix, stack),
+    );
+    f.end(canvas, pal);
+}
+
 pub fn paint_filter_scope(
     canvas: &mut Canvas,
     bounds: BoundingBox,
@@ -22,6 +77,9 @@ pub fn paint_filter_scope(
     snap: &FxSlotScopeSnapshot,
     pal: &ThemePalette,
 ) {
+    if snap.filter_mode == jishyn_dsp::FilterMode::TalkWah {
+        return paint_talk_wah_scope(canvas, bounds, dpx, snap, pal);
+    }
     let enabled = snap.enabled;
     let f = ScopeFrame::begin(canvas, bounds, dpx, 4.0, 3.0, enabled, pal);
     let fp = FxRackState::filter_params_from_fx(
@@ -49,7 +107,7 @@ pub fn paint_filter_scope(
     paint_filter_response_curve_with_eval(
         canvas,
         enabled,
-        fp.cutoff_hz,
+        &[fp.cutoff_hz],
         f.ix,
         f.iy,
         f.iw,

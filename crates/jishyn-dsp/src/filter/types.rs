@@ -36,6 +36,7 @@ pub enum FilterMode {
     Bandreject = 12,
     PeakPeak = 13,
     NotchNotch = 14,
+    TalkWah = 15,
 }
 
 impl FilterMode {
@@ -55,6 +56,7 @@ impl FilterMode {
             12 => Self::Bandreject,
             13 => Self::PeakPeak,
             14 => Self::NotchNotch,
+            15 => Self::TalkWah,
             _ => Self::Lp,
         }
     }
@@ -77,7 +79,7 @@ impl FilterMode {
     pub fn has_fixed_12db_slope(self) -> bool {
         matches!(
             self,
-            Self::Scream | Self::Daft | Self::Comb | Self::Bandreject
+            Self::Scream | Self::Daft | Self::Comb | Self::Bandreject | Self::TalkWah
         )
     }
 
@@ -86,6 +88,7 @@ impl FilterMode {
     pub fn drive_gain_db(self, drive: f32) -> f32 {
         let d = drive.clamp(0.0, 1.0);
         match self {
+            Self::TalkWah => 0.,
             Self::Scream => d * 18.0,
             Self::Daft => 20.0 * (1.0 + d * 2.8).log10(),
             Self::Comb => 20.0 * (1.0 + d * 2.0).log10(),

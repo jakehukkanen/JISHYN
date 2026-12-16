@@ -1,22 +1,21 @@
 //! Dual per-voice multimode filter cards (`FILTER 1`, `FILTER 2`) with live frequency response scope
 //! and context-sensitive 4th parameter (`SCREAM`, `FREQ 2`, `DAMP`, or `MIX`).
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_ui::fx_units::{
-    format_filter_drive_value, FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS,
+    FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, format_filter_drive_value,
 };
 use nih_plug::prelude::{GuiContext, Param};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
-use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 use nih_plug_vizia::widgets::RawParamEvent;
+use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 use super::controls::{
-    bold_label, build_enum_dropdown_with_override, build_flex_knob_cell_mod_dim,
-    build_flex_knob_cell_mod_dim_fmt, build_sectioned_enum_dropdown,
+    bold_label, build_enum_dropdown_with_override, build_sectioned_enum_dropdown,
 };
 use super::mod_bar::ModUiState;
 use super::scope::{
@@ -25,7 +24,7 @@ use super::scope::{
 };
 use super::tokens;
 use super::widgets::{KnobDimExt, LedToggleSwitch, RotaryKnob};
-use super::{theme, UiData, AMBER_RGB, CORAL_RGB};
+use super::{AMBER_RGB, CORAL_RGB, UiData, theme};
 use crate::{FilterModeParam, FilterPluginParams, FilterSlopeParam, JishynPluginParams};
 
 #[inline]
@@ -134,7 +133,8 @@ impl FilterResponseScope {
             accent,
         }
         .build(cx, move |cx| {
-            let lens = UiData::params.map(move |p| filter_preview_signature(&p.filters[filter_idx]));
+            let lens =
+                UiData::params.map(move |p| filter_preview_signature(&p.filters[filter_idx]));
             Binding::new(cx, lens, |cx, _| {
                 cx.needs_redraw();
                 Element::new(cx).hoverable(false);
@@ -198,7 +198,12 @@ impl View for FilterResponseScope {
             dpx,
             &pal,
             enabled,
-            &[(-24.0, 85, 35), (-12.0, 85, 35), (0.0, 180, 80), (12.0, 85, 35)],
+            &[
+                (-24.0, 85, 35),
+                (-12.0, 85, 35),
+                (0.0, 180, 80),
+                (12.0, 85, 35),
+            ],
             DB_MIN,
             DB_MAX,
         );
@@ -225,8 +230,10 @@ impl View for FilterResponseScope {
         );
 
         // Ghost base cutoff marker when modulated
-        if (dsp_params.cutoff_hz - base_params.cutoff_hz).abs() / base_params.cutoff_hz.max(20.0)
-            > 0.005
+        if dsp_params.mode != jishyn_dsp::FilterMode::TalkWah
+            && (dsp_params.cutoff_hz - base_params.cutoff_hz).abs()
+                / base_params.cutoff_hz.max(20.0)
+                > 0.005
         {
             let trace_rgb = scope_trace_rgb(rgb, &pal, enabled);
             let base_x = inner_x + filter_freq_to_norm(base_params.cutoff_hz) * inner_w;
@@ -271,7 +278,8 @@ impl View for FilterResponseScope {
     }
 }
 
-fn build_filter_aux_knob_cell(
+fn build_filter_knob_cell(
+    idx: usize,
     cx: &mut Context,
     filter_idx: usize,
     params: Arc<JishynPluginParams>,
@@ -279,6 +287,10 @@ fn build_filter_aux_knob_cell(
     knob_sz: f32,
 ) {
     let params_for_tt = params.clone();
+    let drive_db = cx.data::<UiData>().map(|d| d.filter_drive_db_flag.clone());
+    fn pick(f: &FilterPluginParams, idx: usize) -> &nih_plug::prelude::FloatParam {
+        [&f.cutoff, &f.resonance, &f.drive, &f.aux][idx]
+    }
     VStack::new(cx, move |cx| {
         HStack::new(
             cx,
@@ -286,8 +298,16 @@ fn build_filter_aux_knob_cell(
                 UiData::params,
                 move |p| &p.filters[filter_idx].mode,
                 move |cx, param_data| {
-                    let title_lens =
-                        param_data.make_lens(|param| aux_label_for_mode(param.value()).to_string());
+                    let title_lens = param_data.make_lens(move |param| {
+                        let mode = param.value();
+                        if idx == 3 {
+                            aux_label_for_mode(mode)
+                        } else if mode == FilterModeParam::TalkWah {
+                            ["MOUTH", "SIZE", "BRIGHT"][idx]
+                        } else {
+                            ["CUTOFF", "RES", "DRIVE"][idx]
+                        }
+                    });
                     bold_label(cx, title_lens, "knob-title")
                         .width(Stretch(1.0))
                         .height(Pixels(14.0))
@@ -303,20 +323,30 @@ fn build_filter_aux_knob_cell(
         RotaryKnob::new_with_mod_formatter(
             cx,
             UiData::params,
-            move |p| &p.filters[filter_idx].aux,
+            move |p| pick(&p.filters[filter_idx], idx),
             false,
-            ModDestination::filter_aux(filter_idx),
+            [
+                ModDestination::filter_cutoff(filter_idx),
+                ModDestination::filter_res(filter_idx),
+                ModDestination::filter_drive(filter_idx),
+                ModDestination::filter_aux(filter_idx),
+            ][idx],
             mod_ui,
             0,
             Arc::new(move |norm, _mod_offset| {
                 let mode = p_tt.filters[filter_idx].mode.value();
-                if is_multi_mode_param(mode) {
-                    let hz = jishyn_dsp::filter::aux_to_freq2_hz(norm);
-                    format_freq_hz(hz)
+                if mode == FilterModeParam::TalkWah {
+                    format!("{:.0}%", norm * 100.)
+                } else if idx == 2 {
+                    format_filter_drive_value(
+                        mode.into(),
+                        norm,
+                        drive_db.as_ref().is_none_or(|f| f.load(Ordering::Relaxed)),
+                    )
+                } else if idx == 3 && is_multi_mode_param(mode) {
+                    format_freq_hz(jishyn_dsp::filter::aux_to_freq2_hz(norm))
                 } else {
-                    p_tt.filters[filter_idx]
-                        .aux
-                        .normalized_value_to_string(norm, true)
+                    pick(&p_tt.filters[filter_idx], idx).normalized_value_to_string(norm, true)
                 }
             }),
         )
@@ -402,63 +432,16 @@ pub(super) fn build_filter_panel(
             let params = params.clone();
             let mod_ui = mod_ui.clone();
             move |cx| {
-                build_flex_knob_cell_mod_dim(
-                    cx,
-                    UiData::params,
-                    move |p| &p.filters[filter_idx].cutoff,
-                    "CUTOFF",
-                    false,
-                    tokens::KNOB_FLT,
-                    ModDestination::filter_cutoff(filter_idx),
-                    mod_ui.clone(),
-                    0,
-                    params.clone(),
-                    filter_check,
-                );
-                build_flex_knob_cell_mod_dim(
-                    cx,
-                    UiData::params,
-                    move |p| &p.filters[filter_idx].resonance,
-                    "RES",
-                    false,
-                    tokens::KNOB_FLT,
-                    ModDestination::filter_res(filter_idx),
-                    mod_ui.clone(),
-                    0,
-                    params.clone(),
-                    filter_check,
-                );
-                let p_drv_fmt = params.clone();
-                let filter_drive_db_flag = cx
-                    .data::<UiData>()
-                    .map(|d| d.filter_drive_db_flag.clone());
-                build_flex_knob_cell_mod_dim_fmt(
-                    cx,
-                    UiData::params,
-                    move |p| &p.filters[filter_idx].drive,
-                    "DRIVE",
-                    false,
-                    tokens::KNOB_FLT,
-                    ModDestination::filter_drive(filter_idx),
-                    mod_ui.clone(),
-                    0,
-                    params.clone(),
-                    filter_check,
-                    Arc::new(move |norm, _off| {
-                        let mode = p_drv_fmt.filters[filter_idx].mode.value().into();
-                        let use_db = filter_drive_db_flag
-                            .as_ref()
-                            .is_none_or(|f| f.load(Ordering::Relaxed));
-                        format_filter_drive_value(mode, norm, use_db)
-                    }),
-                );
-                build_filter_aux_knob_cell(
-                    cx,
-                    filter_idx,
-                    params.clone(),
-                    mod_ui.clone(),
-                    tokens::KNOB_FLT,
-                );
+                for idx in 0..4 {
+                    build_filter_knob_cell(
+                        idx,
+                        cx,
+                        filter_idx,
+                        params.clone(),
+                        mod_ui.clone(),
+                        tokens::KNOB_FLT,
+                    );
+                }
             }
         })
         .col_between(Pixels(tokens::SPACE_SM))

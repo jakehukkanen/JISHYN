@@ -225,6 +225,18 @@ impl FilterSvfCore {
         let aux = params.aux.clamp(0.0, 1.0);
 
         match params.mode {
+            FilterMode::TalkWah => {
+                let bank = crate::fx::talk_wah::Formants::new(
+                    cutoff_hz_to_norm(self.smooth_cutoff_hz),
+                    res,
+                    kt_semi,
+                    0.5,
+                    sr,
+                );
+                let dry = [in_l, in_r];
+                let wet = bank.bank(&mut self.svfs, dry, 1.);
+                bank.finish(dry, wet, &mut self.prev_in, drive, aux)
+            }
             FilterMode::Lp
             | FilterMode::Bp
             | FilterMode::Hp

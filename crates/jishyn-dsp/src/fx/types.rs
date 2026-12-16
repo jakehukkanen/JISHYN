@@ -37,10 +37,11 @@ pub enum FxType {
     Flanger = 14,
     FreqShifter = 15,
     Convolution = 16,
+    TalkWah = 17,
 }
 
 impl FxType {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -58,6 +59,7 @@ impl FxType {
         Self::Flanger,
         Self::FreqShifter,
         Self::Convolution,
+        Self::TalkWah,
     ];
 
     #[inline]
@@ -79,6 +81,7 @@ impl FxType {
             14 => Self::Flanger,
             15 => Self::FreqShifter,
             16 => Self::Convolution,
+            17 => Self::TalkWah,
             _ => Self::Off,
         }
     }
@@ -102,6 +105,7 @@ impl FxType {
             Self::Flanger => "Flanger",
             Self::FreqShifter => "Freq Shift",
             Self::Convolution => "Convolution",
+            Self::TalkWah => "Talk-Wah",
         }
     }
 
@@ -124,6 +128,7 @@ impl FxType {
             Self::Flanger => "FLANG",
             Self::FreqShifter => "FSHFT",
             Self::Convolution => "CONV",
+            Self::TalkWah => "TALK",
         }
     }
 
@@ -224,6 +229,7 @@ pub struct FxSlotParams {
     pub freq_shift_keytrack: bool,
     /// Active bands (`[Low, Mid, High]`) routed through `Freq Shift` (default `[true, true, true]`).
     pub freq_shift_bands: [bool; 3],
+    pub talk_wah_bright: bool,
     /// Reverse loaded IR time-domain samples in `Convolution` (default `false`).
     pub conv_reverse: bool,
     /// Enable RMS auto-gain normalization in `Convolution` (default `true`).
@@ -256,6 +262,7 @@ impl Default for FxSlotParams {
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
             chorus_sync: false,
+            talk_wah_bright: false,
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
             conv_reverse: false,
@@ -313,6 +320,7 @@ impl FxSlotParams {
             FxType::Flanger => [0.35, 0.65, 0.45, 1.00],
             // Freq Shift: Coarse 0 Hz (0.50), Fine 0 Hz (0.50), Mix 100%, Low Xov 200 Hz (0.50)
             FxType::FreqShifter => [0.50, 0.50, 1.00, MB_XOVER_LOW_DEFAULT_NORM],
+            FxType::TalkWah => [0.66, 0.5, 1., 0.5],
             // Convolution: Size 100% (0.50), Decay 100% (1.00), Pre-Dly 0 ms (0.00), Mix 50% (0.50)
             FxType::Convolution => [
                 CONV_SIZE_DEFAULT_NORM,
@@ -346,6 +354,7 @@ impl FxSlotParams {
             FxType::Filter => [0.72, 1.0, 0.50, 0.50],
             // Freq Shift: High Xov ~2.5 kHz on P5
             FxType::FreqShifter => [MB_XOVER_HIGH_DEFAULT_NORM, 0.0, 0.0, 0.0],
+            FxType::TalkWah => [0.5, 0., 0., 0.],
             // Convolution EQ: Low Cut ~60 Hz (0.24), High Cut 20 kHz (1.0), Width 100% (0.50), IR Gain 0 dB (0.50)
             FxType::Convolution => [
                 CONV_LOW_CUT_DEFAULT_NORM,
@@ -393,6 +402,7 @@ impl FxSlotParams {
             clipper_dc_block: true,
             distortion_mode: DistortionMode::ClassicA,
             chorus_sync: false,
+            talk_wah_bright: false,
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
             conv_reverse: false,

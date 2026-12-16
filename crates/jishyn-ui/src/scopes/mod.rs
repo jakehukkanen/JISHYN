@@ -12,8 +12,8 @@ use crate::theme::{self, ThemePalette};
 pub mod fx_scopes;
 
 pub use fx_scopes::{
-    fx_accent_rgb, FxSlotScopeSnapshot, FxSlotVisualizer, MbBandScopeSnapshot,
-    MultibandXoverDragOverlay, MultibandXoverHost,
+    FxSlotScopeSnapshot, FxSlotVisualizer, MbBandScopeSnapshot, MultibandXoverDragOverlay,
+    MultibandXoverHost, fx_accent_rgb,
 };
 
 #[derive(Clone, Copy)]
@@ -63,7 +63,14 @@ impl ScopeFrame {
 
     #[inline]
     pub fn end(&self, canvas: &mut Canvas, pal: &ThemePalette) {
-        paint_scope_border(canvas, self.bounds, self.dpx, self.radius, pal, self.enabled);
+        paint_scope_border(
+            canvas,
+            self.bounds,
+            self.dpx,
+            self.radius,
+            pal,
+            self.enabled,
+        );
     }
 }
 
@@ -207,13 +214,7 @@ pub fn filter_freq_to_norm(freq_hz: f32) -> f32 {
 }
 
 #[inline]
-pub fn filter_db_to_raw_y(
-    db: f32,
-    inner_top: f32,
-    inner_h: f32,
-    db_min: f32,
-    db_max: f32,
-) -> f32 {
+pub fn filter_db_to_raw_y(db: f32, inner_top: f32, inner_h: f32, db_min: f32, db_max: f32) -> f32 {
     let span = (db_max - db_min).max(1.0);
     let norm = ((db - db_min) / span).min(1.0);
     inner_top + (1.0 - norm) * inner_h
@@ -279,17 +280,29 @@ pub fn paint_filter_response_curve(
     rgb: (u8, u8, u8),
     pal: &ThemePalette,
 ) {
+    let formants;
+    let markers = if params.mode == jishyn_dsp::FilterMode::TalkWah {
+        formants = jishyn_dsp::talk_wah_freqs_hz(
+            jishyn_dsp::filter::cutoff_hz_to_norm(params.cutoff_hz),
+            params.resonance,
+            0.,
+            48000.,
+        );
+        &formants[..]
+    } else {
+        std::slice::from_ref(&params.cutoff_hz)
+    };
     paint_filter_response_curve_with_eval(
         canvas,
         params.enabled,
-        params.cutoff_hz,
+        markers,
         ix,
         iy,
         iw,
         ih,
         db_min,
         db_max,
-        pts,
+        if markers.len() > 1 { 512 } else { pts },
         dpx,
         stroke_w,
         rgb,
@@ -302,7 +315,7 @@ pub fn paint_filter_response_curve(
 pub fn paint_filter_response_curve_with_eval<F>(
     canvas: &mut Canvas,
     enabled: bool,
-    cutoff_hz: f32,
+    markers: &[f32],
     ix: f32,
     iy: f32,
     iw: f32,
@@ -397,13 +410,15 @@ pub fn paint_filter_response_curve_with_eval<F>(
     curve_paint.set_line_width(stroke_w);
     canvas.stroke_path(&curve, &curve_paint);
 
-    let fc_x = ix + filter_freq_to_norm(cutoff_hz) * iw;
-    let fc_db = eval_db(cutoff_hz);
-    let fc_raw_y = filter_db_to_raw_y(fc_db, iy, ih, db_min, db_max);
-    if fc_raw_y < bottom - 1.0 * dpx {
-        let mut dot = vg::Path::new();
-        dot.circle(fc_x, fc_raw_y.max(iy), 2.6 * dpx);
-        canvas.fill_path(&dot, &vg::Paint::color(stroke_color));
+    for &cutoff_hz in markers {
+        let fc_x = ix + filter_freq_to_norm(cutoff_hz) * iw;
+        let fc_db = eval_db(cutoff_hz);
+        let fc_raw_y = filter_db_to_raw_y(fc_db, iy, ih, db_min, db_max);
+        if fc_raw_y < bottom - 1.0 * dpx {
+            let mut dot = vg::Path::new();
+            dot.circle(fc_x, fc_raw_y.max(iy), 2.6 * dpx);
+            canvas.fill_path(&dot, &vg::Paint::color(stroke_color));
+        }
     }
 }
 

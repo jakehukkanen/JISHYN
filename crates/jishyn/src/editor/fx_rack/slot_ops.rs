@@ -65,6 +65,7 @@ pub(crate) const FX_PICKER_RIGHT_COL: &[FxPickerCategory] = &[
         title: "FILTER & TONE",
         items: &[
             ("Filter", FxTypeParam::Filter),
+            ("Talk-Wah", FxTypeParam::TalkWah),
             ("Dispersion", FxTypeParam::Diopser),
             ("Tube Res.", FxTypeParam::TubeResonator),
         ],
@@ -99,6 +100,7 @@ struct SlotSnapshot {
     dist_m: DistortionModeParam,
     ch_sync: bool,
     fs_kt: bool,
+    talk_wah_bright: bool,
     fs_bands: [bool; 3],
     conv_rev: bool,
     conv_norm: bool,
@@ -128,6 +130,7 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         clip_dc: s.clipper_dc_block.value(),
         dist_m: s.distortion_mode.value(),
         ch_sync: s.chorus_sync.value(),
+        talk_wah_bright: s.talk_wah_bright.value(),
         fs_kt: s.freq_shift_keytrack.value(),
         fs_bands: [
             s.freq_shift_low.value(),
@@ -242,6 +245,9 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.begin_set_parameter(&s.freq_shift_keytrack);
     setter.set_parameter(&s.freq_shift_keytrack, snap.fs_kt);
     setter.end_set_parameter(&s.freq_shift_keytrack);
+    setter.begin_set_parameter(&s.talk_wah_bright);
+    setter.set_parameter(&s.talk_wah_bright, snap.talk_wah_bright);
+    setter.end_set_parameter(&s.talk_wah_bright);
 
     for (p, v) in [
         (&s.freq_shift_low, snap.fs_bands[0]),
@@ -342,6 +348,9 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.freq_shift_keytrack);
     setter.set_parameter(&slot.freq_shift_keytrack, false);
     setter.end_set_parameter(&slot.freq_shift_keytrack);
+    setter.begin_set_parameter(&slot.talk_wah_bright);
+    setter.set_parameter(&slot.talk_wah_bright, false);
+    setter.end_set_parameter(&slot.talk_wah_bright);
     for p in [
         &slot.freq_shift_low,
         &slot.freq_shift_mid,

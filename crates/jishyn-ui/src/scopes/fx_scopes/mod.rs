@@ -65,6 +65,7 @@ pub struct FxSlotScopeSnapshot {
     pub freq_shift_keytrack: bool,
     /// Active bands (`[Low, Mid, High]`) for `FreqShifter` scope display.
     pub freq_shift_bands: [bool; 3],
+    pub talk_wah_bright: bool,
     /// Whether an impulse response is currently loaded for `Convolution`.
     pub conv_has_ir: bool,
     /// Prepared impulse duration in seconds for `Convolution`.
@@ -96,6 +97,7 @@ impl Default for FxSlotScopeSnapshot {
             post: [0.0; FX_SCOPE_LEN],
             activity: 0.0,
             ott_band_deltas: [0.0; 3],
+            talk_wah_bright: false,
             freq_shift_keytrack: false,
             freq_shift_bands: [true, true, true],
             conv_has_ir: false,
@@ -123,6 +125,7 @@ pub fn fx_accent_rgb(fx_type: FxType) -> (u8, u8, u8) {
         FxType::Limiter => (255, 122, 89),
         FxType::MultibandDist => (255, 108, 72),
         FxType::Flanger => (156, 168, 255),
+        FxType::TalkWah => (238, 128, 188),
         FxType::FreqShifter => (116, 214, 245),
         FxType::Convolution => (164, 178, 255),
     }
@@ -182,6 +185,7 @@ impl View for FxSlotVisualizer {
             FxType::JSatClipper => paint_clipper_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Limiter => paint_limiter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::MultibandDist => paint_multiband_dist_scope(canvas, bounds, dpx, &snap, &pal),
+            FxType::TalkWah => paint_talk_wah_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::FreqShifter => paint_freq_shifter_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Flanger => paint_flanger_scope(canvas, bounds, dpx, &snap, &pal),
             FxType::Filter => paint_filter_scope(canvas, bounds, dpx, &snap, &pal),
@@ -194,11 +198,7 @@ impl View for FxSlotVisualizer {
                 let font = ensure_canvas_bold_font(canvas, &self.bold_font);
                 paint_convolution_scope(canvas, bounds, dpx, &snap, &pal, font);
             }
-            FxType::Off
-            | FxType::Utility
-            | FxType::Chorus
-            | FxType::Delay
-            | FxType::Reverb => {}
+            FxType::Off | FxType::Utility | FxType::Chorus | FxType::Delay | FxType::Reverb => {}
         }
     }
 }

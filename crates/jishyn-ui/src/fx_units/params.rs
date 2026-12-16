@@ -243,6 +243,8 @@ pub enum FilterModeParam {
     PeakPeak,
     #[name = "Notch + Notch"]
     NotchNotch,
+    #[name = "Talk-Wah"]
+    TalkWah,
 }
 
 impl From<FilterModeParam> for FilterMode {
@@ -263,6 +265,7 @@ impl From<FilterModeParam> for FilterMode {
             FilterModeParam::Bandreject => FilterMode::Bandreject,
             FilterModeParam::PeakPeak => FilterMode::PeakPeak,
             FilterModeParam::NotchNotch => FilterMode::NotchNotch,
+            FilterModeParam::TalkWah => FilterMode::TalkWah,
         }
     }
 }
@@ -277,6 +280,7 @@ pub const FX_FILTER_MODE_ITEMS: &[(&str, FilterModeParam)] = &[
     ("Scream", FilterModeParam::Scream),
     ("Daft", FilterModeParam::Daft),
     ("Comb", FilterModeParam::Comb),
+    ("Talk-Wah", FilterModeParam::TalkWah),
     ("LP + Peak", FilterModeParam::LpPeak),
     ("LP + Notch", FilterModeParam::LpNotch),
     ("HP + Peak", FilterModeParam::HpPeak),
@@ -303,6 +307,7 @@ pub const FX_FILTER_MODE_CATEGORIES: &[EnumDropdownCategory<FilterModeParam>] = 
             ("Scream", FilterModeParam::Scream),
             ("Daft", FilterModeParam::Daft),
             ("Comb", FilterModeParam::Comb),
+            ("Talk-Wah", FilterModeParam::TalkWah),
         ],
     },
     EnumDropdownCategory {
@@ -391,7 +396,7 @@ mod tests {
 
     #[test]
     fn filter_categories_complete_and_ordered() {
-        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 15);
+        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 16);
     }
 
     #[test]
