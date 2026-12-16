@@ -23,6 +23,7 @@ pub(crate) fn pick_impulses_dir(ui: &UiData) {
 pub(crate) fn clear_impulses_dir(ui: &mut UiData) {
     let mut cfg = crate::presets::JishynConfig::load();
     cfg.impulses_dir = None;
+    cfg.folders_initialized = true;
     let _ = cfg.save();
     ui.impulses_dir_display = "(Not Set)".to_string();
     ui.mod_ui.set_expanded_ir_folder(None);

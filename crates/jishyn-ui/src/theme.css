@@ -1150,6 +1150,12 @@ scrollview:checked > scrollbar:active .thumb {
   font-weight: bold;
 }
 
+.setting-scope-note {
+  color: #a8998a;
+  font-size: 9.5;
+  font-weight: normal;
+}
+
 .setting-desc {
   color: #a8998a;
   font-size: 10.5;

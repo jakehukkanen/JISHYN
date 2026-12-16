@@ -8,16 +8,13 @@ use std::sync::Arc;
 use jishyn_dsp::FxType;
 use nih_plug::prelude::{BoolParam, Editor, GuiContext, IntParam};
 use nih_plug_vizia::vizia::prelude::*;
-use nih_plug_vizia::{create_vizia_editor, ViziaState, ViziaTheming};
+use nih_plug_vizia::{ViziaState, ViziaTheming, create_vizia_editor};
 use serde::{Deserialize, Serialize};
 
 use crate::controls::{
-    bold_label, build_dropdown_trigger_labels, build_inline_pill_cell, build_ui_scale_picker,
-    GearIcon, ScrollDropdown,
+    GearIcon, bold_label, build_inline_pill_cell, build_theme_picker, build_ui_scale_picker,
 };
-use crate::shell::{
-    build_tooltip_overlay, notify_baseview_resize_macos, UiKitEvent, UiShellState,
-};
+use crate::shell::{UiKitEvent, UiShellState, build_tooltip_overlay, notify_baseview_resize_macos};
 use crate::theme::{self, ThemePalette};
 use crate::tokens;
 use crate::widgets::LedToggleSwitch;
@@ -143,62 +140,6 @@ pub struct StandaloneFxHeaderSpec {
     pub fx_type: FxType,
 }
 
-fn build_theme_picker(cx: &mut Context) -> Handle<'_, ScrollDropdown> {
-    ScrollDropdown::new(
-        cx,
-        move |cx, delta| {
-            let themes = theme::load_all_themes();
-            if themes.is_empty() {
-                return;
-            }
-            let cur = UiShellState::theme_name.get(cx);
-            let pos = themes
-                .iter()
-                .position(|t| t.name.eq_ignore_ascii_case(&cur))
-                .unwrap_or(0);
-            let next = (pos as isize + delta).rem_euclid(themes.len() as isize) as usize;
-            cx.emit(UiKitEvent::SelectTheme(themes[next].name.clone()));
-        },
-        |cx| {
-            Dropdown::new(
-                cx,
-                |cx| {
-                    HStack::new(cx, move |cx| {
-                        build_dropdown_trigger_labels(cx, UiShellState::theme_name);
-                    })
-                    .width(Stretch(1.0))
-                    .height(Stretch(1.0))
-                    .child_top(Pixels(0.0))
-                    .child_bottom(Pixels(0.0))
-                    .overflow(Overflow::Hidden)
-                },
-                |cx| {
-                    Binding::new(cx, UiShellState::themes_rev, |cx, _| {
-                        let themes = theme::load_all_themes();
-                        ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
-                            VStack::new(cx, move |cx| {
-                                for pal in &themes {
-                                    let name = pal.name.clone();
-                                    bold_label(cx, &pal.name, "dropdown-item").on_press(
-                                        move |cx| {
-                                            cx.emit(UiKitEvent::SelectTheme(name.clone()));
-                                            cx.emit(PopupEvent::Close);
-                                        },
-                                    );
-                                }
-                            })
-                            .class("dropdown-scroll-content");
-                        })
-                        .class("dropdown-scroll-compact");
-                    });
-                },
-            )
-        },
-    )
-    .width(Stretch(1.0))
-    .height(Pixels(tokens::CONTROL_H))
-}
-
 fn build_settings_card_body(cx: &mut Context) {
     VStack::new(cx, |cx| {
         // Card header strip
@@ -219,7 +160,9 @@ fn build_settings_card_body(cx: &mut Context) {
                 bold_label(cx, "THEME", "mini-label")
                     .width(Stretch(1.0))
                     .height(Pixels(14.0));
-                build_theme_picker(cx);
+                build_theme_picker(cx)
+                    .width(Stretch(1.0))
+                    .height(Pixels(tokens::CONTROL_H));
             })
             .row_between(Pixels(tokens::SPACE_XS))
             .width(Stretch(1.0))
@@ -466,58 +409,61 @@ where
     #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id_ui = parent_window_id.clone();
 
-    let editor = create_vizia_editor(editor_state, ViziaTheming::Builtin, move |cx, gui_context| {
-        #[cfg(target_os = "linux")]
-        crate::editor_window::install_cursor(cx, &parent_window_id_ui);
-        let cfg = StandaloneFxConfig::load();
-        let initial_scale_pct = cfg.ui_scale.clamp(85, 200);
-        let initial_theme = theme::find_theme_by_name(&cfg.theme);
-        build_ui(cx, gui_context, initial_theme, initial_scale_pct);
+    let editor = create_vizia_editor(
+        editor_state,
+        ViziaTheming::Builtin,
+        move |cx, gui_context| {
+            #[cfg(target_os = "linux")]
+            crate::editor_window::install_cursor(cx, &parent_window_id_ui);
+            let cfg = StandaloneFxConfig::load();
+            let initial_scale_pct = cfg.ui_scale.clamp(85, 200);
+            let initial_theme = theme::find_theme_by_name(&cfg.theme);
+            build_ui(cx, gui_context, initial_theme, initial_scale_pct);
 
-        #[cfg(feature = "ui-inspector")]
-        {
-            let client = Arc::new(std::sync::Mutex::new(
-                crate::inspector::InspectorClient::new(
-                    "com.jakehukkanen.jishyn.standalone-fx",
-                    parent_window_id_ui.clone(),
-                ),
-            ));
-            StandaloneInspectorModel {
-                client: client.clone(),
-            }
-            .build(cx);
-            let client_bind = client;
-            Binding::new(
-                cx,
-                StandaloneInspectorModel::client.map(|c| {
-                    c.lock().map(|mut insp| insp.poll_requests()).unwrap_or(0)
-                }),
-                move |cx, _| {
-                    let (reqs, win_id) = match client_bind.lock() {
-                        Ok(mut insp) => (insp.take_pending_requests(), insp.parent_window_id()),
-                        Err(_) => return,
-                    };
-                    if reqs.is_empty() {
-                        return;
-                    }
-                    let empty_params = std::collections::HashMap::new();
-                    let snap = crate::inspector::dump_vizia_tree(
-                        cx,
+            #[cfg(feature = "ui-inspector")]
+            {
+                let client = Arc::new(std::sync::Mutex::new(
+                    crate::inspector::InspectorClient::new(
                         "com.jakehukkanen.jishyn.standalone-fx",
-                        win_id,
-                        &empty_params,
-                        &|_, _| None,
-                        Vec::new(),
-                    );
-                    if let Ok(mut insp) = client_bind.lock() {
-                        for req_id in reqs {
-                            insp.send_snapshot(req_id, snap.clone());
+                        parent_window_id_ui.clone(),
+                    ),
+                ));
+                StandaloneInspectorModel {
+                    client: client.clone(),
+                }
+                .build(cx);
+                let client_bind = client;
+                Binding::new(
+                    cx,
+                    StandaloneInspectorModel::client
+                        .map(|c| c.lock().map(|mut insp| insp.poll_requests()).unwrap_or(0)),
+                    move |cx, _| {
+                        let (reqs, win_id) = match client_bind.lock() {
+                            Ok(mut insp) => (insp.take_pending_requests(), insp.parent_window_id()),
+                            Err(_) => return,
+                        };
+                        if reqs.is_empty() {
+                            return;
                         }
-                    }
-                },
-            );
-        }
-    });
+                        let empty_params = std::collections::HashMap::new();
+                        let snap = crate::inspector::dump_vizia_tree(
+                            cx,
+                            "com.jakehukkanen.jishyn.standalone-fx",
+                            win_id,
+                            &empty_params,
+                            &|_, _| None,
+                            Vec::new(),
+                        );
+                        if let Ok(mut insp) = client_bind.lock() {
+                            for req_id in reqs {
+                                insp.send_snapshot(req_id, snap.clone());
+                            }
+                        }
+                    },
+                );
+            }
+        },
+    );
 
     #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let editor = crate::editor_window::wrap_editor(editor, parent_window_id);

@@ -5,13 +5,13 @@ use std::sync::Arc;
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    self, bold_label, build_dropdown_trigger_labels, build_header_knob_cell,
-    build_ui_scale_dropdown, ArrowButton, ArrowDir, GearIcon,
+    self, ArrowButton, ArrowDir, GearIcon, bold_label, build_dropdown_trigger_labels,
+    build_header_knob_cell, build_ui_scale_dropdown,
 };
 use super::fx_scopes;
 use super::mod_bar::ModUiState;
 use super::scope;
-use super::{tokens, MainViewMode, UiData, UiEvent};
+use super::{MainViewMode, UiData, UiEvent, tokens};
 
 pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
     HStack::new(cx, move |cx| {
@@ -45,16 +45,14 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             .width(Pixels(56.0))
             .height(Pixels(24.0));
 
-            Button::new(
+            let _settings = Button::new(
                 cx,
                 |cx| cx.emit(UiEvent::SelectViewMode(MainViewMode::Settings)),
                 |cx| {
-                    GearIcon::with_radius(cx, UiData::gear_radius, |cx| {
-                        UiData::gear_radius.get(cx).clamp(0.10, 0.60)
-                    })
-                    .class("view-switch-label")
-                    .width(Stretch(1.0))
-                    .height(Stretch(1.0))
+                    GearIcon::with_fixed_radius(cx, 0.32)
+                        .class("view-switch-label")
+                        .width(Stretch(1.0))
+                        .height(Stretch(1.0))
                 },
             )
             .class("view-switch-btn")
@@ -62,6 +60,8 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             .width(Pixels(36.0))
             .height(Pixels(24.0))
             .child_space(Pixels(0.0));
+            #[cfg(feature = "ui-inspector")]
+            let _ = _settings.name("view_settings_btn");
         })
         .class("view-switch-group")
         .col_between(Pixels(3.0))
@@ -72,11 +72,12 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
 
         // Preset management bar: < [Preset v] > INIT SAVE LOAD
         HStack::new(cx, |cx| {
-            let prev_btn = ArrowButton::new(cx, |cx| cx.emit(UiEvent::StepPreset(-1)), ArrowDir::Left)
-                .class("preset-btn")
-                .class("preset-btn-label")
-                .width(Pixels(20.0))
-                .height(Pixels(22.0));
+            let prev_btn =
+                ArrowButton::new(cx, |cx| cx.emit(UiEvent::StepPreset(-1)), ArrowDir::Left)
+                    .class("preset-btn")
+                    .class("preset-btn-label")
+                    .width(Pixels(20.0))
+                    .height(Pixels(22.0));
             #[cfg(feature = "ui-inspector")]
             let _ = prev_btn.name("preset_prev_btn");
             #[cfg(not(feature = "ui-inspector"))]
@@ -135,11 +136,12 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             #[cfg(not(feature = "ui-inspector"))]
             let _ = preset_dd;
 
-            let next_btn = ArrowButton::new(cx, |cx| cx.emit(UiEvent::StepPreset(1)), ArrowDir::Right)
-                .class("preset-btn")
-                .class("preset-btn-label")
-                .width(Pixels(20.0))
-                .height(Pixels(22.0));
+            let next_btn =
+                ArrowButton::new(cx, |cx| cx.emit(UiEvent::StepPreset(1)), ArrowDir::Right)
+                    .class("preset-btn")
+                    .class("preset-btn-label")
+                    .width(Pixels(20.0))
+                    .height(Pixels(22.0));
             #[cfg(feature = "ui-inspector")]
             let _ = next_btn.name("preset_next_btn");
             #[cfg(not(feature = "ui-inspector"))]
@@ -188,23 +190,17 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
         HStack::new(cx, move |cx| {
             build_ui_scale_dropdown(cx);
 
-            build_header_knob_cell(
-                cx,
-                UiData::params,
-                |p| &p.master_volume_db,
-                "MASTER",
-                false,
-            );
+            build_header_knob_cell(cx, UiData::params, |p| &p.master_volume_db, "MASTER", false);
 
             fx_scopes::MasterScope::new(
                 cx,
                 mod_ui_hdr.params.clone(),
                 mod_ui_hdr.telemetry.clone(),
             )
-                .width(Pixels(64.0))
-                .height(Pixels(34.0))
-                .top(Stretch(1.0))
-                .bottom(Stretch(1.0));
+            .width(Pixels(64.0))
+            .height(Pixels(34.0))
+            .top(Stretch(1.0))
+            .bottom(Stretch(1.0));
 
             scope::MasterMeter::new(cx, mod_ui_hdr.telemetry.clone())
                 .width(Pixels(20.0))
@@ -227,4 +223,3 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
     .child_top(Stretch(1.0))
     .child_bottom(Stretch(1.0));
 }
-

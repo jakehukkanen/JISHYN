@@ -12,10 +12,6 @@ fn default_ui_scale() -> u32 {
     100
 }
 
-fn default_gear_radius() -> f32 {
-    0.32
-}
-
 fn default_true() -> bool {
     true
 }
@@ -32,8 +28,8 @@ pub struct JishynConfig {
     pub theme: String,
     #[serde(default = "default_ui_scale")]
     pub ui_scale: u32,
-    #[serde(default = "default_gear_radius")]
-    pub gear_radius: f32,
+    #[serde(default)]
+    pub folders_initialized: bool,
     #[serde(default)]
     pub show_osc_wt_tab: bool,
     #[serde(default = "default_true")]
@@ -50,7 +46,7 @@ impl Default for JishynConfig {
             impulses_dir: None,
             theme: default_theme_name(),
             ui_scale: default_ui_scale(),
-            gear_radius: default_gear_radius(),
+            folders_initialized: false,
             show_osc_wt_tab: false,
             filter_drive_db: true,
             osc_warp_drive_db: false,
@@ -59,6 +55,78 @@ impl Default for JishynConfig {
 }
 
 impl JishynConfig {
+    pub fn default_content_root() -> Option<PathBuf> {
+        #[cfg(target_os = "windows")]
+        let home = std::env::var_os("USERPROFILE");
+        #[cfg(not(target_os = "windows"))]
+        let home = std::env::var_os("HOME");
+        let root = home
+            .filter(|h| !h.is_empty())
+            .map(|h| PathBuf::from(h).join("Documents").join("JISHYN"));
+        #[cfg(target_os = "windows")]
+        let root = root.or_else(|| {
+            std::env::var_os("APPDATA")
+                .filter(|p| !p.is_empty())
+                .map(|p| PathBuf::from(p).join("jishyn"))
+        });
+        root
+    }
+
+    pub fn default_presets_dir() -> Option<PathBuf> {
+        Self::default_content_root().map(|root| root.join("Presets"))
+    }
+
+    pub fn default_wavetables_dir() -> Option<PathBuf> {
+        Self::default_content_root().map(|root| root.join("Wavetables"))
+    }
+
+    pub fn default_impulses_dir() -> Option<PathBuf> {
+        Self::default_content_root().map(|root| root.join("Impulses"))
+    }
+
+    pub fn ensure_default_folders(&mut self) -> bool {
+        Self::default_content_root().is_some_and(|root| self.ensure_default_folders_in(&root))
+    }
+
+    fn ensure_default_folders_in(&mut self, root: &Path) -> bool {
+        if self.folders_initialized {
+            return false;
+        }
+        self.populate_folders(root, false)
+    }
+
+    pub fn reset_default_folders(&mut self) -> bool {
+        Self::default_content_root().is_some_and(|root| self.reset_default_folders_in(&root))
+    }
+
+    fn reset_default_folders_in(&mut self, root: &Path) -> bool {
+        self.populate_folders(root, true)
+    }
+
+    fn populate_folders(&mut self, root: &Path, reset: bool) -> bool {
+        let mut changed = false;
+        for (slot, name) in [
+            (&mut self.presets_dir, "Presets"),
+            (&mut self.wavetables_dir, "Wavetables"),
+            (&mut self.impulses_dir, "Impulses"),
+        ] {
+            let missing = slot.as_deref().is_none_or(|s| s.trim().is_empty());
+            if !reset && !missing {
+                continue;
+            }
+            let path = root.join(name);
+            if std::fs::create_dir_all(&path).is_ok() {
+                *slot = Some(path.to_string_lossy().into_owned());
+            } else if missing {
+                // Keep any working custom path if a reset fails.
+                *slot = None;
+            }
+            changed = true;
+        }
+        self.folders_initialized |= changed;
+        changed
+    }
+
     #[allow(dead_code)]
     pub fn themes_dir() -> Option<PathBuf> {
         jishyn_ui::theme::themes_dir()
@@ -281,5 +349,126 @@ mod tests {
         assert!(!cfg.show_osc_wt_tab);
         assert!(cfg.filter_drive_db);
         assert!(!cfg.osc_warp_drive_db);
+    }
+
+    fn with_root(test: impl FnOnce(&Path)) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "jishyn-{}-{}-{}",
+            NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        test(&root);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn assert_defaults(cfg: &JishynConfig, root: &Path) {
+        assert!(cfg.folders_initialized);
+        for (dir, name) in [
+            (&cfg.presets_dir, "Presets"),
+            (&cfg.wavetables_dir, "Wavetables"),
+            (&cfg.impulses_dir, "Impulses"),
+        ] {
+            assert_eq!(dir.as_deref(), root.join(name).to_str());
+            assert!(root.join(name).is_dir());
+        }
+    }
+
+    #[test]
+    fn config_deserialization_ignores_legacy_gear_radius_and_defaults_folders_initialized_false() {
+        let cfg: JishynConfig = serde_json::from_str(r#"{"gear_radius":0.32}"#).unwrap();
+        assert_eq!(cfg, JishynConfig::default());
+        assert!(!cfg.folders_initialized);
+    }
+
+    #[test]
+    fn ensure_default_folders_creates_all_three_on_fresh_config() {
+        with_root(|root| {
+            let mut cfg = JishynConfig::default();
+            assert!(cfg.ensure_default_folders_in(root));
+            assert_defaults(&cfg, root);
+        });
+    }
+
+    #[test]
+    fn ensure_default_folders_preserves_existing_custom_dirs_and_fills_missing() {
+        with_root(|root| {
+            let mut cfg = JishynConfig {
+                presets_dir: Some("custom".into()),
+                ..Default::default()
+            };
+            assert!(cfg.ensure_default_folders_in(root));
+            assert!(cfg.folders_initialized);
+            assert_eq!(cfg.presets_dir.as_deref(), Some("custom"));
+            assert!(!root.join("Presets").exists());
+            assert_eq!(
+                cfg.wavetables_dir.as_deref(),
+                root.join("Wavetables").to_str()
+            );
+            assert_eq!(cfg.impulses_dir.as_deref(), root.join("Impulses").to_str());
+            assert!(root.join("Wavetables").is_dir() && root.join("Impulses").is_dir());
+        });
+    }
+
+    #[test]
+    fn ensure_default_folders_noop_when_all_dirs_already_configured() {
+        with_root(|root| {
+            let mut cfg = JishynConfig {
+                presets_dir: Some("p".into()),
+                wavetables_dir: Some("w".into()),
+                impulses_dir: Some("i".into()),
+                ..Default::default()
+            };
+            let original = cfg.clone();
+            assert!(!cfg.ensure_default_folders_in(root));
+            assert_eq!(cfg, original);
+            assert_eq!(root.read_dir().unwrap().count(), 0);
+        });
+    }
+
+    #[test]
+    fn ensure_default_folders_respects_cleared_dirs_once_initialized() {
+        with_root(|root| {
+            let mut cfg = JishynConfig {
+                folders_initialized: true,
+                ..Default::default()
+            };
+            assert!(!cfg.ensure_default_folders_in(root));
+            assert_eq!(cfg.presets_dir, None);
+            assert_eq!(root.read_dir().unwrap().count(), 0);
+        });
+    }
+
+    #[test]
+    fn reset_default_folders_recreates_and_overwrites_all_three() {
+        with_root(|root| {
+            let mut cfg = JishynConfig {
+                folders_initialized: true,
+                presets_dir: Some("custom".into()),
+                ..Default::default()
+            };
+            assert!(cfg.reset_default_folders_in(root));
+            assert_defaults(&cfg, root);
+        });
+    }
+
+    #[test]
+    fn creation_failure_leaves_blank_slot_unset_and_continues() {
+        with_root(|root| {
+            std::fs::write(root.join("Presets"), "").unwrap();
+            let mut cfg = JishynConfig {
+                presets_dir: Some("  ".into()),
+                ..Default::default()
+            };
+            assert!(cfg.ensure_default_folders_in(root));
+            assert_eq!(cfg.presets_dir, None);
+            assert!(cfg.folders_initialized && root.join("Impulses").is_dir());
+        });
     }
 }

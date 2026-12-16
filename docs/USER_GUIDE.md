@@ -8,7 +8,7 @@ Welcome to **JISHYN**, a 64-voice polyphonic wavetable synthesizer VST3 and CLAP
 - **View Switcher (`MAIN | MATRIX | ⚙`):**
   - `MAIN`: Full 3-Wing synth chassis (Oscillators & Noise, Dual Filters, Insert 1/2, Center Stage Tabs, Permanent Macro & Source Dock, and 3-Lane `BUS A | BUS B | BUS C` FX Rack on one screen).
   - `MATRIX`: Full 32-slot interactive Modulation Matrix.
-  - `⚙` (Settings): UI Theme, Engine Quality (`Dirty` / `Clean`), `DC Blocker`, `Safety Limiter`, `MODSEQ SWING`, `GEAR SIZE` (`0.10–0.60`), and Presets/Wavetables directories.
+  - `⚙` (Settings) groups patch DSP controls, global display preferences and file directories. See Section 6.
     - > **Note on `0 dBFS` Headroom & `DC Blocker`:** The `~2.5 Hz` `DC Blocker` runs **after** the Master FX Rack and `MASTER` gain. Even with a `Limiter` or `Clipper` set to `0.0 dB` ceiling at the end of a bus, highpass phase-tilt on flat-topped or asymmetric waveforms can push output above `0.0 dBFS` unless `Safety Limiter` is enabled (or `DC Blocker` is disabled).
 - **Presets (`< [Preset v] > INIT SAVE LOAD`):**
   - Click the preset dropdown to browse `.json` presets organized into collapsible subfolder categories.
@@ -90,11 +90,18 @@ Welcome to **JISHYN**, a 64-voice polyphonic wavetable synthesizer VST3 and CLAP
 ---
 
 ## 6. Settings & Configuration Persistence
-- Preferences (`presets_dir`, `wavetables_dir`, `theme`, `ui_scale`) are saved automatically to:
+- **Engine & Patch DSP** saves Engine Quality (`Dirty` or `Clean`), DC Blocker, Safety Limiter and MODSEQ Swing with the preset and DAW project.
+- **Interface & Display** lets you scroll through themes, show the oscillator WT scope tab and choose percentage or dB readouts independently for filter drive and oscillator warp drive.
+- **File Directories** points the preset, wavetable and impulse browsers to your content. When you first open the JISHYN editor, it creates missing folders under `~/Documents/JISHYN` (`%USERPROFILE%\Documents\JISHYN` on Windows). Existing custom paths stay in place.
+  - **Presets Directory** defaults to `Presets` for JSON patches.
+  - **Wavetables Directory** defaults to `Wavetables` for WAV tables.
+  - **Impulses Directory** defaults to `Impulses` for WAV impulse responses. J-Convolution uses this path unless it has its own override.
+  - **Browse...** selects a folder. **Clear** keeps it unset across restarts. **Reset to Defaults** restores all three default paths and recreates missing folders without moving or deleting files. **Rescan Directories** refreshes the browsers after you add files.
+- Global display preferences, UI scale and paths are saved automatically to:
   - **macOS:** `~/Library/Application Support/jishyn/config.json`
   - **Windows:** `%APPDATA%\jishyn\config.json`
   - **Linux:** `~/.config/jishyn/config.json`
-- Custom `.json` themes placed in `<config_dir>/themes/` are scanned on startup and via `Rescan` in the Settings view.
+- Custom `.json` themes placed in `<config_dir>/themes/` are scanned on startup and via `Rescan Directories` in the Settings view.
 - **Experimental (`MODSEQ SWING`):** Disabled by default for straight step modulation. When enabled in Settings, applies alternating step-phase tension warping (`-0.4 / 0.0 / ...`) to `MODSEQ` sequences and preserves per-step tension when stamping.
 
 ---
