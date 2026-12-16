@@ -165,6 +165,7 @@ pub fn conv_slot_key(bus_idx: usize, slot_idx: usize) -> String {
 pub struct JishynPluginParams {
     #[persist = "editor-state"]
     pub editor_state: Arc<ViziaState>,
+    pub(crate) scope_rate: jishyn_ui::scopes::ScopeSampleRate,
 
     #[persist = "wavetable_paths"]
     pub wavetable_paths: Arc<Mutex<[String; 4]>>,
@@ -385,6 +386,7 @@ impl Default for JishynPluginParams {
         let preset_has_baseline = Arc::new(AtomicBool::new(false));
         Self {
             editor_state: editor::default_state(),
+            scope_rate: Default::default(),
             wavetable_paths: Arc::new(Mutex::new([
                 String::new(),
                 String::new(),

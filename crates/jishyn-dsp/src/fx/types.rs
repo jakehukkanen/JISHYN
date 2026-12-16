@@ -211,6 +211,7 @@ pub struct FxSlotParams {
     pub diopser_stages: u8,
     /// `0..=5` index into `PHASER_POLE_COUNTS` (`[2, 4, 6, 8, 12, 16]`, default `2` -> `6` poles).
     pub phaser_poles: u8,
+    pub phaser_invert: bool,
     /// Enable the pre-resonator softening bandpass filter in `TUBE RES.` (default `true`).
     pub tube_res_filter_enabled: bool,
     /// Enable 32-sample stepped ("Dirty") Pitch LFO in `TUBE RES.` (default `true`).
@@ -258,6 +259,7 @@ impl Default for FxSlotParams {
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,
             phaser_poles: 2,
+            phaser_invert: false,
             tube_res_filter_enabled: true,
             tube_res_dirty_lfo: true,
             utility_inv_l: false,
@@ -398,6 +400,7 @@ impl FxSlotParams {
             filter_slope: FxFilterSlope::Db12,
             diopser_stages: 2,
             phaser_poles: 2,
+            phaser_invert: false,
             tube_res_filter_enabled: true,
             tube_res_dirty_lfo: true,
             utility_inv_l: false,

@@ -176,6 +176,9 @@ pub(super) fn build_fx_unit_body(
                         fn enabled<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
                             &p.fx_bus_slots(self.bus_idx)[self.slot_idx].enabled
                         }
+                        fn invert<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].phaser_invert
+                        }
                         fn poles<'a>(
                             &self,
                             p: &'a JishynPluginParams,

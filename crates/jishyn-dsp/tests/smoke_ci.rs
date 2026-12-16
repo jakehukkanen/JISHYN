@@ -97,7 +97,7 @@ fn torture_all_filter_modes_and_slopes_across_sample_rates() {
         FilterSlope::Db48,
     ];
 
-    for mode_idx in 0..=14 {
+    for mode_idx in 0..=FilterMode::PhaserNeg as usize {
         let mode = FilterMode::from_index(mode_idx);
         for &slope in &slopes {
             let mut rms_44k = 0.0_f32;

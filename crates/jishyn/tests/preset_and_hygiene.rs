@@ -1201,3 +1201,32 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
         "Combined always_on rule payload is {always_on_total} bytes (limit {MAX_ALWAYS_ON_TOTAL_BYTES} bytes). Keep always-on context minimal."
     );
 }
+
+#[test]
+fn pre_phaser_presets_keep_filter_modes_and_disable_inversion() {
+    for fixture in ["legacy_v1.json", "current_v2.json"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+        let mut patch = JishynPatch::load_from_file(&path).unwrap();
+        if patch.version == 1 {
+            patch.params.insert("flt_mode_1".into(), 1.0);
+            patch.params.insert("fx_flt_m_1".into(), 11.0 / 14.0);
+        } else {
+            patch.enum_names.insert("fx_flt_m_1".into(), "Talk-Wah".into());
+        }
+        let params = Arc::new(JishynPluginParams::default());
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui_ctx: Arc<dyn GuiContext> = rec.clone();
+        patch.apply(&params, &gui_ctx, &Arc::new(WavetableBank::new()));
+
+        let (voice, slot) = if patch.version == 1 {
+            ("Notch + Notch", "Peak")
+        } else {
+            ("Scream", "Talk-Wah")
+        };
+        assert_eq!(rec.written_label(&params, "flt_mode_1"), voice);
+        assert_eq!(rec.written_label(&params, "fx_flt_m_1"), slot);
+        for id in ["fx_ph_inv_1", "bus_b_fx_ph_inv_1", "bus_c_fx_ph_inv_1"] {
+            assert_eq!(rec.written_norm(&params, id), 0.0);
+        }
+    }
+}

@@ -306,3 +306,29 @@ fn talk_wah_rack_and_voice_zero_alloc() {
         }
     });
 }
+
+#[test]
+fn phaser_filter_and_fx_polarity_zero_alloc() {
+    use jishyn_dsp::{FilterParams, FilterState, fx::modulation::PhaserStereo};
+
+    let mut filter = FilterState::new(1200.0);
+    let mut fx = PhaserStereo::new(48_000.0);
+    let mut params = FilterParams {
+        cutoff_hz: 1200.0,
+        slope: FilterSlope::Db48,
+        resonance: 0.9,
+        ..FilterParams::default_filter_1()
+    };
+    let p = FxSlotParams::default_params_for_type(FxType::Phaser);
+    let eq = FxSlotParams::default_eq_params_for_type(FxType::Phaser);
+    assert_no_alloc(|| {
+        for mode in [FilterMode::PhaserPos, FilterMode::PhaserNeg] {
+            params.mode = mode;
+            for i in 0..1024 {
+                let (l, r) = filter.process_stereo(0.1, -0.1, &params, 60., 48_000., EngineMode::Hq);
+                let (l, r, _) = fx.process(l, r, p, eq, 5, i >= 512);
+                assert!(l.is_finite() && r.is_finite());
+            }
+        }
+    });
+}

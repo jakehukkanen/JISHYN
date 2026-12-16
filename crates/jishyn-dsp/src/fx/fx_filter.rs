@@ -2,7 +2,7 @@
 
 use crate::filter::{
     FilterMode, FilterParams, FilterSlope, FilterState, cutoff_norm_to_hz,
-    evaluate_filter_response_db,
+    evaluate_filter_response_db_at_rate,
 };
 use crate::oscillator::EngineMode;
 
@@ -101,9 +101,20 @@ pub fn filter_response_db_from_slot(
     freq2_norm: f32,
     freq_hz: f32,
 ) -> f32 {
+    filter_response_db_from_slot_at_rate(mode, slope, p, freq2_norm, freq_hz, 48_000.)
+}
+
+pub fn filter_response_db_from_slot_at_rate(
+    mode: FilterMode,
+    slope: FxFilterSlope,
+    p: [f32; 4],
+    freq2_norm: f32,
+    freq_hz: f32,
+    sample_rate: f32,
+) -> f32 {
     let fp = FxFilterStereo::filter_params(mode, slope, p, freq2_norm);
     let mix = p[3].clamp(0.0, 1.0);
-    let wet_db = evaluate_filter_response_db(&fp, freq_hz);
+    let wet_db = evaluate_filter_response_db_at_rate(&fp, freq_hz, sample_rate);
     if (mode == FilterMode::Scream || mode == FilterMode::Comb || mode.is_multi()) && mix < 0.999 {
         let wet_mag = 10.0_f32.powf(wet_db / 20.0);
         let mag = (1.0 - mix) + mix * wet_mag;

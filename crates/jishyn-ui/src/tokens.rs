@@ -18,6 +18,7 @@ pub const CARD_PAD: f32 = 6.0;
 pub const HEADER_STRIP_H: f32 = 20.0;
 pub const PILL_H: f32 = 18.0;
 pub const CONTROL_H: f32 = 20.0;
+pub const FX_UNIT_INV_W: f32 = 52.0;
 pub const STEP_BTN_W: f32 = 16.0;
 pub const READOUT_H: f32 = 17.0;
 pub const RADIUS_PILL: f32 = 3.0;

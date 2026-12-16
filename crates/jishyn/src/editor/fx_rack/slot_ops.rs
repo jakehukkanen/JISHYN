@@ -89,6 +89,7 @@ struct SlotSnapshot {
     flt_s: FxFilterSlopeParam,
     diop_s: DiopserStagesParam,
     ph_poles: PhaserPolesParam,
+    ph_inv: bool,
     tr_flt: bool,
     tr_dirty: bool,
     util_inv_l: bool,
@@ -120,6 +121,7 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         flt_s: s.filter_slope.value(),
         diop_s: s.diopser_stages.value(),
         ph_poles: s.phaser_poles.value(),
+        ph_inv: s.phaser_invert.value(),
         tr_flt: s.tube_res_filter_enabled.value(),
         tr_dirty: s.tube_res_dirty_lfo.value(),
         util_inv_l: s.utility_inv_l.value(),
@@ -201,6 +203,9 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.begin_set_parameter(&s.phaser_poles);
     setter.set_parameter(&s.phaser_poles, snap.ph_poles);
     setter.end_set_parameter(&s.phaser_poles);
+    setter.begin_set_parameter(&s.phaser_invert);
+    setter.set_parameter(&s.phaser_invert, snap.ph_inv);
+    setter.end_set_parameter(&s.phaser_invert);
 
     setter.begin_set_parameter(&s.tube_res_filter_enabled);
     setter.set_parameter(&s.tube_res_filter_enabled, snap.tr_flt);
@@ -339,6 +344,9 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.phaser_poles);
     setter.set_parameter(&slot.phaser_poles, PhaserPolesParam::P6);
     setter.end_set_parameter(&slot.phaser_poles);
+    setter.begin_set_parameter(&slot.phaser_invert);
+    setter.set_parameter(&slot.phaser_invert, false);
+    setter.end_set_parameter(&slot.phaser_invert);
     setter.begin_set_parameter(&slot.distortion_mode);
     setter.set_parameter(&slot.distortion_mode, DistortionModeParam::ClassicA);
     setter.end_set_parameter(&slot.distortion_mode);

@@ -8,6 +8,7 @@
 use std::f32::consts::PI;
 
 use crate::adaa::TanhAdaa2;
+use crate::fx::modulation::{phaser_coeff, phaser_sample};
 use crate::oscillator::EngineMode;
 
 mod response;
@@ -29,6 +30,8 @@ pub struct FilterSvfCore {
     pub svfs: [StereoZdfSvf; 4],
     pub combo_svfs: [StereoZdfSvf; 4],
     pub one_pole_z: [[f32; 2]; 2],
+    phaser_z: [[f32; 12]; 2],
+    phaser_fb: [f32; 2],
     pub scream_fb: [f32; 2],
     pub scream_peak: [f32; 2],
     pub scream_tanh_1: [TanhAdaa2; 2],
@@ -46,12 +49,26 @@ impl Default for FilterSvfCore {
     }
 }
 
+impl FilterSlope {
+    fn phaser_stages(self) -> usize {
+        match self {
+            Self::Db6 => 2,
+            Self::Db12 => 4,
+            Self::Db24 => 6,
+            Self::Db36 => 8,
+            Self::Db48 => 12,
+        }
+    }
+}
+
 impl FilterSvfCore {
     pub fn new(initial_cutoff_hz: f32) -> Self {
         Self {
             svfs: [StereoZdfSvf::default(); 4],
             combo_svfs: [StereoZdfSvf::default(); 4],
             one_pole_z: [[0.0; 2]; 2],
+            phaser_z: [[0.0; 12]; 2],
+            phaser_fb: [0.0; 2],
             scream_fb: [0.0; 2],
             scream_peak: [0.0; 2],
             scream_tanh_1: [TanhAdaa2::default(); 2],
@@ -68,6 +85,8 @@ impl FilterSvfCore {
         self.svfs = [StereoZdfSvf::default(); 4];
         self.combo_svfs = [StereoZdfSvf::default(); 4];
         self.one_pole_z = [[0.0; 2]; 2];
+        self.phaser_z = [[0.0; 12]; 2];
+        self.phaser_fb = [0.0; 2];
         self.scream_fb = [0.0; 2];
         self.scream_peak = [0.0; 2];
         self.scream_tanh_1[0].reset();
@@ -225,6 +244,30 @@ impl FilterSvfCore {
         let aux = params.aux.clamp(0.0, 1.0);
 
         match params.mode {
+            FilterMode::PhaserPos | FilterMode::PhaserNeg => {
+                let a = phaser_coeff(fc, sr);
+                let stages = params.slope.phaser_stages();
+                let mut out = [in_l, in_r];
+                for (ch, sample) in out.iter_mut().enumerate() {
+                    let driven = if drive > 0.0 {
+                        fast_tanh(*sample * (1.0 + drive * 3.0))
+                    } else {
+                        *sample
+                    };
+                    let (active, unused) = self.phaser_z[ch].split_at_mut(stages);
+                    unused.fill(0.0);
+                    let wet = phaser_sample(
+                        driven,
+                        a,
+                        res * 0.90,
+                        active,
+                        &mut self.phaser_fb[ch],
+                        params.mode == FilterMode::PhaserNeg,
+                    );
+                    *sample += (wet - *sample) * aux;
+                }
+                (out[0], out[1])
+            }
             FilterMode::TalkWah => {
                 let bank = crate::fx::talk_wah::Formants::new(
                     cutoff_hz_to_norm(self.smooth_cutoff_hz),

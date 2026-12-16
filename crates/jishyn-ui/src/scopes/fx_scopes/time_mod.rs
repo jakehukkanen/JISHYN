@@ -53,7 +53,8 @@ pub fn paint_time_fx_scope(
         for i in 0..steps {
             let t = i as f32 / (steps - 1) as f32;
             let phase = ((t - center_shift) * notches + 0.25) * std::f32::consts::PI;
-            let dip = 1.0 - phase.sin().abs().powf(sharpness);
+            let wave = if snap.phaser_invert { phase.cos() } else { phase.sin() };
+            let dip = 1.0 - wave.abs().powf(sharpness);
             let y = (mid_y + (0.65 - dip) * amp).clamp(iy, bottom);
             let x = ix + t * iw;
             notch_fill.line_to(x, y);

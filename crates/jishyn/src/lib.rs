@@ -550,6 +550,7 @@ impl Plugin for JishynPlugin {
         let _ = self.params.reconciled_fx_rack_order();
         self.populate_scratch_params(120.0);
         self.sample_rate = buffer_config.sample_rate;
+        self.params.scope_rate.set(buffer_config.sample_rate);
         let latency = self.rack_latency();
         context.set_latency_samples(latency);
         self.pdc.reset_reported(self.sample_rate, latency);

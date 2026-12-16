@@ -53,6 +53,9 @@ impl PhaserUnitParams<JPhaserParams> for StandalonePhaserParams {
     fn enabled<'a>(&self, p: &'a JPhaserParams) -> &'a BoolParam {
         &p.enabled
     }
+    fn invert<'a>(&self, p: &'a JPhaserParams) -> &'a BoolParam {
+        &p.invert
+    }
     fn poles<'a>(&self, p: &'a JPhaserParams) -> &'a EnumParam<PhaserPolesParam> {
         &p.poles
     }
@@ -123,6 +126,7 @@ pub fn build_phaser_ui(
                             p_scope.low_cut.value(),
                             p_scope.high_cut.value(),
                         ],
+                        phaser_invert: p_scope.invert.value(),
                         phaser_poles_idx: p_scope.poles.value().to_index() as usize,
                         pre,
                         post,

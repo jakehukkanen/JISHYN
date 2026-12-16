@@ -101,6 +101,7 @@ pub fn build_filter_ui(
                             p_scope.mix.value(),
                         ],
                         eff_eq: [p_scope.freq2.value(), 0.0, 0.0, 0.0],
+                        sample_rate: p_scope.scope_rate.get(),
                         filter_mode: p_scope.mode.value().into(),
                         filter_slope: p_scope.slope.value().into(),
                         pre,
