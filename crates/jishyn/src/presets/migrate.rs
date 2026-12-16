@@ -74,7 +74,11 @@ fn migrate_legacy_v1_enum_norm(
         }
     } else if matches!(id, "flt_mode_1" | "flt_mode_2") || id.contains("fx_flt_m_") {
         // Normalized v1 values predate Talk-Wah. Slopes arrived with three more modes.
-        Some(if params.contains_key("flt_slope_1") { 14 } else { 11 })
+        Some(if params.contains_key("flt_slope_1") {
+            14
+        } else {
+            11
+        })
     } else if id.starts_with("ms_sync_") {
         // `v1` presets stored 4 variants (Free, Straight, Triplet, Dotted) -> 3 steps.
         Some(3)
@@ -289,8 +293,7 @@ fn legacy_osc_warp_state(patch: &JishynPatch, osc_num: usize) -> LegacyOscWarpSt
         true
     };
 
-    let swapped =
-        legacy_is_pm_then_warp && legacy_warp_mode_idx != 0 && legacy_mod_mode_idx != 0;
+    let swapped = legacy_is_pm_then_warp && legacy_warp_mode_idx != 0 && legacy_mod_mode_idx != 0;
     if swapped {
         LegacyOscWarpState {
             warp1_mode_idx: legacy_mod_mode_idx,
@@ -477,15 +480,13 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
             if let Some((prefix, osc_num)) = parse_osc_suffix(id) {
                 let st = legacy_osc_warp_state(patch, osc_num);
                 return match prefix {
-                    "warp_mode_" => clamp_finite_norm(
-                        ptr.preview_normalized(st.warp1_mode_idx as f32),
-                        ptr,
-                    ),
+                    "warp_mode_" => {
+                        clamp_finite_norm(ptr.preview_normalized(st.warp1_mode_idx as f32), ptr)
+                    }
                     "warp_amt_" => st.warp1_amt,
-                    "warp2_mode_" => clamp_finite_norm(
-                        ptr.preview_normalized(st.warp2_mode_idx as f32),
-                        ptr,
-                    ),
+                    "warp2_mode_" => {
+                        clamp_finite_norm(ptr.preview_normalized(st.warp2_mode_idx as f32), ptr)
+                    }
                     "mod_depth_" => st.warp2_amt,
                     _ => ptr.default_normalized_value(),
                 };
@@ -694,7 +695,9 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 6.5);
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(
+                                        6.5 + old_dim * 6.5,
+                                    );
                                 }
                                 "fx_p5_" => {
                                     let old_dim = read_patch_norm_or(
@@ -702,7 +705,9 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                         &format!("{pfx}fx_p3_{suffix}"),
                                         0.75,
                                     );
-                                    return jishyn_dsp::chorus_delay_ms_to_norm(6.5 + old_dim * 7.7);
+                                    return jishyn_dsp::chorus_delay_ms_to_norm(
+                                        6.5 + old_dim * 7.7,
+                                    );
                                 }
                                 "fx_p6_" => {
                                     let old_fb = read_patch_norm_or(

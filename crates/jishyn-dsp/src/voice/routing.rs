@@ -141,9 +141,8 @@ fn apply_osc_modulation(
         (out.detune + mod_offsets[ModDestination::osc_detune(idx).index()]).clamp(0.0, 1.0);
     out.spread =
         (out.spread + mod_offsets[ModDestination::osc_spread(idx).index()]).clamp(0.0, 1.0);
-    out.unison_blend = (out.unison_blend
-        + mod_offsets[ModDestination::osc_uni_blend(idx).index()])
-    .clamp(0.0, 1.0);
+    out.unison_blend = (out.unison_blend + mod_offsets[ModDestination::osc_uni_blend(idx).index()])
+        .clamp(0.0, 1.0);
     out.unison_wt_spread = (out.unison_wt_spread
         + mod_offsets[ModDestination::osc_uni_wt_spread(idx).index()])
     .clamp(0.0, 1.0);
@@ -359,10 +358,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
 
         let mut mod_sigs = [0.0_f32; 2];
         let mut is_fbs = [false; 2];
-        for (s, mode) in [osc_p.warp1_mode, osc_p.warp2_mode]
-            .into_iter()
-            .enumerate()
-        {
+        for (s, mode) in [osc_p.warp1_mode, osc_p.warp2_mode].into_iter().enumerate() {
             if let Some(b) = mode.mod_source_osc_index() {
                 if b < a {
                     mod_sigs[s] = osc_out[b];

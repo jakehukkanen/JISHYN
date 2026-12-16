@@ -1182,9 +1182,7 @@ impl ModDestination {
     pub const fn is_fx_bus_slot(self, bus: usize, slot: usize) -> bool {
         match self {
             Self::FxSlotParam {
-                bus: b,
-                slot: s,
-                ..
+                bus: b, slot: s, ..
             } => (b as usize) == bus && (s as usize) == slot,
             _ => false,
         }

@@ -197,9 +197,18 @@ fn phase_b_30_slot_mod_destination_and_fx_rack_order_serde_roundtrip() {
         ("\"Fx1P1\"", ModDestination::fx_bus_slot_param(0, 0, 0)),
         ("\"Fx8P4\"", ModDestination::fx_bus_slot_param(0, 7, 3)),
         ("\"BusAFx1P5\"", ModDestination::fx_bus_slot_param(0, 0, 4)),
-        ("\"BusAFx30P16\"", ModDestination::fx_bus_slot_param(0, 29, 15)),
-        ("\"BusBFx8P16\"", ModDestination::fx_bus_slot_param(1, 7, 15)),
-        ("\"BusCFx30P1\"", ModDestination::fx_bus_slot_param(2, 29, 0)),
+        (
+            "\"BusAFx30P16\"",
+            ModDestination::fx_bus_slot_param(0, 29, 15),
+        ),
+        (
+            "\"BusBFx8P16\"",
+            ModDestination::fx_bus_slot_param(1, 7, 15),
+        ),
+        (
+            "\"BusCFx30P1\"",
+            ModDestination::fx_bus_slot_param(2, 29, 0),
+        ),
         ("\"Filter1Cutoff\"", ModDestination::Filter1Cutoff),
         ("\"BusCLevel\"", ModDestination::BusCLevel),
     ];
@@ -377,7 +386,10 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         &root.join("crates/jishyn/src/editor/fx_rack"),
         &mut fx_ui_files,
     );
-    collect_rs_files(&root.join("crates/jishyn-ui/src/fx_units"), &mut fx_ui_files);
+    collect_rs_files(
+        &root.join("crates/jishyn-ui/src/fx_units"),
+        &mut fx_ui_files,
+    );
     for path in &fx_ui_files {
         let src = std::fs::read_to_string(path).expect("read fx ui file");
         let prod_src = src.split("#[cfg(test)]").next().unwrap_or(&src);
@@ -535,7 +547,13 @@ fn diffed_preset_apply_skips_unchanged_params_and_meets_latency_budget() {
     let bank = Arc::new(WavetableBank::new());
 
     // Loading a preset with 3 active FX slots from INIT must write < 15% of total parameters.
-    v2_patch.apply_with_param_index(&params, &gui_ctx, &bank, &param_index, Some([None, None, None, None]));
+    v2_patch.apply_with_param_index(
+        &params,
+        &gui_ctx,
+        &bank,
+        &param_index,
+        Some([None, None, None, None]),
+    );
     let first_writes = rec.write_count();
     assert!(
         first_writes > 0 && first_writes * 100 < total_params * 15,
@@ -572,7 +590,13 @@ fn diffed_preset_apply_skips_unchanged_params_and_meets_latency_budget() {
     let start = std::time::Instant::now();
     for i in 0..50 {
         let patch = if i % 2 == 0 { &v2_patch } else { &v1_patch };
-        patch.apply_with_param_index(&params, &gui_ctx, &bank, &param_index, Some([None, None, None, None]));
+        patch.apply_with_param_index(
+            &params,
+            &gui_ctx,
+            &bank,
+            &param_index,
+            Some([None, None, None, None]),
+        );
     }
     let elapsed = start.elapsed();
     let avg_ms = elapsed.as_secs_f64() * 1000.0 / 50.0;
@@ -653,9 +677,7 @@ fn wavetable_cache_reuses_arc_and_oversized_wav_caps_at_max_frames() {
     // Oversized WAV exceeding MAX_FRAMES should cap cleanly at MAX_FRAMES without reading excess.
     let big_path = dir.join("oversized.wav");
     let total_samples = (jishyn_dsp::MAX_FRAMES + 4) * jishyn_dsp::FRAME_LEN;
-    let big_samples: Vec<f32> = (0..total_samples)
-        .map(|i| (i % 64) as f32 / 64.0)
-        .collect();
+    let big_samples: Vec<f32> = (0..total_samples).map(|i| (i % 64) as f32 / 64.0).collect();
     write_f32_mono_wav(&big_path, &big_samples);
     let big_wt = jishyn_dsp::Wavetable::load_from_wav(&big_path).expect("load oversized wav");
     assert_eq!(big_wt.num_frames, jishyn_dsp::MAX_FRAMES);
@@ -821,7 +843,9 @@ fn v1_to_v3_osc_warp_migration_handles_swap_and_direct_modes() {
     p_swap.enum_names.insert("mod_src_1".into(), "Osc 2".into());
     p_swap.enum_names.insert("mod_type_1".into(), "PM".into());
     p_swap.params.insert("mod_depth_1".into(), 0.40);
-    p_swap.enum_names.insert("mod_order_1".into(), "PM>W".into());
+    p_swap
+        .enum_names
+        .insert("mod_order_1".into(), "PM>W".into());
     p_swap.mod_matrix.slots[0].enabled = true;
     p_swap.mod_matrix.slots[0].source = ModMatrixSource::Env2;
     p_swap.mod_matrix.slots[0].destination = ModDestination::Osc1Warp;
@@ -837,7 +861,10 @@ fn v1_to_v3_osc_warp_migration_handles_swap_and_direct_modes() {
     assert_eq!(rec_swap.written_label(&params, "warp2_mode_1"), "B+");
     assert!((rec_swap.written_norm(&params, "mod_depth_1") - 0.75).abs() < 1e-5);
     let mm_swapped = params.mod_matrix.snapshot();
-    assert_eq!(mm_swapped.slots[0].destination, ModDestination::Osc1ModDepth);
+    assert_eq!(
+        mm_swapped.slots[0].destination,
+        ModDestination::Osc1ModDepth
+    );
     assert_eq!(mm_swapped.slots[1].destination, ModDestination::Osc1Warp);
 
     // 2. Legacy WarpThenPm with both active -> direct WARP1=WARP, WARP2=MOD (no swap).
@@ -845,12 +872,18 @@ fn v1_to_v3_osc_warp_migration_handles_swap_and_direct_modes() {
     let gui_direct: Arc<dyn GuiContext> = rec_direct.clone();
     let mut p_direct = JishynPatch::default();
     p_direct.version = 3;
-    p_direct.enum_names.insert("warp_mode_1".into(), "SP".into());
+    p_direct
+        .enum_names
+        .insert("warp_mode_1".into(), "SP".into());
     p_direct.params.insert("warp_amt_1".into(), 0.60);
-    p_direct.enum_names.insert("mod_src_1".into(), "Osc 3".into());
+    p_direct
+        .enum_names
+        .insert("mod_src_1".into(), "Osc 3".into());
     p_direct.enum_names.insert("mod_type_1".into(), "RM".into());
     p_direct.params.insert("mod_depth_1".into(), 0.80);
-    p_direct.enum_names.insert("mod_order_1".into(), "W>FM".into());
+    p_direct
+        .enum_names
+        .insert("mod_order_1".into(), "W>FM".into());
     p_direct.mod_matrix.slots[0].enabled = true;
     p_direct.mod_matrix.slots[0].source = ModMatrixSource::Env2;
     p_direct.mod_matrix.slots[0].destination = ModDestination::Osc1Warp;
@@ -870,7 +903,9 @@ fn v1_to_v3_osc_warp_migration_handles_swap_and_direct_modes() {
     let gui_single: Arc<dyn GuiContext> = rec_single.clone();
     let mut p_single = JishynPatch::default();
     p_single.version = 1;
-    p_single.enum_names.insert("warp_mode_1".into(), "None".into());
+    p_single
+        .enum_names
+        .insert("warp_mode_1".into(), "None".into());
     p_single.params.insert("mod_src_1".into(), 1.0); // Osc 4 (4/4)
     p_single.params.insert("mod_depth_1".into(), 0.55);
     p_single.params.insert("warp_mode_2".into(), 1.0 / 3.0); // v1 B- (index 1 of 3 steps)
@@ -906,8 +941,10 @@ fn v4_normalized_warp_modes_migrate_cleanly_to_v5_and_roundtrip_shape_modes() {
     // 2. v5 JSON save/load roundtrip preserves new Shape modes.
     let mut p_v5 = JishynPatch::default();
     p_v5.version = jishyn::presets::CURRENT_PATCH_VERSION;
-    p_v5.enum_names.insert("warp_mode_1".into(), "Linear Fold".into());
-    p_v5.enum_names.insert("warp2_mode_1".into(), "Bitcrush".into());
+    p_v5.enum_names
+        .insert("warp_mode_1".into(), "Linear Fold".into());
+    p_v5.enum_names
+        .insert("warp2_mode_1".into(), "Bitcrush".into());
     let json_v5 = serde_json::to_string(&p_v5).expect("serialize v5 patch");
     let decoded_v5: JishynPatch = serde_json::from_str(&json_v5).expect("deserialize v5 patch");
     assert_eq!(decoded_v5.version, jishyn::presets::CURRENT_PATCH_VERSION);
@@ -915,8 +952,14 @@ fn v4_normalized_warp_modes_migrate_cleanly_to_v5_and_roundtrip_shape_modes() {
     let rec_v5 = Arc::new(RecordingGuiContext::default());
     let gui_v5: Arc<dyn GuiContext> = rec_v5.clone();
     decoded_v5.apply(&params_fresh, &gui_v5, &bank);
-    assert_eq!(rec_v5.written_label(&params_fresh, "warp_mode_1"), "Linear Fold");
-    assert_eq!(rec_v5.written_label(&params_fresh, "warp2_mode_1"), "Bitcrush");
+    assert_eq!(
+        rec_v5.written_label(&params_fresh, "warp_mode_1"),
+        "Linear Fold"
+    );
+    assert_eq!(
+        rec_v5.written_label(&params_fresh, "warp2_mode_1"),
+        "Bitcrush"
+    );
 }
 
 #[test]
@@ -940,7 +983,9 @@ fn distortion_and_insert_defaults_are_classic_a_and_legacy_patches_preserve_expl
     let gui: Arc<dyn GuiContext> = rec.clone();
     let mut legacy = JishynPatch::default();
     legacy.version = 2;
-    legacy.enum_names.insert("fx_dist_m_1".into(), "Tube".into());
+    legacy
+        .enum_names
+        .insert("fx_dist_m_1".into(), "Tube".into());
     legacy.enum_names.insert("mb_m_1_1".into(), "Tube".into());
     legacy.params.insert("ins_enabled_1".into(), 1.0);
     legacy.enum_names.insert("ins_mode_1".into(), "Off".into());
@@ -957,7 +1002,9 @@ fn distortion_and_insert_defaults_are_classic_a_and_legacy_patches_preserve_expl
     let gui_pre: Arc<dyn GuiContext> = rec_pre.clone();
     let mut pre_ins = JishynPatch::default();
     pre_ins.version = 2;
-    pre_ins.enum_names.insert("ins_mode_1".into(), "Tube".into());
+    pre_ins
+        .enum_names
+        .insert("ins_mode_1".into(), "Tube".into());
     pre_ins.enum_names.insert("ins_mode_2".into(), "Off".into());
     pre_ins.apply(&params, &gui_pre, &bank);
 
@@ -970,8 +1017,14 @@ fn distortion_and_insert_defaults_are_classic_a_and_legacy_patches_preserve_expl
 #[test]
 fn issue_68_defaults_and_legacy_v5_dc_migration() {
     let params = Arc::new(JishynPluginParams::default());
-    assert!(!params.dc_blocker.value(), "Global dc_blocker must default to false");
-    assert!(!params.master_limiter.value(), "Global master_limiter must default to false");
+    assert!(
+        !params.dc_blocker.value(),
+        "Global dc_blocker must default to false"
+    );
+    assert!(
+        !params.master_limiter.value(),
+        "Global master_limiter must default to false"
+    );
     assert!(params.fx_slots[0].limiter_dc_block.value());
     assert!(params.fx_slots[0].clipper_dc_block.value());
 
@@ -983,8 +1036,12 @@ fn issue_68_defaults_and_legacy_v5_dc_migration() {
     let gui_v5: Arc<dyn GuiContext> = rec_v5.clone();
     let mut legacy_v5 = JishynPatch::default();
     legacy_v5.version = 5;
-    legacy_v5.enum_names.insert("fx_type_1".into(), "Limiter".into());
-    legacy_v5.enum_names.insert("bus_b_fx_type_2".into(), "Clipper".into());
+    legacy_v5
+        .enum_names
+        .insert("fx_type_1".into(), "Limiter".into());
+    legacy_v5
+        .enum_names
+        .insert("bus_b_fx_type_2".into(), "Clipper".into());
     legacy_v5.apply(&params, &gui_v5, &bank);
 
     assert!((rec_v5.written_norm(&params, "dc_blocker") - 1.0).abs() < 1e-5);
@@ -1024,20 +1081,17 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
 
     patch.mod_matrix.slots[0].enabled = true;
     patch.mod_matrix.slots[0].source = jishyn_dsp::ModMatrixSource::Macro1;
-    patch.mod_matrix.slots[0].destination =
-        jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 4); // old LOW CUT
+    patch.mod_matrix.slots[0].destination = jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 4); // old LOW CUT
     patch.mod_matrix.slots[0].depth = 0.4;
 
     patch.mod_matrix.slots[1].enabled = true;
     patch.mod_matrix.slots[1].source = jishyn_dsp::ModMatrixSource::Macro2;
-    patch.mod_matrix.slots[1].destination =
-        jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 7); // old FEEDBK
+    patch.mod_matrix.slots[1].destination = jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 7); // old FEEDBK
     patch.mod_matrix.slots[1].depth = 0.3;
 
     patch.mod_matrix.slots[2].enabled = true;
     patch.mod_matrix.slots[2].source = jishyn_dsp::ModMatrixSource::Macro3;
-    patch.mod_matrix.slots[2].destination =
-        jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 6); // old SPREAD (removed)
+    patch.mod_matrix.slots[2].destination = jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 6); // old SPREAD (removed)
     patch.mod_matrix.slots[2].depth = 0.25;
 
     let _ = patch.apply(&params, &gui, &bank);
@@ -1065,7 +1119,10 @@ fn legacy_v6_chorus_patch_migrates_params_and_mod_matrix() {
         jishyn_dsp::ModDestination::fx_bus_slot_param(0, 0, 5)
     );
     assert!(!applied_mm.slots[2].enabled);
-    assert_eq!(applied_mm.slots[2].source, jishyn_dsp::ModMatrixSource::None);
+    assert_eq!(
+        applied_mm.slots[2].source,
+        jishyn_dsp::ModMatrixSource::None
+    );
 }
 
 #[test]
@@ -1080,7 +1137,7 @@ fn legacy_v9_ott_patch_migrates_time_and_defaults_bands() {
     patch.enum_names.insert("fx_type_1".into(), "OTT".into());
     patch.params.insert("fx_p1_1".into(), 0.80); // DEPTH unchanged
     patch.params.insert("fx_p2_1".into(), 0.75); // old TIME = 0.25 * 16^0.75 = 2.00x
-    patch.params.insert("fx_p5_1".into(), 0.0);  // old unused eq_params defaults
+    patch.params.insert("fx_p5_1".into(), 0.0); // old unused eq_params defaults
     patch.params.insert("fx_p6_1".into(), 1.0);
     patch.params.insert("fx_p9_1".into(), 0.0);
 
@@ -1152,7 +1209,10 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
         let mut parts = content.splitn(3, "---");
         let (leading, frontmatter) = (parts.next().unwrap_or(""), parts.next());
         let fm = frontmatter.unwrap_or_else(|| {
-            panic!("Rule file {} must start with YAML frontmatter", path.display())
+            panic!(
+                "Rule file {} must start with YAML frontmatter",
+                path.display()
+            )
         });
         assert!(
             leading.trim().is_empty(),
@@ -1164,14 +1224,17 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
             .lines()
             .find_map(|l| l.trim().strip_prefix("trigger:").map(str::trim))
             .unwrap_or_else(|| {
-                panic!("Rule file {} frontmatter missing `trigger:`", path.display())
+                panic!(
+                    "Rule file {} frontmatter missing `trigger:`",
+                    path.display()
+                )
             });
         match trigger {
             "always_on" => always_on_total += len,
             "glob" => {
-                let has_globs = fm
-                    .lines()
-                    .any(|l| l.trim().starts_with("globs:") && !l.trim()["globs:".len()..].trim().is_empty());
+                let has_globs = fm.lines().any(|l| {
+                    l.trim().starts_with("globs:") && !l.trim()["globs:".len()..].trim().is_empty()
+                });
                 assert!(
                     has_globs,
                     "Rule file {} has `trigger: glob` without a non-empty `globs:` field",
@@ -1179,9 +1242,10 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
                 );
             }
             "model_decision" => {
-                let has_desc = fm
-                    .lines()
-                    .any(|l| l.trim().starts_with("description:") && !l.trim()["description:".len()..].trim().is_empty());
+                let has_desc = fm.lines().any(|l| {
+                    l.trim().starts_with("description:")
+                        && !l.trim()["description:".len()..].trim().is_empty()
+                });
                 assert!(
                     has_desc,
                     "Rule file {} has `trigger: model_decision` without a non-empty `description:` field",
@@ -1205,13 +1269,17 @@ fn agents_md_and_rule_files_stay_under_truncation_limit() {
 #[test]
 fn pre_phaser_presets_keep_filter_modes_and_disable_inversion() {
     for fixture in ["legacy_v1.json", "current_v2.json"] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
         let mut patch = JishynPatch::load_from_file(&path).unwrap();
         if patch.version == 1 {
             patch.params.insert("flt_mode_1".into(), 1.0);
             patch.params.insert("fx_flt_m_1".into(), 11.0 / 14.0);
         } else {
-            patch.enum_names.insert("fx_flt_m_1".into(), "Talk-Wah".into());
+            patch
+                .enum_names
+                .insert("fx_flt_m_1".into(), "Talk-Wah".into());
         }
         let params = Arc::new(JishynPluginParams::default());
         let rec = Arc::new(RecordingGuiContext::default());

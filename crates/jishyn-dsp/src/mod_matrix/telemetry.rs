@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::destinations::{
-    ModDestination, ModMatrixSource, FX_MOD_BUSES, FX_MOD_SLOTS_PER_BUS, NUM_ACTIVE_SOURCES,
+    FX_MOD_BUSES, FX_MOD_SLOTS_PER_BUS, ModDestination, ModMatrixSource, NUM_ACTIVE_SOURCES,
     NUM_MOD_DESTS,
 };
 use crate::modseq::{NUM_ENVS, NUM_MODSEQS};
@@ -121,7 +121,12 @@ impl FxScopeAccum {
         }
         self.sample_count += 1;
         if self.sample_count >= self.samples_per_col {
-            ring.push_with_bands(self.pre_peak, self.post_peak, self.activity, self.band_deltas);
+            ring.push_with_bands(
+                self.pre_peak,
+                self.post_peak,
+                self.activity,
+                self.band_deltas,
+            );
             self.reset();
         }
     }
@@ -286,8 +291,10 @@ impl ModUiTelemetry {
         clip_l: bool,
         clip_r: bool,
     ) {
-        self.master_peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
-        self.master_peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
+        self.master_peak_l
+            .store(peak_l.to_bits(), Ordering::Relaxed);
+        self.master_peak_r
+            .store(peak_r.to_bits(), Ordering::Relaxed);
         self.master_rms_l.store(rms_l.to_bits(), Ordering::Relaxed);
         self.master_rms_r.store(rms_r.to_bits(), Ordering::Relaxed);
         if clip_l {
@@ -379,8 +386,8 @@ impl ModUiTelemetry {
 
     #[inline]
     pub fn fx_scope(&self, bus: usize, slot: usize) -> &FxScopeRing {
-        let idx = bus.min(FX_MOD_BUSES - 1) * FX_MOD_SLOTS_PER_BUS
-            + slot.min(FX_MOD_SLOTS_PER_BUS - 1);
+        let idx =
+            bus.min(FX_MOD_BUSES - 1) * FX_MOD_SLOTS_PER_BUS + slot.min(FX_MOD_SLOTS_PER_BUS - 1);
         &self.fx_scopes[idx]
     }
 

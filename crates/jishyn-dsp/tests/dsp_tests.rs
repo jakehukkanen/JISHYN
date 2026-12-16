@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use jishyn_dsp::{
-    AdsrStage, AmpAdsr, EngineMode, PolyMode, SynthEngine, SynthParams, WarpMode, Wavetable,
-    WavetableBank, FRAME_LEN, MAX_VOICES, NUM_MIP_LEVELS,
+    AdsrStage, AmpAdsr, EngineMode, FRAME_LEN, MAX_VOICES, NUM_MIP_LEVELS, PolyMode, SynthEngine,
+    SynthParams, WarpMode, Wavetable, WavetableBank,
 };
 
 #[test]
@@ -16,7 +16,11 @@ fn factory_wavetables_have_valid_frames_and_mips() {
         }
         // Check non-zero energy
         let energy: f32 = wt.raw_frames[0].iter().map(|s| s * s).sum();
-        assert!(energy > 10.0, "Factory table {} has too little energy", wt.name);
+        assert!(
+            energy > 10.0,
+            "Factory table {} has too little energy",
+            wt.name
+        );
     }
 }
 
@@ -221,7 +225,10 @@ fn warp_modes_produce_finite_audio() {
         engine.note_on(0, 64, 0.9, None, &params);
         for _ in 0..512 {
             let (l, r) = engine.process_sample(&params, &bank);
-            assert!(l.is_finite() && r.is_finite(), "Non-finite output for {mode:?}");
+            assert!(
+                l.is_finite() && r.is_finite(),
+                "Non-finite output for {mode:?}"
+            );
         }
     }
 }
@@ -524,7 +531,10 @@ fn dual_warp_bend_spectrum_fm_rm_and_dual_feedback_produce_finite_audio() {
             peak = peak.max(l.abs()).max(r.abs());
             out.push(l);
         }
-        assert!(peak > 0.05, "Expected non-silent audio for ({w1:?}, {w2:?})");
+        assert!(
+            peak > 0.05,
+            "Expected non-silent audio for ({w1:?}, {w2:?})"
+        );
         out
     };
 
@@ -591,8 +601,8 @@ fn noise_generator_white_pink_brown_and_stereo_decorrelation() {
 
     for nt in [NoiseType::White, NoiseType::Pink, NoiseType::Brown] {
         let out = render_noise(nt, 0.0, 0.5);
-        let rms = (out[256..].iter().map(|(l, _)| l * l).sum::<f32>() / (out.len() - 256) as f32)
-            .sqrt();
+        let rms =
+            (out[256..].iter().map(|(l, _)| l * l).sum::<f32>() / (out.len() - 256) as f32).sqrt();
         assert!(
             rms > 0.01,
             "Expected audible RMS for noise type {nt:?}, got {rms}"
@@ -608,10 +618,7 @@ fn noise_generator_white_pink_brown_and_stereo_decorrelation() {
     }
 
     let stereo_out = render_noise(NoiseType::White, 0.0, 1.0);
-    let stereo_diff: f32 = stereo_out[256..]
-        .iter()
-        .map(|(l, r)| (l - r).powi(2))
-        .sum();
+    let stereo_diff: f32 = stereo_out[256..].iter().map(|(l, r)| (l - r).powi(2)).sum();
     assert!(
         stereo_diff > 0.05,
         "Expected decorrelated L/R when stereo=1.0, diff={stereo_diff}"
@@ -759,10 +766,15 @@ fn serial_and_parallel_filter_routing_and_source_balance() {
     // Parallel F1 + F2 with centered source send and mix passes lows + highs
     let parallel = render(FilterRouting::Parallel, 0.0, 0.0);
 
-    let rms = |b: &[f32]| (b[256..].iter().map(|s| s * s).sum::<f32>() / (b.len() - 256) as f32).sqrt();
+    let rms =
+        |b: &[f32]| (b[256..].iter().map(|s| s * s).sum::<f32>() / (b.len() - 256) as f32).sqrt();
     let serial_rms = rms(&serial);
     let parallel_rms = rms(&parallel);
-    let diff: f32 = serial.iter().zip(parallel.iter()).map(|(a, b)| (a - b).powi(2)).sum();
+    let diff: f32 = serial
+        .iter()
+        .zip(parallel.iter())
+        .map(|(a, b)| (a - b).powi(2))
+        .sum();
 
     assert!(
         parallel_rms > serial_rms * 2.0 && diff > 0.01,
@@ -836,16 +848,24 @@ fn insert_waveshaper_modes_positions_and_voice_feedback() {
 
     let baseline = render(InsertMode::Off, InsertPosition::BetweenFilters, 0.0);
 
-    for mode in [InsertMode::SineShaper, InsertMode::Parabolic, InsertMode::Bitcrush] {
+    for mode in [
+        InsertMode::SineShaper,
+        InsertMode::Parabolic,
+        InsertMode::Bitcrush,
+    ] {
         for pos in [
             InsertPosition::PreFilter,
             InsertPosition::BetweenFilters,
             InsertPosition::PostFilter,
         ] {
             let out = render(mode, pos, 0.85);
-            let rms = (out[256..].iter().map(|s| s * s).sum::<f32>() / (out.len() - 256) as f32)
-                .sqrt();
-            let diff: f32 = out.iter().zip(baseline.iter()).map(|(a, b)| (a - b).powi(2)).sum();
+            let rms =
+                (out[256..].iter().map(|s| s * s).sum::<f32>() / (out.len() - 256) as f32).sqrt();
+            let diff: f32 = out
+                .iter()
+                .zip(baseline.iter())
+                .map(|(a, b)| (a - b).powi(2))
+                .sum();
             assert!(
                 rms > 0.01 && diff > 0.01,
                 "Expected audible waveshaping for {mode:?} @ {pos:?}: rms={rms}, diff={diff}"
@@ -918,7 +938,8 @@ fn direct_out_bypasses_filters_inserts_and_feedback() {
         "Direct out should completely bypass filters/inserts, max_diff={max_diff}"
     );
 
-    let rms = |b: &[f32]| (b[1024..].iter().map(|s| s * s).sum::<f32>() / (b.len() - 1024) as f32).sqrt();
+    let rms =
+        |b: &[f32]| (b[1024..].iter().map(|s| s * s).sum::<f32>() / (b.len() - 1024) as f32).sqrt();
     let direct_rms = rms(&direct_with_heavy_filter);
     let filtered_rms = rms(&filtered);
     assert!(
@@ -979,8 +1000,8 @@ fn osc_keytrack_off_locks_pitch_to_c3() {
 #[test]
 fn multi_filters_and_dual_inserts_are_stable_and_audible() {
     use jishyn_dsp::{
-        evaluate_filter_response_db, EngineMode, FilterMode, FilterParams, FilterSlope, InsertMode,
-        InsertPosition, SynthEngine, SynthParams, WavetableBank,
+        EngineMode, FilterMode, FilterParams, FilterSlope, InsertMode, InsertPosition, SynthEngine,
+        SynthParams, WavetableBank, evaluate_filter_response_db,
     };
 
     let bank = WavetableBank::new();
@@ -1028,16 +1049,18 @@ fn multi_filters_and_dual_inserts_are_stable_and_audible() {
             energy += l * l;
         }
         let rms = (energy / 2048.0).sqrt();
-        assert!(rms > 0.01, "Expected audible output for {mode:?}, rms={rms}");
+        assert!(
+            rms > 0.01,
+            "Expected audible output for {mode:?}, rms={rms}"
+        );
     }
 }
-
 
 #[test]
 fn filter_slopes_6_to_48_db_per_octave_audio_and_response() {
     use jishyn_dsp::{
-        evaluate_filter_response_db, FilterMode, FilterParams, FilterSlope, SynthEngine,
-        SynthParams, WavetableBank,
+        FilterMode, FilterParams, FilterSlope, SynthEngine, SynthParams, WavetableBank,
+        evaluate_filter_response_db,
     };
 
     let bank = WavetableBank::new();
@@ -1098,7 +1121,6 @@ fn filter_slopes_6_to_48_db_per_octave_audio_and_response() {
     }
 }
 
-
 #[test]
 fn tube_mech_and_cascaded_insert_shapers_per_voice_isolation() {
     use jishyn_dsp::{InsertMode, InsertPosition, SynthEngine, SynthParams, WavetableBank};
@@ -1149,7 +1171,10 @@ fn tube_mech_and_cascaded_insert_shapers_per_voice_isolation() {
                 .max((rc - (ra + rb)).abs());
         }
 
-        assert!(peak > 0.05 && peak <= 1.2, "Unexpected peak for {mode:?}: {peak}");
+        assert!(
+            peak > 0.05 && peak <= 1.2,
+            "Unexpected peak for {mode:?}: {peak}"
+        );
         assert!(
             max_intermod_err < 1e-4,
             "Expected zero polyphonic intermodulation for {mode:?}, err={max_intermod_err}"
@@ -1160,9 +1185,9 @@ fn tube_mech_and_cascaded_insert_shapers_per_voice_isolation() {
 #[test]
 fn mod_matrix_32_slots_envelopes_and_modseq_modulate_destinations() {
     use jishyn_dsp::{
-        evaluate_adsr_preview, evaluate_modseq_curve, ModDestination, ModMatrixSource,
-        ModSeqPlayMode, ModSeqRetrig, ModSeqShapePreset, ModSeqSyncMode, ModSlot, SynthEngine,
-        SynthParams, WavetableBank, MAX_MODSEQ_STEPS,
+        MAX_MODSEQ_STEPS, ModDestination, ModMatrixSource, ModSeqPlayMode, ModSeqRetrig,
+        ModSeqShapePreset, ModSeqSyncMode, ModSlot, SynthEngine, SynthParams, WavetableBank,
+        evaluate_adsr_preview, evaluate_modseq_curve,
     };
 
     let bank = WavetableBank::new();
@@ -1276,7 +1301,10 @@ fn mod_matrix_32_slots_envelopes_and_modseq_modulate_destinations() {
     seq_params.modseqs[0].smooth = 0.0;
     let c0 = evaluate_modseq_curve(&seq_params.modseq_steps.seqs[0], 8, 0.0);
     let c1 = evaluate_modseq_curve(&seq_params.modseq_steps.seqs[0], 8, 0.99);
-    assert!(c1 > c0 + 0.7, "RampUp curve expected to rise: c0={c0}, c1={c1}");
+    assert!(
+        c1 > c0 + 0.7,
+        "RampUp curve expected to rise: c0={c0}, c1={c1}"
+    );
 
     let mut ms_steps = seq_params.modseq_steps.seqs[0];
     ModSeqShapePreset::SampleAndHold.apply_to_sequence(&mut ms_steps, MAX_MODSEQ_STEPS);
@@ -1315,10 +1343,10 @@ fn mod_matrix_32_slots_envelopes_and_modseq_modulate_destinations() {
 #[test]
 fn test_modseq_stamps_and_mseg_curve() {
     use jishyn_dsp::{
+        LfoPreset, MAX_MODSEQ_STEPS, MAX_MSEG_NODES, ModDestination, ModMatrixSource, ModSeqMode,
+        ModSeqStep, ModSeqStepShape, ModSeqSyncMode, ModSlot, MsegCurve, MsegNode,
         evaluate_modseq_curve, evaluate_modseq_curve_with_swing, evaluate_mseg_curve,
-        evaluate_step_shape, LfoPreset, ModDestination, ModMatrixSource, ModSeqMode, ModSeqStep,
-        ModSeqStepShape, ModSeqSyncMode, ModSlot, MsegCurve, MsegNode, MAX_MODSEQ_STEPS,
-        MAX_MSEG_NODES,
+        evaluate_step_shape,
     };
 
     // 1. Verify all 18 MODSEQ palette curves (single-cycle + 2x/3x subdivisions) evaluate cleanly
@@ -1392,7 +1420,10 @@ fn test_modseq_stamps_and_mseg_curve() {
     assert!((evaluate_mseg_curve(&sine_curve, 0.75) - 0.0).abs() < 1e-4);
     assert!((evaluate_mseg_curve(&sine_curve, 1.0) - 0.5).abs() < 1e-4);
     let mid_rise = evaluate_mseg_curve(&sine_curve, 0.125);
-    assert!(mid_rise > 0.75 && mid_rise < 0.95, "Sine 1/8th phase expected ~0.85, got {mid_rise}");
+    assert!(
+        mid_rise > 0.75 && mid_rise < 0.95,
+        "Sine 1/8th phase expected ~0.85, got {mid_rise}"
+    );
 
     let mut mseg = MsegCurve {
         nodes: [MsegNode::default(); MAX_MSEG_NODES],
@@ -1448,10 +1479,10 @@ fn test_modseq_stamps_and_mseg_curve() {
 #[test]
 fn modseq_32_steps_half_speed_spans_and_row_modulation() {
     use jishyn_dsp::{
-        evaluate_step_shape, resolve_modseq_step, ModDestination, ModMatrixSource, ModSeqParams,
+        MAX_MODSEQ_STEPS, MODSEQ_PALETTE_TILES, ModDestination, ModMatrixSource, ModSeqParams,
         ModSeqPlayMode, ModSeqRetrig, ModSeqRowMode, ModSeqRowStart, ModSeqState, ModSeqStep,
-        ModSeqStepShape, ModSeqStepSpan, ModSeqSyncMode, ModSlot, MsegCurve, MAX_MODSEQ_STEPS,
-        MODSEQ_PALETTE_TILES,
+        ModSeqStepShape, ModSeqStepSpan, ModSeqSyncMode, ModSlot, MsegCurve, evaluate_step_shape,
+        resolve_modseq_step,
     };
 
     assert_eq!(MAX_MODSEQ_STEPS, 32);
@@ -1518,8 +1549,15 @@ fn modseq_32_steps_half_speed_spans_and_row_modulation() {
     }
     // 1.0 second at 120 BPM = 0.5 bars = 8 steps -> halfway through Row 2 (phase ~ 0.5)
     let val_r2 = ms_loop.advance_with_mseg(1.0, 120.0, &p_loop, &steps, &MsegCurve::default());
-    assert!((val_r2 - 0.85).abs() < 1e-4, "Expected Row 2 value 0.85, got {val_r2}");
-    assert!((ms_loop.phase - 0.5).abs() < 1e-3, "Expected half-row phase 0.5, got {}", ms_loop.phase);
+    assert!(
+        (val_r2 - 0.85).abs() < 1e-4,
+        "Expected Row 2 value 0.85, got {val_r2}"
+    );
+    assert!(
+        (ms_loop.phase - 0.5).abs() < 1e-3,
+        "Expected half-row phase 0.5, got {}",
+        ms_loop.phase
+    );
 
     // 4. Mod Matrix ModSeq1Row switches seamlessly between Row 1 and Row 2 mid-playback
     let bank = WavetableBank::new();
@@ -1639,11 +1677,25 @@ fn modseq_32_steps_half_speed_spans_and_row_modulation() {
 
     // 7. NaN and out-of-range row_mod safety
     assert_eq!(
-        resolve_modseq_step(32, ModSeqRowStart::Row1, ModSeqRowMode::LoopRow, f32::NAN, 0.0).0,
+        resolve_modseq_step(
+            32,
+            ModSeqRowStart::Row1,
+            ModSeqRowMode::LoopRow,
+            f32::NAN,
+            0.0
+        )
+        .0,
         0
     );
     assert_eq!(
-        resolve_modseq_step(32, ModSeqRowStart::Row2, ModSeqRowMode::LoopRow, f32::NAN, 0.0).0,
+        resolve_modseq_step(
+            32,
+            ModSeqRowStart::Row2,
+            ModSeqRowMode::LoopRow,
+            f32::NAN,
+            0.0
+        )
+        .0,
         16
     );
     assert_eq!(
@@ -1680,9 +1732,19 @@ fn modseq_32_steps_half_speed_spans_and_row_modulation() {
         }
     }
     // Verify RampDown3x falls across cycle 1 and Square3x pulses inside Quarter1
-    let ramp_q1 = ModSeqStep::stamped_with_span(ModSeqStepShape::RampDown3x, 1.0, 0.0, ModSeqStepSpan::Quarter1);
+    let ramp_q1 = ModSeqStep::stamped_with_span(
+        ModSeqStepShape::RampDown3x,
+        1.0,
+        0.0,
+        ModSeqStepSpan::Quarter1,
+    );
     assert!(evaluate_step_shape(ramp_q1, 0.1) > evaluate_step_shape(ramp_q1, 0.8));
-    let sqr_q1 = ModSeqStep::stamped_with_span(ModSeqStepShape::Square3x, 1.0, 0.0, ModSeqStepSpan::Quarter1);
+    let sqr_q1 = ModSeqStep::stamped_with_span(
+        ModSeqStepShape::Square3x,
+        1.0,
+        0.0,
+        ModSeqStepSpan::Quarter1,
+    );
     assert!((evaluate_step_shape(sqr_q1, 0.1) - 1.0).abs() < 1e-4);
     assert!(evaluate_step_shape(sqr_q1, 0.8).abs() < 1e-4);
 
@@ -1815,7 +1877,10 @@ fn osc_pitch_range_minus_48_to_plus_48_and_auto_sleep() {
         .zip(ref_m4.iter())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f32::max);
-    assert!(diff_m4 < 1e-4, "note 60 @ -48 st must match note 12 @ 0 st, diff={diff_m4}");
+    assert!(
+        diff_m4 < 1e-4,
+        "note 60 @ -48 st must match note 12 @ 0 st, diff={diff_m4}"
+    );
 
     let equiv_p4 = render(96, 0.0);
     let ref_p4 = render(48, 48.0);
@@ -1824,7 +1889,10 @@ fn osc_pitch_range_minus_48_to_plus_48_and_auto_sleep() {
         .zip(ref_p4.iter())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f32::max);
-    assert!(diff_p4 < 1e-4, "note 48 @ +48 st must match note 96 @ 0 st, diff={diff_p4}");
+    assert!(
+        diff_p4 < 1e-4,
+        "note 48 @ +48 st must match note 96 @ 0 st, diff={diff_p4}"
+    );
 
     // Auto-sleep: level == 0.0 on all oscs yields exact silence
     let mut sleep_params = SynthParams::default();
@@ -1874,8 +1942,8 @@ fn osc_pitch_range_minus_48_to_plus_48_and_auto_sleep() {
 #[test]
 fn mod_matrix_modseq_rate_modulation_free_and_sync() {
     use jishyn_dsp::{
-        modseq_division_label, modseq_rate_hz, ModDestination, ModMatrixSource, ModSeqPlayMode,
-        ModSeqRetrig, ModSeqSyncMode, ModSlot,
+        ModDestination, ModMatrixSource, ModSeqPlayMode, ModSeqRetrig, ModSeqSyncMode, ModSlot,
+        modseq_division_label, modseq_rate_hz,
     };
 
     let bank = WavetableBank::new();
@@ -1884,7 +1952,10 @@ fn mod_matrix_modseq_rate_modulation_free_and_sync() {
     assert_eq!(ModDestination::modseq_rate(0), ModDestination::ModSeq1Rate);
     assert_eq!(ModDestination::modseq_rate(3), ModDestination::ModSeq4Rate);
     assert_eq!(ModDestination::ModSeq1Rate.name(), "MS1 RATE");
-    assert_eq!(modseq_division_label(ModSeqSyncMode::Straight, 0.35), "1 Bar");
+    assert_eq!(
+        modseq_division_label(ModSeqSyncMode::Straight, 0.35),
+        "1 Bar"
+    );
     assert_eq!(modseq_division_label(ModSeqSyncMode::Straight, 0.56), "1/4");
     assert_eq!(modseq_division_label(ModSeqSyncMode::Triplet, 0.5), "1/8T");
     assert_eq!(modseq_division_label(ModSeqSyncMode::Dotted, 0.5), "1/8D");
@@ -1963,7 +2034,7 @@ fn mod_matrix_modseq_rate_modulation_free_and_sync() {
 #[test]
 fn master_fx_rack_8_slots_stacking_and_modulation() {
     use jishyn_dsp::{
-        FxSlotParams, FxType, ModDestination, ModMatrixSource, ModSlot, FX_SCOPE_LEN, NUM_FX_SLOTS,
+        FX_SCOPE_LEN, FxSlotParams, FxType, ModDestination, ModMatrixSource, ModSlot, NUM_FX_SLOTS,
     };
 
     for slot_idx in 0..NUM_FX_SLOTS {
@@ -2025,12 +2096,21 @@ fn master_fx_rack_8_slots_stacking_and_modulation() {
         assert!(l.is_finite() && r.is_finite());
         max_abs = max_abs.max(l.abs()).max(r.abs());
     }
-    assert!(max_abs > 0.01 && max_abs <= 2.0, "Unexpected init FX output peak {max_abs}");
+    assert!(
+        max_abs > 0.01 && max_abs <= 2.0,
+        "Unexpected init FX output peak {max_abs}"
+    );
 
     let mut pre_buf = [0.0_f32; FX_SCOPE_LEN];
     let mut post_buf = [0.0_f32; FX_SCOPE_LEN];
-    let _ = eng.telemetry().fx_scope(0, 3).read_snapshot(&mut pre_buf, &mut post_buf);
-    assert!(pre_buf.iter().any(|&v| v > 0.0), "Expected live FX scope telemetry");
+    let _ = eng
+        .telemetry()
+        .fx_scope(0, 3)
+        .read_snapshot(&mut pre_buf, &mut post_buf);
+    assert!(
+        pre_buf.iter().any(|&v| v > 0.0),
+        "Expected live FX scope telemetry"
+    );
 
     // 2. Series STACK 4 vs STACK 1 changes output energy and J-SAT ceiling clipping limits post peak
     let run_peak = |stack: u8, ceil_norm: f32, mod_wheel: f32| -> f32 {
@@ -2095,8 +2175,7 @@ fn master_fx_rack_8_slots_stacking_and_modulation() {
 #[test]
 fn filter_notch_peak_and_normalized_cutoff_modulation() {
     use jishyn_dsp::filter::{
-        cutoff_hz_to_norm, cutoff_norm_to_hz, evaluate_filter_response_db, FilterMode,
-        FilterParams,
+        FilterMode, FilterParams, cutoff_hz_to_norm, cutoff_norm_to_hz, evaluate_filter_response_db,
     };
 
     // Normalized cutoff curve round-trip check
@@ -2119,7 +2198,10 @@ fn filter_notch_peak_and_normalized_cutoff_modulation() {
     };
     let notch_at_fc = evaluate_filter_response_db(&notch_params, 1000.0);
     let notch_low = evaluate_filter_response_db(&notch_params, 100.0);
-    assert!(notch_at_fc < notch_low - 6.0, "Notch response expected deep dip at fc");
+    assert!(
+        notch_at_fc < notch_low - 6.0,
+        "Notch response expected deep dip at fc"
+    );
 
     let peak_params = FilterParams {
         enabled: true,
@@ -2130,7 +2212,10 @@ fn filter_notch_peak_and_normalized_cutoff_modulation() {
     };
     let peak_at_fc = evaluate_filter_response_db(&peak_params, 1000.0);
     let peak_low = evaluate_filter_response_db(&peak_params, 100.0);
-    assert!(peak_at_fc > peak_low + 3.0, "Peak response expected boost at fc");
+    assert!(
+        peak_at_fc > peak_low + 3.0,
+        "Peak response expected boost at fc"
+    );
 
     let bank = WavetableBank::new();
     for mode in [FilterMode::Notch, FilterMode::Peak] {
@@ -2176,7 +2261,10 @@ fn fx_filter_all_modes_and_macro_mod_sources() {
             assert!(l.is_finite() && r.is_finite());
             peak = peak.max(l.abs()).max(r.abs());
         }
-        assert!(peak > 0.005, "FxType::Filter mode {mode_idx} produced silence");
+        assert!(
+            peak > 0.005,
+            "FxType::Filter mode {mode_idx} produced silence"
+        );
     }
 
     // Macro1..Macro8 modulate destinations cleanly
@@ -2280,8 +2368,8 @@ fn mod_matrix_aux_source_curve_and_master_safety_stages() {
 #[test]
 fn filter_bandreject_peakpeak_notchnotch_and_combo_slopes() {
     use jishyn_dsp::{
-        evaluate_filter_response_db, FilterMode, FilterParams, FilterSlope, SynthEngine,
-        SynthParams, WavetableBank,
+        FilterMode, FilterParams, FilterSlope, SynthEngine, SynthParams, WavetableBank,
+        evaluate_filter_response_db,
     };
 
     for m in [
@@ -2290,7 +2378,10 @@ fn filter_bandreject_peakpeak_notchnotch_and_combo_slopes() {
         FilterMode::Comb,
         FilterMode::Bandreject,
     ] {
-        assert!(m.has_fixed_12db_slope(), "{m:?} should report fixed 12 dB slope");
+        assert!(
+            m.has_fixed_12db_slope(),
+            "{m:?} should report fixed 12 dB slope"
+        );
     }
     for m in [
         FilterMode::Lp,
@@ -2305,7 +2396,10 @@ fn filter_bandreject_peakpeak_notchnotch_and_combo_slopes() {
         FilterMode::PeakPeak,
         FilterMode::NotchNotch,
     ] {
-        assert!(!m.has_fixed_12db_slope(), "{m:?} should allow variable slope");
+        assert!(
+            !m.has_fixed_12db_slope(),
+            "{m:?} should allow variable slope"
+        );
     }
     assert!(FilterMode::PeakPeak.is_multi());
     assert!(FilterMode::NotchNotch.is_multi());
@@ -2470,7 +2564,10 @@ fn fx_phaser_processes_stereo_and_idle_recovery() {
         stereo_diff = stereo_diff.max((l - r).abs());
     }
     assert!(out_peak > 0.05, "Phaser output too quiet: {out_peak}");
-    assert!(stereo_diff > 0.01, "Quadrature phaser should create stereo movement: {stereo_diff}");
+    assert!(
+        stereo_diff > 0.01,
+        "Quadrature phaser should create stereo movement: {stereo_diff}"
+    );
 
     let mut tail_peak = 0.0_f32;
     for _ in 0..8192 {
@@ -2500,15 +2597,18 @@ fn fx_phaser_processes_stereo_and_idle_recovery() {
         );
         end_peak = end_peak.max(l.abs()).max(r.abs());
     }
-    assert!(end_peak < 1e-6 && tail_peak < 2.0, "Phaser idle decay failed: end_peak={end_peak}");
+    assert!(
+        end_peak < 1e-6 && tail_peak < 2.0,
+        "Phaser idle decay failed: end_peak={end_peak}"
+    );
 }
 
 #[test]
 fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
     use jishyn_dsp::fx::modulation::PhaserStereo;
     use jishyn_dsp::{
-        phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_pole_count, phaser_rate_hz,
-        PHASER_POLE_COUNTS,
+        PHASER_POLE_COUNTS, phaser_feedback, phaser_freq_hz, phaser_phase_deg, phaser_pole_count,
+        phaser_rate_hz,
     };
 
     assert_eq!(phaser_rate_hz(0.0), 0.0);
@@ -2535,7 +2635,8 @@ fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
                 x,
                 [0.0, 0.65, freq_norm, 1.0],
                 [fb_norm, 0.50, 0.0, 1.0],
-                poles_idx, false,
+                poles_idx,
+                false,
             );
             assert!(l.is_finite() && r.is_finite());
             last = (l, r);
@@ -2570,11 +2671,25 @@ fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
     let mut ph_tail = PhaserStereo::new(48_000.0);
     for i in 0..512 {
         let x = ((i as f32 * 440.0 / 48_000.0).fract() * 2.0 - 1.0) * 0.4;
-        ph_tail.process(x, x, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5, false);
+        ph_tail.process(
+            x,
+            x,
+            [0.25, 0.65, 0.50, 1.0],
+            [1.0, 0.50, 0.0, 1.0],
+            5,
+            false,
+        );
     }
     let mut tail_at_4100 = 0.0_f32;
     for s in 0..4200 {
-        let (l, r, _) = ph_tail.process(0.0, 0.0, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5, false);
+        let (l, r, _) = ph_tail.process(
+            0.0,
+            0.0,
+            [0.25, 0.65, 0.50, 1.0],
+            [1.0, 0.50, 0.0, 1.0],
+            5,
+            false,
+        );
         if s >= 4096 {
             tail_at_4100 = tail_at_4100.max(l.abs()).max(r.abs());
         }
@@ -2634,7 +2749,10 @@ fn parallel_fx_buses_and_sub_bus_routing_and_modulation() {
         rms_sub_driven > rms_sub_open * 2.0 && rms_sub_driven < 1.0,
         "Sub Clipper +24 dB drive must saturate & boost RMS cleanly: dry={rms_sub_open}, driven={rms_sub_driven}"
     );
-    assert!(rms_sub_low < rms_sub_open * 0.25, "Sub LP 80 Hz must attenuate C5: {rms_sub_low} vs {rms_sub_open}");
+    assert!(
+        rms_sub_low < rms_sub_open * 0.25,
+        "Sub LP 80 Hz must attenuate C5: {rms_sub_low} vs {rms_sub_open}"
+    );
     assert!(
         rms_sub_off > rms_sub_low * 3.0 && rms_sub_off < rms_sub_driven * 0.7,
         "Disabled Sub bus must bypass LP & clipper and pass clean Direct Out through: off={rms_sub_off}, low={rms_sub_low}, driven={rms_sub_driven}"
@@ -2672,7 +2790,10 @@ fn parallel_fx_buses_and_sub_bus_routing_and_modulation() {
         l_sq += l * l;
         r_sq += r * r;
     }
-    assert!(l_sq > 0.01 && r_sq > 0.01, "Expected both Bus A (L) and Bus B (R) active: l={l_sq}, r={r_sq}");
+    assert!(
+        l_sq > 0.01 && r_sq > 0.01,
+        "Expected both Bus A (L) and Bus B (R) active: l={l_sq}, r={r_sq}"
+    );
 
     // Now mute Bus A via Macro1 -> BusALevel (-1.0 depth), leaving only Right channel (Bus B)
     mp.mod_matrix.slots[0] = ModSlot {
@@ -2693,7 +2814,10 @@ fn parallel_fx_buses_and_sub_bus_routing_and_modulation() {
         ml_sq += l * l;
         mr_sq += r * r;
     }
-    assert!(ml_sq < 1e-6 && mr_sq > 0.01, "Expected Bus A muted on L while Bus B remains on R: l={ml_sq}, r={mr_sq}");
+    assert!(
+        ml_sq < 1e-6 && mr_sq > 0.01,
+        "Expected Bus A muted on L while Bus B remains on R: l={ml_sq}, r={mr_sq}"
+    );
 
     // 3. Serial Bus Topology (A -> B): Bus A output feeds Bus B, and FilterBusDest::Both avoids double-feeding Bus B.
     let run_serial = |f1_dest: FilterBusDest, bus_b_level: f32| -> (f32, f32) {
@@ -2739,8 +2863,8 @@ fn parallel_fx_buses_and_sub_bus_routing_and_modulation() {
 #[test]
 fn fx_diopser_stages_stacking_dispersion_and_idle() {
     use jishyn_dsp::{
-        diopser_freq_hz, evaluate_diopser_ripple, FxRackParams, FxRackState, FxSlotParams, FxType,
-        ModUiTelemetry, NUM_MOD_DESTS,
+        FxRackParams, FxRackState, FxSlotParams, FxType, ModUiTelemetry, NUM_MOD_DESTS,
+        diopser_freq_hz, evaluate_diopser_ripple,
     };
 
     let deltas = [0.0_f32; NUM_MOD_DESTS];
@@ -2785,7 +2909,10 @@ fn fx_diopser_stages_stacking_dispersion_and_idle() {
             assert!(l.is_finite() && r.is_finite());
             max_abs = max_abs.max(l.abs()).max(r.abs());
         }
-        assert!(max_abs > 0.1 && max_abs <= 1.5, "Unexpected Diopser impulse peak {max_abs}");
+        assert!(
+            max_abs > 0.1 && max_abs <= 1.5,
+            "Unexpected Diopser impulse peak {max_abs}"
+        );
 
         for _ in 0..140_000 {
             let _ = rack.process_buses_sample(
@@ -2807,7 +2934,10 @@ fn fx_diopser_stages_stacking_dispersion_and_idle() {
             120.0,
             None,
         );
-        assert!(end_l.abs() < 1e-6 && end_r.abs() < 1e-6, "Diopser did not settle idle cleanly");
+        assert!(
+            end_l.abs() < 1e-6 && end_r.abs() < 1e-6,
+            "Diopser did not settle idle cleanly"
+        );
     }
 }
 
@@ -2849,7 +2979,10 @@ fn fx_reverb_delay_chorus_eq_subtabs_and_bus_b_modulation() {
             right_energy += r * r;
         }
     }
-    assert!(right_energy > 0.05, "Ping-Pong Delay fed on L should bounce to R: {right_energy}");
+    assert!(
+        right_energy > 0.05,
+        "Ping-Pong Delay fed on L should bounce to R: {right_energy}"
+    );
 
     // Reverb Pre-Delay: 0 ms vs 250 ms delays wet onset, and Bus B Eq P5..P8 modulation works cleanly
     let tel = ModUiTelemetry::new();
@@ -2885,9 +3018,18 @@ fn fx_reverb_delay_chorus_eq_subtabs_and_bus_b_modulation() {
     let immediate = measure_reverb_early_wet(0.0, 0.0);
     let predelayed = measure_reverb_early_wet(1.0, 0.0); // 250 ms pre-delay > 100 ms window
     let high_passed = measure_reverb_early_wet(0.0, 1.0); // 2 kHz low-cut attenuates wet tail
-    assert!(immediate > 1e-4, "Immediate reverb should produce tail in first 100ms");
-    assert!(predelayed < 1e-6, "250ms pre-delay should hold reverb wet before 100ms: {predelayed}");
-    assert!(high_passed < immediate, "Bus B Reverb Low Cut EQ modulation should reduce energy: {high_passed} vs {immediate}");
+    assert!(
+        immediate > 1e-4,
+        "Immediate reverb should produce tail in first 100ms"
+    );
+    assert!(
+        predelayed < 1e-6,
+        "250ms pre-delay should hold reverb wet before 100ms: {predelayed}"
+    );
+    assert!(
+        high_passed < immediate,
+        "Bus B Reverb Low Cut EQ modulation should reduce energy: {high_passed} vs {immediate}"
+    );
 
     // Chorus with EQ Low Cut + Feedback runs finite & cleanly
     let mut rc = FxRackState::new(48_000.0);
@@ -2904,7 +3046,8 @@ fn fx_reverb_delay_chorus_eq_subtabs_and_bus_b_modulation() {
     let mut chorus_pk = 0.0_f32;
     for i in 0..2048 {
         let s = (i as f32 * 0.04).sin() * 0.4;
-        let (l, r) = rc.process_buses_sample((s, s), (0.0, 0.0), (0.0, 0.0), &cp, &deltas, 120.0, None);
+        let (l, r) =
+            rc.process_buses_sample((s, s), (0.0, 0.0), (0.0, 0.0), &cp, &deltas, 120.0, None);
         assert!(l.is_finite() && r.is_finite());
         chorus_pk = chorus_pk.max(l.abs()).max(r.abs());
     }
@@ -3020,8 +3163,8 @@ fn mpe_per_voice_pitch_bend_pressure_slide_and_master_broadcast() {
 #[test]
 fn fx_tube_resonator_tune_filter_dirty_lfo_and_idle() {
     use jishyn_dsp::{
-        evaluate_tube_res_scope_response, format_tube_res_tune, tube_res_tune_hz, FxRackParams,
-        FxRackState, FxSlotParams, FxType, NUM_MOD_DESTS,
+        FxRackParams, FxRackState, FxSlotParams, FxType, NUM_MOD_DESTS,
+        evaluate_tube_res_scope_response, format_tube_res_tune, tube_res_tune_hz,
     };
 
     let mod_offsets = [0.0_f32; NUM_MOD_DESTS];
@@ -3033,7 +3176,10 @@ fn fx_tube_resonator_tune_filter_dirty_lfo_and_idle() {
     assert!(format_tube_res_tune(defs[0] + 0.25 / 72.0).contains("+25c"));
     assert_eq!(format_tube_res_tune(1.0), "C6");
     assert!((eq_defs[0] - 0.5).abs() < 1e-6);
-    assert!((eq_defs[3] - 1.0).abs() < 1e-6, "Tube Res. damping must default to 100%");
+    assert!(
+        (eq_defs[3] - 1.0).abs() < 1e-6,
+        "Tube Res. damping must default to 100%"
+    );
 
     let mut base_params = FxRackParams::default();
     base_params.buses[0].slots[0] = FxSlotParams {
@@ -3056,8 +3202,15 @@ fn fx_tube_resonator_tune_filter_dirty_lfo_and_idle() {
             } else {
                 0.0
             };
-            let (l, r) =
-                rack.process_buses_sample((x, -x * 0.8), (0.0, 0.0), (0.0, 0.0), params, &mod_offsets, 120.0, None);
+            let (l, r) = rack.process_buses_sample(
+                (x, -x * 0.8),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                params,
+                &mod_offsets,
+                120.0,
+                None,
+            );
             assert!(l.is_finite() && r.is_finite());
             out.push(l);
         }
@@ -3077,7 +3230,10 @@ fn fx_tube_resonator_tune_filter_dirty_lfo_and_idle() {
         .zip(out_flt_off.iter())
         .map(|(a, b)| (a - b).abs())
         .sum();
-    assert!(flt_diff > 1.0, "Filter On vs Off must noticeably shape tail");
+    assert!(
+        flt_diff > 1.0,
+        "Filter On vs Off must noticeably shape tail"
+    );
 
     // Verify Dirty (tube_res_dirty_lfo = true) vs Clean (tube_res_dirty_lfo = false) LFO behavior
     let mut dirty_p = base_params.clone();
@@ -3196,7 +3352,10 @@ fn osc_pitch_ratio_hz_offset_and_modulation() {
     let zc_fixed_c5 = count_zero_crossings(&fixed_hz_p, 84);
     assert_eq!(zc_fixed_c3, zc_fixed_c5);
     let est_hz = zc_fixed_c3 as f32 * (sample_rate / 4600.0);
-    assert!((est_hz - 200.0).abs() < 15.0, "Expected ~200 Hz fixed beating freq, got {est_hz}");
+    assert!(
+        (est_hz - 200.0).abs() < 15.0,
+        "Expected ~200 Hz fixed beating freq, got {est_hz}"
+    );
 
     // Modulation matrix: Macro1 -> Osc1Ratio raises frequency cleanly
     let mut mod_ratio_p = base_p;
@@ -3223,9 +3382,9 @@ fn osc_pitch_ratio_hz_offset_and_modulation() {
 #[test]
 fn fx_utility_width_pan_gain_phase_invert_and_modulation() {
     use jishyn_dsp::{
-        format_utility_pan, utility_gain_db_from_norm, utility_width_from_norm, FxRackParams,
-        FxRackState, FxSlotParams, FxType, ModDestination, NUM_MOD_DESTS,
-        UTILITY_WIDTH_DEFAULT_NORM,
+        FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination, NUM_MOD_DESTS,
+        UTILITY_WIDTH_DEFAULT_NORM, format_utility_pan, utility_gain_db_from_norm,
+        utility_width_from_norm,
     };
 
     // 1. Curve math verification: Width (100% @ 0.40, 200% @ 0.68, 500% @ 1.00) & Gain (±20 dB ~65% span)
@@ -3322,8 +3481,8 @@ fn fx_utility_width_pan_gain_phase_invert_and_modulation() {
 #[test]
 fn sub_bus_lp_off_and_sub_master_clipper_scopes() {
     use jishyn_dsp::{
-        DirectDest, FxRackParams, FxRackState, ModUiTelemetry, SynthEngine, SynthParams,
-        WavetableBank, FX_SCOPE_LEN, NUM_MOD_DESTS,
+        DirectDest, FX_SCOPE_LEN, FxRackParams, FxRackState, ModUiTelemetry, NUM_MOD_DESTS,
+        SynthEngine, SynthParams, WavetableBank,
     };
 
     let sr = 48_000.0;
@@ -3416,8 +3575,8 @@ fn sub_bus_lp_off_and_sub_master_clipper_scopes() {
 #[test]
 fn fx_limiter_lookahead_scurve_transient_clipping_and_modulation() {
     use jishyn_dsp::{
-        limiter_ceil_db, FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination,
-        NUM_MOD_DESTS,
+        FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination, NUM_MOD_DESTS,
+        limiter_ceil_db,
     };
 
     let sr = 48_000.0;
@@ -3432,7 +3591,8 @@ fn fx_limiter_lookahead_scurve_transient_clipping_and_modulation() {
         params.buses[0].slots[0].fx_type = FxType::Limiter;
         params.buses[0].slots[0].enabled = true;
         params.buses[0].slots[0].params = [0.75, ceil_norm, la_norm, 1.0]; // +18 dB gain
-        params.buses[0].slots[0].eq_params = FxSlotParams::default_eq_params_for_type(FxType::Limiter);
+        params.buses[0].slots[0].eq_params =
+            FxSlotParams::default_eq_params_for_type(FxType::Limiter);
         params.buses[0].slots[0].limiter_true_peak = true;
         rack.prepare_for_params(&params);
 
@@ -3586,7 +3746,7 @@ fn distortion_all_modes_bounded_bias_asymmetry_linear_fold_and_idle() {
     use jishyn_dsp::waveshaper::shape_sample;
     use jishyn_dsp::{
         DistortionMode, FxRackParams, FxRackState, FxSlotParams, FxType, InsertMode,
-        InsertPosition, SynthEngine, SynthParams, WavetableBank, NUM_MOD_DESTS,
+        InsertPosition, NUM_MOD_DESTS, SynthEngine, SynthParams, WavetableBank,
     };
 
     let sr = 48_000.0;
@@ -3608,29 +3768,83 @@ fn distortion_all_modes_bounded_bias_asymmetry_linear_fold_and_idle() {
         let mut peak = 0.0_f32;
         for n in 0..1024 {
             let x = 0.6 * (2.0 * std::f32::consts::PI * 220.0 * n as f32 / sr).sin();
-            let (l, r) = rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &p, &mod_zero, 120.0, None);
-            assert!(l.is_finite() && r.is_finite(), "mode {:?} produced NaN/Inf", mode);
+            let (l, r) = rack.process_buses_sample(
+                (x, x),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                &p,
+                &mod_zero,
+                120.0,
+                None,
+            );
+            assert!(
+                l.is_finite() && r.is_finite(),
+                "mode {:?} produced NaN/Inf",
+                mode
+            );
             peak = peak.max(l.abs()).max(r.abs());
         }
-        assert!(peak > 0.05 && peak <= 1.5, "mode {:?} peak out of range: {}", mode, peak);
+        assert!(
+            peak > 0.05 && peak <= 1.5,
+            "mode {:?} peak out of range: {}",
+            mode,
+            peak
+        );
 
         for _ in 0..1500 {
-            let _ = rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &p, &mod_zero, 120.0, None);
+            let _ = rack.process_buses_sample(
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                &p,
+                &mod_zero,
+                120.0,
+                None,
+            );
         }
-        let (il, ir) = rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &p, &mod_zero, 120.0, None);
-        assert_eq!((il, ir), (0.0, 0.0), "mode {:?} did not enter idle sleep", mode);
+        let (il, ir) = rack.process_buses_sample(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &p,
+            &mod_zero,
+            120.0,
+            None,
+        );
+        assert_eq!(
+            (il, ir),
+            (0.0, 0.0),
+            "mode {:?} did not enter idle sleep",
+            mode
+        );
     }
 
     // 2. Bias != 0 introduces even-harmonic asymmetry on odd-symmetric shapers (ClassicC, LinearFold, HardClip)
-    for mode in [DistortionMode::ClassicC, DistortionMode::LinearFold, DistortionMode::HardClip] {
+    for mode in [
+        DistortionMode::ClassicC,
+        DistortionMode::LinearFold,
+        DistortionMode::HardClip,
+    ] {
         let mut max_sym = 0.0_f32;
         let mut max_asym = 0.0_f32;
         for &x in &[0.15_f32, 0.30, 0.45, 0.65] {
-            max_sym = max_sym.max((shape_sample(mode, x, 0.8, 0.0) + shape_sample(mode, -x, 0.8, 0.0)).abs());
-            max_asym = max_asym.max((shape_sample(mode, x, 0.8, 0.6) + shape_sample(mode, -x, 0.8, 0.6)).abs());
+            max_sym = max_sym
+                .max((shape_sample(mode, x, 0.8, 0.0) + shape_sample(mode, -x, 0.8, 0.0)).abs());
+            max_asym = max_asym
+                .max((shape_sample(mode, x, 0.8, 0.6) + shape_sample(mode, -x, 0.8, 0.6)).abs());
         }
-        assert!(max_sym < 1e-5, "{:?} should be odd-symmetric at bias=0: {}", mode, max_sym);
-        assert!(max_asym > 0.01, "{:?} should be asymmetric at bias=0.6: {}", mode, max_asym);
+        assert!(
+            max_sym < 1e-5,
+            "{:?} should be odd-symmetric at bias=0: {}",
+            mode,
+            max_sym
+        );
+        assert!(
+            max_asym > 0.01,
+            "{:?} should be asymmetric at bias=0.6: {}",
+            mode,
+            max_asym
+        );
     }
 
     // 3. LinearFold exhibits multi-crossing wavefolding at high drive
@@ -3644,7 +3858,11 @@ fn distortion_all_modes_bounded_bias_asymmetry_linear_fold_and_idle() {
         }
         prev = cur;
     }
-    assert!(crossings >= 5, "LinearFold should cross zero multiple times at full drive, got {}", crossings);
+    assert!(
+        crossings >= 5,
+        "LinearFold should cross zero multiple times at full drive, got {}",
+        crossings
+    );
 
     // 4. Expanded InsertMode variants produce finite, audible audio
     let bank = WavetableBank::new();
@@ -3674,16 +3892,20 @@ fn distortion_all_modes_bounded_bias_asymmetry_linear_fold_and_idle() {
             assert!(l.is_finite() && r.is_finite());
             ins_peak = ins_peak.max(l.abs()).max(r.abs());
         }
-        assert!(ins_peak > 0.01, "InsertMode {:?} produced silence", ins_mode);
+        assert!(
+            ins_peak > 0.01,
+            "InsertMode {:?} produced silence",
+            ins_mode
+        );
     }
 }
 
 #[test]
 fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
     use jishyn_dsp::{
-        DistortionMode, FxRackParams, FxRackState, FxSlotParams, FxType, MbDistBandParams,
-        ModDestination, MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM,
-        MB_XOVER_LOW_DEFAULT_NORM, NUM_MOD_DESTS,
+        DistortionMode, FxRackParams, FxRackState, FxSlotParams, FxType,
+        MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, MB_XOVER_LOW_DEFAULT_NORM,
+        MbDistBandParams, ModDestination, NUM_MOD_DESTS,
     };
 
     let sr = 96_000.0;
@@ -3696,7 +3918,12 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
             fx_type: FxType::MultibandDist,
             enabled: true,
             stack: 1,
-            params: [MB_XOVER_LOW_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, 0.50, 1.0],
+            params: [
+                MB_XOVER_LOW_DEFAULT_NORM,
+                MB_XOVER_HIGH_DEFAULT_NORM,
+                0.50,
+                1.0,
+            ],
             mb_bands: [MbDistBandParams {
                 mode: DistortionMode::Tube,
                 enabled: !bypass_mode,
@@ -3709,7 +3936,9 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
             ..FxSlotParams::default()
         };
 
-        for freq_hz in [25.0_f32, 60.0, 150.0, 200.0, 650.0, 1500.0, 2500.0, 6000.0, 12000.0, 18000.0] {
+        for freq_hz in [
+            25.0_f32, 60.0, 150.0, 200.0, 650.0, 1500.0, 2500.0, 6000.0, 12000.0, 18000.0,
+        ] {
             let mut rack = FxRackState::new(sr);
             rack.prepare_for_params(&p);
             let mut rms_in_sq = 0.0_f64;
@@ -3721,7 +3950,15 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
             let settle = 24_000;
             for n in 0..(settle + measure) {
                 let x = 0.25 * (2.0 * std::f32::consts::PI * freq_hz * n as f32 / sr).sin();
-                let (l, r) = rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &p, &mod_zero, 120.0, None);
+                let (l, r) = rack.process_buses_sample(
+                    (x, x),
+                    (0.0, 0.0),
+                    (0.0, 0.0),
+                    &p,
+                    &mod_zero,
+                    120.0,
+                    None,
+                );
                 assert!(l.is_finite() && r.is_finite());
                 if n >= settle {
                     rms_in_sq += (x as f64) * (x as f64);
@@ -3744,7 +3981,12 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
             fx_type: FxType::MultibandDist,
             enabled: true,
             stack: 1,
-            params: [MB_XOVER_LOW_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, 0.50, 1.0],
+            params: [
+                MB_XOVER_LOW_DEFAULT_NORM,
+                MB_XOVER_HIGH_DEFAULT_NORM,
+                0.50,
+                1.0,
+            ],
             mb_bands: bands,
             ..FxSlotParams::default()
         };
@@ -3754,7 +3996,15 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
         let mut out_buf = Vec::with_capacity(n_fft);
         for n in 0..(settle + n_fft) {
             let x = 0.5 * (2.0 * std::f32::consts::PI * freq_hz * n as f32 / sr).sin();
-            let (l, _) = rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &p, &mod_zero, 120.0, None);
+            let (l, _) = rack.process_buses_sample(
+                (x, x),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                &p,
+                &mod_zero,
+                120.0,
+                None,
+            );
             if n >= settle {
                 out_buf.push(l as f64);
             }
@@ -3797,8 +4047,14 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
     ];
     let low_h3 = measure_thd_energy(60.0, low_only_bands);
     let high_h3 = measure_thd_energy(8_000.0, low_only_bands);
-    assert!(low_h3 > 0.05, "Low band should generate strong harmonics on 60 Hz: {low_h3}");
-    assert!(high_h3 < 0.002, "Bypassed High band should leave 8 kHz clean: {high_h3}");
+    assert!(
+        low_h3 > 0.05,
+        "Low band should generate strong harmonics on 60 Hz: {low_h3}"
+    );
+    assert!(
+        high_h3 < 0.002,
+        "Bypassed High band should leave 8 kHz clean: {high_h3}"
+    );
 
     // 3. Band solo isolates the soloed band + idle recovery + modulated xover
     let mut solo_rack = FxRackState::new(sr);
@@ -3807,11 +4063,31 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
         fx_type: FxType::MultibandDist,
         enabled: true,
         stack: 1,
-        params: [MB_XOVER_LOW_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM, 0.50, 1.0],
+        params: [
+            MB_XOVER_LOW_DEFAULT_NORM,
+            MB_XOVER_HIGH_DEFAULT_NORM,
+            0.50,
+            1.0,
+        ],
         mb_bands: [
-            MbDistBandParams { solo: true, drive: 0.0, mix: 0.0, ..MbDistBandParams::default() },
-            MbDistBandParams { solo: false, drive: 0.0, mix: 0.0, ..MbDistBandParams::default() },
-            MbDistBandParams { solo: false, drive: 0.0, mix: 0.0, ..MbDistBandParams::default() },
+            MbDistBandParams {
+                solo: true,
+                drive: 0.0,
+                mix: 0.0,
+                ..MbDistBandParams::default()
+            },
+            MbDistBandParams {
+                solo: false,
+                drive: 0.0,
+                mix: 0.0,
+                ..MbDistBandParams::default()
+            },
+            MbDistBandParams {
+                solo: false,
+                drive: 0.0,
+                mix: 0.0,
+                ..MbDistBandParams::default()
+            },
         ],
         ..FxSlotParams::default()
     };
@@ -3819,17 +4095,36 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
     let mut high_rms = 0.0_f64;
     for n in 0..8000 {
         let x = 0.4 * (2.0 * std::f32::consts::PI * 8000.0 * n as f32 / sr).sin();
-        let (l, _) = solo_rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &sp, &mod_zero, 120.0, None);
+        let (l, _) = solo_rack.process_buses_sample(
+            (x, x),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &sp,
+            &mod_zero,
+            120.0,
+            None,
+        );
         if n >= 4000 {
             high_rms += (l as f64) * (l as f64);
         }
     }
-    assert!(high_rms < 1e-3, "Soloing Low band should attenuate 8 kHz high content: {high_rms}");
+    assert!(
+        high_rms < 1e-3,
+        "Soloing Low band should attenuate 8 kHz high content: {high_rms}"
+    );
 
     // Modulate P1 (LOW XOV) cleanly and verify idle sleep recovery
     let mut mod_xov = [0.0_f32; NUM_MOD_DESTS];
     mod_xov[ModDestination::fx_bus_slot_param(0, 0, 0).index()] = 0.4;
-    let (ml, mr) = solo_rack.process_buses_sample((0.1, -0.1), (0.0, 0.0), (0.0, 0.0), &sp, &mod_xov, 120.0, None);
+    let (ml, mr) = solo_rack.process_buses_sample(
+        (0.1, -0.1),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        &sp,
+        &mod_xov,
+        120.0,
+        None,
+    );
     assert!(ml.is_finite() && mr.is_finite());
 
     // Verify 16-param ModDestination round-trip + per-band drive/level modulation
@@ -3851,19 +4146,54 @@ fn fx_multiband_dist_flat_xover_per_band_harmonics_solo_and_idle() {
     mod_rack.prepare_for_params(&sp);
     for n in 0..4000 {
         let x = 0.4 * (2.0 * std::f32::consts::PI * 60.0 * n as f32 / sr).sin();
-        let (bl, _) = base_rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &sp, &mod_zero, 120.0, None);
-        let (ml2, _) = mod_rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &sp, &mod_band, 120.0, None);
+        let (bl, _) = base_rack.process_buses_sample(
+            (x, x),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &sp,
+            &mod_zero,
+            120.0,
+            None,
+        );
+        let (ml2, _) = mod_rack.process_buses_sample(
+            (x, x),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &sp,
+            &mod_band,
+            120.0,
+            None,
+        );
         if n >= 2000 {
             base_rms += (bl as f64) * (bl as f64);
             mod_rms += (ml2 as f64) * (ml2 as f64);
         }
     }
-    assert!(mod_rms < base_rms * 0.25, "Negative Low Level mod should attenuate output: mod={mod_rms} base={base_rms}");
+    assert!(
+        mod_rms < base_rms * 0.25,
+        "Negative Low Level mod should attenuate output: mod={mod_rms} base={base_rms}"
+    );
 
     for _ in 0..1500 {
-        let _ = solo_rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &sp, &mod_zero, 120.0, None);
+        let _ = solo_rack.process_buses_sample(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &sp,
+            &mod_zero,
+            120.0,
+            None,
+        );
     }
-    let (il, ir) = solo_rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &sp, &mod_zero, 120.0, None);
+    let (il, ir) = solo_rack.process_buses_sample(
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        &sp,
+        &mod_zero,
+        120.0,
+        None,
+    );
     assert_eq!((il, ir), (0.0, 0.0));
 }
 
@@ -3897,8 +4227,12 @@ fn fx_flanger_high_feedback_polarity_stack_mod_and_idle() {
             // Broadband saw-like impulse pulse train at 250 Hz -> rich harmonic combs
             let phase = (n as f32 * 250.0 / sr).fract();
             let x = (phase * 2.0 - 1.0) * 0.35;
-            let (l, r) = rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &p, mods, 120.0, None);
-            assert!(l.is_finite() && r.is_finite(), "Flanger NaN/Inf at fb_norm={fb_norm}");
+            let (l, r) =
+                rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &p, mods, 120.0, None);
+            assert!(
+                l.is_finite() && r.is_finite(),
+                "Flanger NaN/Inf at fb_norm={fb_norm}"
+            );
             peak = peak.max(l.abs()).max(r.abs());
             if n >= 2048 {
                 rms_sq += (l as f64) * (l as f64);
@@ -3911,7 +4245,10 @@ fn fx_flanger_high_feedback_polarity_stack_mod_and_idle() {
     let fb_neg = 0.5 - 0.95 / 1.98;
     let (pk_pos, energy_pos) = run_sweep(fb_pos, 1, &mod_zero);
     let (pk_neg, energy_neg) = run_sweep(fb_neg, 1, &mod_zero);
-    assert!(pk_pos < 2.5 && pk_neg < 2.5, "Flanger feedback ran away: +{pk_pos} / -{pk_neg}");
+    assert!(
+        pk_pos < 2.5 && pk_neg < 2.5,
+        "Flanger feedback ran away: +{pk_pos} / -{pk_neg}"
+    );
     assert!(
         (energy_pos - energy_neg).abs() > 1e-3,
         "Positive (+95%) vs negative (-95%) feedback must differ in hollow vs resonant energy: pos={energy_pos}, neg={energy_neg}"
@@ -3935,21 +4272,45 @@ fn fx_flanger_high_feedback_polarity_stack_mod_and_idle() {
         ..FxSlotParams::default()
     };
     idle_rack.prepare_for_params(&ip);
-    let (wl, wr) = idle_rack.process_buses_sample((0.4, -0.4), (0.0, 0.0), (0.0, 0.0), &ip, &mod_zero, 120.0, None);
+    let (wl, wr) = idle_rack.process_buses_sample(
+        (0.4, -0.4),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        &ip,
+        &mod_zero,
+        120.0,
+        None,
+    );
     assert!(wl.is_finite() && wr.is_finite());
     for _ in 0..4500 {
-        let _ = idle_rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &ip, &mod_zero, 120.0, None);
+        let _ = idle_rack.process_buses_sample(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 0.0),
+            &ip,
+            &mod_zero,
+            120.0,
+            None,
+        );
     }
-    let (il, ir) = idle_rack.process_buses_sample((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), &ip, &mod_zero, 120.0, None);
+    let (il, ir) = idle_rack.process_buses_sample(
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        &ip,
+        &mod_zero,
+        120.0,
+        None,
+    );
     assert_eq!((il, ir), (0.0, 0.0));
 }
 
 #[test]
 fn fx_bus_c_8_slots_lane_routing_topologies_and_filter_bus_guards() {
     use jishyn_dsp::{
-        DirectDest, FilterBusDest, FxBusParams, FxBusTopology, FxRackParams, FxRackState,
-        FxSlotParams, FxType, ModDestination, ModMatrixSource, ModSlot, ModUiTelemetry,
-        FX_SCOPE_LEN, NUM_MOD_DESTS,
+        DirectDest, FX_SCOPE_LEN, FilterBusDest, FxBusParams, FxBusTopology, FxRackParams,
+        FxRackState, FxSlotParams, FxType, ModDestination, ModMatrixSource, ModSlot,
+        ModUiTelemetry, NUM_MOD_DESTS,
     };
 
     let sr = 48_000.0;
@@ -4063,21 +4424,38 @@ fn fx_bus_c_8_slots_lane_routing_topologies_and_filter_bus_guards() {
     };
 
     // Parallel (A | B | C): muting B & C preserves A
-    assert!((route_probe(FxBusTopology::Parallel, [1.0, 0.0, 0.0], [0.4, 0.2, 0.1]) - 0.4).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::Parallel, [1.0, 0.0, 0.0], [0.4, 0.2, 0.1]) - 0.4).abs() < 1e-5
+    );
     // Serial (A -> B | C): muting B drops A, while C stays audible
-    assert!((route_probe(FxBusTopology::Serial, [1.0, 0.0, 1.0], [0.4, 0.0, 0.15]) - 0.15).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::Serial, [1.0, 0.0, 1.0], [0.4, 0.0, 0.15]) - 0.15).abs() < 1e-5
+    );
     // SerialAll (A -> B -> C): muting C drops A+B; all unmuted sums A+B through C
     assert!(route_probe(FxBusTopology::SerialAll, [1.0, 1.0, 0.0], [0.4, 0.2, 0.1]).abs() < 1e-5);
-    assert!((route_probe(FxBusTopology::SerialAll, [1.0, 1.0, 1.0], [0.4, 0.2, 0.1]) - 0.7).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::SerialAll, [1.0, 1.0, 1.0], [0.4, 0.2, 0.1]) - 0.7).abs()
+            < 1e-5
+    );
     // ABToC ((A | B) -> C): muting C drops both A & B; unmuted sums A+B->C
     assert!(route_probe(FxBusTopology::ABToC, [1.0, 1.0, 0.0], [0.4, 0.2, 0.0]).abs() < 1e-5);
-    assert!((route_probe(FxBusTopology::ABToC, [1.0, 1.0, 1.0], [0.4, 0.2, 0.0]) - 0.6).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::ABToC, [1.0, 1.0, 1.0], [0.4, 0.2, 0.0]) - 0.6).abs() < 1e-5
+    );
     // AToC (A -> C | B): muting B still passes A->C
-    assert!((route_probe(FxBusTopology::AToC, [1.0, 0.0, 1.0], [0.4, 0.2, 0.0]) - 0.4).abs() < 1e-5);
-    assert!((route_probe(FxBusTopology::AToC, [1.0, 1.0, 0.0], [0.4, 0.2, 0.0]) - 0.2).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::AToC, [1.0, 0.0, 1.0], [0.4, 0.2, 0.0]) - 0.4).abs() < 1e-5
+    );
+    assert!(
+        (route_probe(FxBusTopology::AToC, [1.0, 1.0, 0.0], [0.4, 0.2, 0.0]) - 0.2).abs() < 1e-5
+    );
     // BToC (A | B -> C): muting C passes A and drops B
-    assert!((route_probe(FxBusTopology::BToC, [1.0, 1.0, 0.0], [0.4, 0.2, 0.0]) - 0.4).abs() < 1e-5);
-    assert!((route_probe(FxBusTopology::BToC, [1.0, 1.0, 1.0], [0.4, 0.2, 0.0]) - 0.6).abs() < 1e-5);
+    assert!(
+        (route_probe(FxBusTopology::BToC, [1.0, 1.0, 0.0], [0.4, 0.2, 0.0]) - 0.4).abs() < 1e-5
+    );
+    assert!(
+        (route_probe(FxBusTopology::BToC, [1.0, 1.0, 1.0], [0.4, 0.2, 0.0]) - 0.6).abs() < 1e-5
+    );
 
     // 4. FilterBusDest::{AC, BC, All} + no double-feed under downstream topologies in SynthEngine
     let bank = WavetableBank::new();
@@ -4137,7 +4515,7 @@ fn fx_bus_c_8_slots_lane_routing_topologies_and_filter_bus_guards() {
 #[test]
 fn insert_enabled_bypass_and_transfer_curve_evaluation() {
     use jishyn_dsp::{
-        evaluate_insert_curve, EngineMode, InsertMode, InsertParams, InsertShaperState,
+        EngineMode, InsertMode, InsertParams, InsertShaperState, evaluate_insert_curve,
     };
 
     let mut shaper = InsertShaperState::new();
@@ -4191,8 +4569,8 @@ fn fx_clipper_pcm_stage_catches_oversampled_overshoots() {
 #[test]
 fn phase_b_90_fx_units_order_bypass_mute_and_mod_serde() {
     use jishyn_dsp::{
-        FxRackOrder, FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination,
-        NUM_FX_SLOTS, NUM_MOD_DESTS,
+        FxRackOrder, FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination, NUM_FX_SLOTS,
+        NUM_MOD_DESTS,
     };
 
     assert_eq!(NUM_FX_SLOTS, 30);
@@ -4272,7 +4650,8 @@ fn phase_b_90_fx_units_order_bypass_mute_and_mod_serde() {
         let mut prev = 0.0_f32;
         for i in 0..1024 {
             let x = 0.5 * (std::f32::consts::TAU * 150.0 * i as f32 / sr).sin();
-            let (l, _) = rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &rp, &zeros, 120.0, None);
+            let (l, _) =
+                rack.process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), &rp, &zeros, 120.0, None);
             if i > 256 {
                 high_diff += (l - prev).abs();
             }
@@ -4292,7 +4671,10 @@ fn phase_b_90_fx_units_order_bypass_mute_and_mod_serde() {
     // 4. Per-lane Bypass (`enabled = false`) passes dry signal; Mute (`muted = true`) silences lane
     let bypassed = run_ordered([0, 29], false, false);
     let muted = run_ordered([0, 29], true, true);
-    assert!(bypassed > 1.0, "Bypassed lane must still pass dry signal: {bypassed}");
+    assert!(
+        bypassed > 1.0,
+        "Bypassed lane must still pass dry signal: {bypassed}"
+    );
     assert_eq!(muted, 0.0, "Muted lane must output exact silence");
 }
 
@@ -4330,7 +4712,10 @@ fn env_5_through_8_and_modseq_5_through_8_modulate_destinations() {
     p.macros[0] = 0.8;
     for i in 0..4 {
         assert!(p.mod_matrix.is_source_routed(ModMatrixSource::ENVS[4 + i]));
-        assert!(p.mod_matrix.is_source_routed(ModMatrixSource::MODSEQS[4 + i]));
+        assert!(
+            p.mod_matrix
+                .is_source_routed(ModMatrixSource::MODSEQS[4 + i])
+        );
     }
 
     let bank = WavetableBank::new();
@@ -4347,7 +4732,11 @@ fn env_5_through_8_and_modseq_5_through_8_modulate_destinations() {
     let t = engine.telemetry();
     for i in 0..4 {
         let lvl = t.source_level(ModMatrixSource::ENVS[4 + i]);
-        assert!(lvl > 0.5, "ENV {} should be active (> 0.5), got {lvl}", 5 + i);
+        assert!(
+            lvl > 0.5,
+            "ENV {} should be active (> 0.5), got {lvl}",
+            5 + i
+        );
         assert!(
             t.dest_offset(ModDestination::osc_level(i)) > 0.2,
             "ENV {} should modulate Osc {} level",
@@ -4406,8 +4795,8 @@ fn mod_matrix_256_slots_compaction_and_evaluation() {
 #[test]
 fn modseq_step_ratio_and_step_ms_timing() {
     use jishyn_dsp::{
-        ModSeqMode, ModSeqParams, ModSeqPlayMode, ModSeqRowMode, ModSeqState, ModSeqStep,
-        ModSeqSyncMode, MsegCurve, MAX_MODSEQ_STEPS,
+        MAX_MODSEQ_STEPS, ModSeqMode, ModSeqParams, ModSeqPlayMode, ModSeqRowMode, ModSeqState,
+        ModSeqStep, ModSeqSyncMode, MsegCurve,
     };
 
     let mut steps = [ModSeqStep::default(); MAX_MODSEQ_STEPS];
@@ -4464,7 +4853,10 @@ fn modseq_step_ratio_and_step_ms_timing() {
     };
     st_7_32.advance_with_mseg(0.4376, 120.0, &params_7_32, &steps, &mseg);
     let step_7_32 = (st_7_32.phase * 16.0).floor() as usize;
-    assert_eq!(step_7_32, 1, "7/32 at 120 BPM should advance 1 step in 0.4375 s");
+    assert_eq!(
+        step_7_32, 1,
+        "7/32 at 120 BPM should advance 1 step in 0.4375 s"
+    );
 
     // Step ms: 100 ms per step -> 10 steps in 1.0 s
     let norm_100ms = 100.0_f32.ln() / 2000.0_f32.ln();
@@ -4482,7 +4874,10 @@ fn modseq_step_ratio_and_step_ms_timing() {
         st_ms.advance_with_mseg(0.001, 120.0, &params_ms, &steps, &mseg);
     }
     let step_ms_pos = ((st_ms.phase + 1e-5) * 16.0).floor() as usize;
-    assert_eq!(step_ms_pos, 10, "100 ms/step should advance 10 steps in 1.0 s");
+    assert_eq!(
+        step_ms_pos, 10,
+        "100 ms/step should advance 10 steps in 1.0 s"
+    );
 
     // Positive rate_mod lengthens step_ms -> fewer steps in 1.0 s
     let mut st_ms_mod = ModSeqState::new();
@@ -4554,8 +4949,8 @@ fn modseq_step_ratio_and_step_ms_timing() {
 #[test]
 fn mseg_exponential_symmetry_inverse_vertical_walls_and_32_nodes() {
     use jishyn_dsp::{
-        evaluate_mseg_curve, evaluate_mseg_segment_t, mseg_tension_for_midpoint, LfoPreset,
-        MsegCurve, MsegNode, MAX_MSEG_NODES,
+        LfoPreset, MAX_MSEG_NODES, MsegCurve, MsegNode, evaluate_mseg_curve,
+        evaluate_mseg_segment_t, mseg_tension_for_midpoint,
     };
 
     assert_eq!(MAX_MSEG_NODES, 32);
@@ -4597,10 +4992,26 @@ fn mseg_exponential_symmetry_inverse_vertical_walls_and_32_nodes() {
         nodes: [MsegNode::default(); MAX_MSEG_NODES],
         num_nodes: 4,
     };
-    wall_mid.nodes[0] = MsegNode { time_x: 0.0, level_y: 0.0, tension: 0.0 };
-    wall_mid.nodes[1] = MsegNode { time_x: 0.5, level_y: 1.0, tension: 0.0 };
-    wall_mid.nodes[2] = MsegNode { time_x: 0.5, level_y: 0.0, tension: 0.0 };
-    wall_mid.nodes[3] = MsegNode { time_x: 1.0, level_y: 0.0, tension: 0.0 };
+    wall_mid.nodes[0] = MsegNode {
+        time_x: 0.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
+    wall_mid.nodes[1] = MsegNode {
+        time_x: 0.5,
+        level_y: 1.0,
+        tension: 0.0,
+    };
+    wall_mid.nodes[2] = MsegNode {
+        time_x: 0.5,
+        level_y: 0.0,
+        tension: 0.0,
+    };
+    wall_mid.nodes[3] = MsegNode {
+        time_x: 1.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
     assert!(evaluate_mseg_curve(&wall_mid, 0.499) > 0.99);
     assert!((evaluate_mseg_curve(&wall_mid, 0.5) - 0.0).abs() < 1e-6);
 
@@ -4608,18 +5019,42 @@ fn mseg_exponential_symmetry_inverse_vertical_walls_and_32_nodes() {
         nodes: [MsegNode::default(); MAX_MSEG_NODES],
         num_nodes: 3,
     };
-    wall_start.nodes[0] = MsegNode { time_x: 0.0, level_y: 0.0, tension: 0.0 };
-    wall_start.nodes[1] = MsegNode { time_x: 0.0, level_y: 1.0, tension: 0.0 };
-    wall_start.nodes[2] = MsegNode { time_x: 1.0, level_y: 0.0, tension: 0.0 };
+    wall_start.nodes[0] = MsegNode {
+        time_x: 0.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
+    wall_start.nodes[1] = MsegNode {
+        time_x: 0.0,
+        level_y: 1.0,
+        tension: 0.0,
+    };
+    wall_start.nodes[2] = MsegNode {
+        time_x: 1.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
     assert!((evaluate_mseg_curve(&wall_start, 0.0) - 1.0).abs() < 1e-6);
 
     let mut wall_end = MsegCurve {
         nodes: [MsegNode::default(); MAX_MSEG_NODES],
         num_nodes: 3,
     };
-    wall_end.nodes[0] = MsegNode { time_x: 0.0, level_y: 0.0, tension: 0.0 };
-    wall_end.nodes[1] = MsegNode { time_x: 1.0, level_y: 1.0, tension: 0.0 };
-    wall_end.nodes[2] = MsegNode { time_x: 1.0, level_y: 0.0, tension: 0.0 };
+    wall_end.nodes[0] = MsegNode {
+        time_x: 0.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
+    wall_end.nodes[1] = MsegNode {
+        time_x: 1.0,
+        level_y: 1.0,
+        tension: 0.0,
+    };
+    wall_end.nodes[2] = MsegNode {
+        time_x: 1.0,
+        level_y: 0.0,
+        tension: 0.0,
+    };
     assert!(evaluate_mseg_curve(&wall_end, 0.999) > 0.99);
     assert!((evaluate_mseg_curve(&wall_end, 1.0) - 0.0).abs() < 1e-6);
 
@@ -4652,7 +5087,10 @@ fn mseg_exponential_symmetry_inverse_vertical_walls_and_32_nodes() {
     let settled = st_oneshot.advance_with_mseg(2.0, 120.0, &p_oneshot, &dummy_steps, &wall_end);
     assert!(st_oneshot.completed);
     assert_eq!(st_oneshot.display_phase, 1.0);
-    assert!(settled.abs() < 1e-5, "Completed OneShot trailing wall should settle at 0.0, got {settled}");
+    assert!(
+        settled.abs() < 1e-5,
+        "Completed OneShot trailing wall should settle at 0.0, got {settled}"
+    );
 }
 
 #[test]
@@ -4736,7 +5174,10 @@ fn osc_waveshaper_modes_bypass_continuity_and_pre_mod_fm_rm() {
                 assert!((r_dry - r_zero).abs() < 1e-6 && (l_dry - l_zero).abs() < 1e-6);
                 diff_wet += (r_wet - r_dry).abs();
             }
-            assert!(diff_wet > 1.0, "Expected {mode:?} ({engine_mode:?}) to alter waveform");
+            assert!(
+                diff_wet > 1.0,
+                "Expected {mode:?} ({engine_mode:?}) to alter waveform"
+            );
         }
     }
 
@@ -4763,7 +5204,11 @@ fn osc_waveshaper_modes_bypass_continuity_and_pre_mod_fm_rm() {
 
         let unshaped = run_osc2(0.0);
         let folded = run_osc2(0.85);
-        let delta: f32 = unshaped.iter().zip(&folded).map(|(a, b)| (a - b).abs()).sum();
+        let delta: f32 = unshaped
+            .iter()
+            .zip(&folded)
+            .map(|(a, b)| (a - b).abs())
+            .sum();
         assert!(
             delta > 1.0,
             "Expected pre-mod LinearFold on muted OSC 1 to alter OSC 2 via {mod_mode:?}, delta={delta}"
@@ -4873,12 +5318,17 @@ fn osc_waveshaper_modes_bypass_continuity_and_pre_mod_fm_rm() {
         assert!(l.is_finite() && r.is_finite());
         uni_energy += (l - r).abs();
     }
-    assert!(uni_energy > 0.1, "Expected detuned stereo unison spread after per-voice shaping");
+    assert!(
+        uni_energy > 0.1,
+        "Expected detuned stereo unison spread after per-voice shaping"
+    );
 }
 
 #[test]
 fn osc_waveshaper_hq_adaa_reduces_high_freq_aliasing() {
-    use jishyn_dsp::{EngineMode, FactoryWavetable, OscParams, OscillatorState, WarpMode, WavetableBank};
+    use jishyn_dsp::{
+        EngineMode, FactoryWavetable, OscParams, OscillatorState, WarpMode, WavetableBank,
+    };
 
     let bank = WavetableBank::new();
     let wt = bank.factory_table(FactoryWavetable::BasicShapes);
@@ -4901,16 +5351,8 @@ fn osc_waveshaper_hq_adaa_reduces_high_freq_aliasing() {
         let mut acc = 0.0_f64;
         let n = 1024;
         for i in 0..n {
-            let (x, _, _) = osc.process_sample(
-                0,
-                &p,
-                wt,
-                f0,
-                sr,
-                engine_mode,
-                [0.0; 2],
-                [false; 2],
-            );
+            let (x, _, _) =
+                osc.process_sample(0, &p, wt, f0, sr, engine_mode, [0.0; 2], [false; 2]);
             if i >= 16 {
                 let d2 = x - 2.0 * prev1 + prev2;
                 acc += (d2 * d2) as f64;
@@ -4938,7 +5380,9 @@ fn osc_waveshaper_hq_adaa_reduces_high_freq_aliasing() {
 
 #[test]
 fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
-    use jishyn_dsp::{EngineMode, FactoryWavetable, OscParams, OscillatorState, WarpMode, WavetableBank};
+    use jishyn_dsp::{
+        EngineMode, FactoryWavetable, OscParams, OscillatorState, WarpMode, WavetableBank,
+    };
 
     let bank = WavetableBank::new();
     let wt = bank.factory_table(FactoryWavetable::BasicShapes);
@@ -4958,7 +5402,8 @@ fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
         let mut prev = 0.0_f32;
         let mut transitions = 0usize;
         for i in 0..n {
-            let (x, _, _) = osc.process_sample(0, &p, wt, 220.0, sr, EngineMode::Hq, [0.0; 2], [false; 2]);
+            let (x, _, _) =
+                osc.process_sample(0, &p, wt, 220.0, sr, EngineMode::Hq, [0.0; 2], [false; 2]);
             if i > 0 && (x - prev).abs() > 1e-6 {
                 transitions += 1;
             }
@@ -4984,14 +5429,40 @@ fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
         level: 1.0,
         ..Default::default()
     };
-    let _ = osc.process_sample(0, &p, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
+    let _ = osc.process_sample(
+        0,
+        &p,
+        wt,
+        220.0,
+        48_000.0,
+        EngineMode::Hq,
+        [0.0; 2],
+        [false; 2],
+    );
     // Drop to 0% bypass -> must reset crush_phase[0] = 1.0 and crush_hold[0] = 0.0
     p.warp1_amount = 0.0;
-    let _ = osc.process_sample(0, &p, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
+    let _ = osc.process_sample(
+        0,
+        &p,
+        wt,
+        220.0,
+        48_000.0,
+        EngineMode::Hq,
+        [0.0; 2],
+        [false; 2],
+    );
     // Jump back to 100%: sample 0 must immediately capture fresh input, not stale hold
     p.warp1_amount = 1.0;
-    let (fresh, _, _) =
-        osc.process_sample(0, &p, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
+    let (fresh, _, _) = osc.process_sample(
+        0,
+        &p,
+        wt,
+        220.0,
+        48_000.0,
+        EngineMode::Hq,
+        [0.0; 2],
+        [false; 2],
+    );
     assert!(fresh.is_finite() && fresh.abs() > 0.1);
 
     // 3. on_note_on(retrig = false) clears shaper state so a reused voice doesn't leak prior note.
@@ -5006,15 +5477,40 @@ fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
         ..Default::default()
     };
     for _ in 0..32 {
-        let _ = osc_a.process_sample(0, &p_fold, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
+        let _ = osc_a.process_sample(
+            0,
+            &p_fold,
+            wt,
+            220.0,
+            48_000.0,
+            EngineMode::Hq,
+            [0.0; 2],
+            [false; 2],
+        );
     }
     osc_a.on_note_on(false, false, &mut rng);
     let mut osc_b = OscillatorState::new();
     osc_b.phases = osc_a.phases;
-    let (ra, _, _) =
-        osc_a.process_sample(0, &p_fold, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
-    let (rb, _, _) =
-        osc_b.process_sample(0, &p_fold, wt, 220.0, 48_000.0, EngineMode::Hq, [0.0; 2], [false; 2]);
+    let (ra, _, _) = osc_a.process_sample(
+        0,
+        &p_fold,
+        wt,
+        220.0,
+        48_000.0,
+        EngineMode::Hq,
+        [0.0; 2],
+        [false; 2],
+    );
+    let (rb, _, _) = osc_b.process_sample(
+        0,
+        &p_fold,
+        wt,
+        220.0,
+        48_000.0,
+        EngineMode::Hq,
+        [0.0; 2],
+        [false; 2],
+    );
     assert!(
         (ra - rb).abs() < 1e-6,
         "Expected on_note_on(retrig = false) to start with clean shaper state: {ra} vs {rb}"
@@ -5024,13 +5520,19 @@ fn osc_bitcrush_sample_rate_invariant_and_shaper_state_resets() {
 #[test]
 fn issue_68_global_defaults_and_limiter_clipper_dc_block_and_calibration() {
     use jishyn_dsp::fx::dynamics::JSatClipperStereo;
-    use jishyn_dsp::fx::limiter::{limiter_ceil_db, limiter_lookahead_ms, LimiterStereo};
+    use jishyn_dsp::fx::limiter::{LimiterStereo, limiter_ceil_db, limiter_lookahead_ms};
     use jishyn_dsp::{FxSlotParams, FxType};
 
     // 1. Global DC blocker & safety limiter off by default
     let sp = SynthParams::default();
-    assert!(!sp.dc_blocker, "SynthParams::default().dc_blocker must be false");
-    assert!(!sp.master_limiter, "SynthParams::default().master_limiter must be false");
+    assert!(
+        !sp.dc_blocker,
+        "SynthParams::default().dc_blocker must be false"
+    );
+    assert!(
+        !sp.master_limiter,
+        "SynthParams::default().master_limiter must be false"
+    );
 
     // 2. Limiter & Clipper default calibrations
     let lim_defs = FxSlotParams::default_params_for_type(FxType::Limiter);
@@ -5069,8 +5571,14 @@ fn issue_68_global_defaults_and_limiter_clipper_dc_block_and_calibration() {
     }
     let mean_on = (sum_on / measure as f32).abs();
     let mean_off = (sum_off / measure as f32).abs();
-    assert!(mean_on < 0.01, "Expected Limiter DC blocker to remove DC offset, got mean={mean_on}");
-    assert!(mean_off > 0.1, "Expected Limiter with dc_block=false to pass DC offset, got mean={mean_off}");
+    assert!(
+        mean_on < 0.01,
+        "Expected Limiter DC blocker to remove DC offset, got mean={mean_on}"
+    );
+    assert!(
+        mean_off > 0.1,
+        "Expected Limiter with dc_block=false to pass DC offset, got mean={mean_off}"
+    );
 
     // 4. JSatClipperStereo pre-processing DC blocker removes DC while preserving PCM ceiling
     let p_clip = [0.5, 0.75, 0.0, 1.0]; // +12 dB drive, -4.5 dB ceil
@@ -5091,8 +5599,14 @@ fn issue_68_global_defaults_and_limiter_clipper_dc_block_and_calibration() {
     }
     let c_mean_on = (c_sum_on / measure as f32).abs();
     let c_mean_off = (c_sum_off / measure as f32).abs();
-    assert!(c_mean_on < 0.01, "Expected Clipper DC blocker to remove DC offset, got mean={c_mean_on}");
-    assert!(c_mean_off > 0.1, "Expected Clipper with dc_block=false to pass DC offset, got mean={c_mean_off}");
+    assert!(
+        c_mean_on < 0.01,
+        "Expected Clipper DC blocker to remove DC offset, got mean={c_mean_on}"
+    );
+    assert!(
+        c_mean_off > 0.1,
+        "Expected Clipper with dc_block=false to pass DC offset, got mean={c_mean_off}"
+    );
 
     // 5. Idle sleep must not freeze DcBlocker state: after DC-biased signal stops and runs
     //    through silence, waking up with a small 0.01 input must not emit a stale DC thump.
@@ -5131,7 +5645,10 @@ fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
     for s in [0.1_f32, 0.25, 1.0, 2.45, 10.0, 60.0] {
         let n = reverb_decay_secs_to_norm(s);
         let rt = reverb_decay_secs(n);
-        assert!((rt - s).abs() < 1e-3, "RT60 roundtrip mismatch for {s}: {rt}");
+        assert!(
+            (rt - s).abs() < 1e-3,
+            "RT60 roundtrip mismatch for {s}: {rt}"
+        );
     }
 
     // 2. Short RT60 (200 ms) decays much faster than long RT60 (5.0 s), and SIZE=0.2 vs SIZE=0.9
@@ -5165,7 +5682,8 @@ fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
         rms_long_small > rms_short * 20.0 && rms_long_large > rms_short * 20.0,
         "Expected 5.0s RT60 tail to vastly exceed 200ms tail: short={rms_short}, long_s={rms_long_small}, long_l={rms_long_large}"
     );
-    let size_ratio = (rms_long_small / rms_long_large.max(1e-9)).max(rms_long_large / rms_long_small.max(1e-9));
+    let size_ratio =
+        (rms_long_small / rms_long_large.max(1e-9)).max(rms_long_large / rms_long_small.max(1e-9));
     assert!(
         size_ratio < 3.0,
         "Expected SIZE change to preserve RT60 decay within 3x: small={rms_long_small}, large={rms_long_large}"
@@ -5207,29 +5725,30 @@ fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
     );
 
     // 4. Sample-rate invariance: 44.1 kHz vs 96 kHz at max SIZE (1.0) + MOD (1.0)
-    let measure_tail_at_sr = |test_sr: f32, tank: [f32; 4], damp_master: f32, freq_hz: f32| -> f32 {
-        let mut r = ReverbStereo::new(test_sr);
-        let p_sr = [reverb_decay_secs_to_norm(3.0), 1.0, damp_master, 1.0];
-        let eq_sr = [0.0, 1.0, 0.0, 0.5];
-        let burst = (test_sr * 0.05) as usize;
-        for n in 0..burst {
-            let x = 0.5 * (2.0 * std::f32::consts::PI * freq_hz * n as f32 / test_sr).sin();
-            let (l, r_out, _) = r.process(x, x, p_sr, eq_sr, tank, false);
-            assert!(l.is_finite() && r_out.is_finite());
-        }
-        let skip = (test_sr * 0.45) as usize;
-        for _ in 0..skip {
-            let _ = r.process(0.0, 0.0, p_sr, eq_sr, tank, false);
-        }
-        let win = (test_sr * 0.10) as usize;
-        let mut sum_sq = 0.0_f64;
-        for _ in 0..win {
-            let (l, r_out, _) = r.process(0.0, 0.0, p_sr, eq_sr, tank, false);
-            assert!(l.is_finite() && r_out.is_finite());
-            sum_sq += (l as f64) * (l as f64) + (r_out as f64) * (r_out as f64);
-        }
-        (sum_sq / (win as f64 * 2.0)).sqrt() as f32
-    };
+    let measure_tail_at_sr =
+        |test_sr: f32, tank: [f32; 4], damp_master: f32, freq_hz: f32| -> f32 {
+            let mut r = ReverbStereo::new(test_sr);
+            let p_sr = [reverb_decay_secs_to_norm(3.0), 1.0, damp_master, 1.0];
+            let eq_sr = [0.0, 1.0, 0.0, 0.5];
+            let burst = (test_sr * 0.05) as usize;
+            for n in 0..burst {
+                let x = 0.5 * (2.0 * std::f32::consts::PI * freq_hz * n as f32 / test_sr).sin();
+                let (l, r_out, _) = r.process(x, x, p_sr, eq_sr, tank, false);
+                assert!(l.is_finite() && r_out.is_finite());
+            }
+            let skip = (test_sr * 0.45) as usize;
+            for _ in 0..skip {
+                let _ = r.process(0.0, 0.0, p_sr, eq_sr, tank, false);
+            }
+            let win = (test_sr * 0.10) as usize;
+            let mut sum_sq = 0.0_f64;
+            for _ in 0..win {
+                let (l, r_out, _) = r.process(0.0, 0.0, p_sr, eq_sr, tank, false);
+                assert!(l.is_finite() && r_out.is_finite());
+                sum_sq += (l as f64) * (l as f64) + (r_out as f64) * (r_out as f64);
+            }
+            (sum_sq / (win as f64 * 2.0)).sqrt() as f32
+        };
     let rms_44k = measure_tail_at_sr(44_100.0, [0.65, 1.0, 0.0, 1.0], 0.0, 440.0);
     let rms_96k = measure_tail_at_sr(96_000.0, [0.65, 1.0, 0.0, 1.0], 0.0, 440.0);
     let sr_ratio = (rms_44k / rms_96k.max(1e-9)).max(rms_96k / rms_44k.max(1e-9));
@@ -5256,7 +5775,7 @@ fn fx_reverb_rt60_size_invariance_tank_and_freeze_infinite_hold() {
 
 #[test]
 fn fx_scope_accum_uniform_speed_and_peak_hold() {
-    use jishyn_dsp::{FxScopeAccum, FxScopeRing, FX_SCOPE_HZ, FX_SCOPE_LEN};
+    use jishyn_dsp::{FX_SCOPE_HZ, FX_SCOPE_LEN, FxScopeAccum, FxScopeRing};
 
     assert!((FX_SCOPE_HZ - 50.0).abs() < 1e-6);
     let window_secs = FX_SCOPE_LEN as f32 / FX_SCOPE_HZ;
@@ -5509,7 +6028,10 @@ mod talk_wah {
             let gain = |hz, bright| probe(sr, hz, -26., 0., bright).0;
             for (hz, expected) in [(170., 15.), (821., 8.), (2051., 3.)] {
                 let db = gain(hz, false);
-                assert!((db - expected).abs() < 0.5, "{sr} Hz sample rate, {hz} Hz: {db} dB");
+                assert!(
+                    (db - expected).abs() < 0.5,
+                    "{sr} Hz sample rate, {hz} Hz: {db} dB"
+                );
             }
             for hz in [550., 1780.] {
                 let db = gain(hz, false);

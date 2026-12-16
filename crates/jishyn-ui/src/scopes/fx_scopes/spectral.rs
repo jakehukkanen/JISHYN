@@ -114,7 +114,11 @@ pub fn paint_filter_scope(
         f.ih,
         DB_MIN,
         DB_MAX,
-        if snap.filter_mode.is_phaser() { 512 } else { 72 },
+        if snap.filter_mode.is_phaser() {
+            512
+        } else {
+            72
+        },
         dpx,
         1.6 * dpx,
         fx_accent_rgb(FxType::Filter),
