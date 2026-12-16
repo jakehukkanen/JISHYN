@@ -6,6 +6,8 @@ use jishyn_dsp::{ModDestination, ModMatrixState};
 use nih_plug::params::internals::ParamPtr;
 
 use super::JishynPatch;
+use crate::FilterModeParam;
+use nih_plug::prelude::{EnumParam, Param};
 
 #[inline]
 fn clamp_finite_norm(norm: f32, ptr: ParamPtr) -> f32 {
@@ -405,11 +407,30 @@ fn read_patch_norm_or(patch: &JishynPatch, id: &str, fallback: f32) -> f32 {
         .unwrap_or(fallback)
 }
 
+// Resolve the stored mode through the same name, index and v1 normalization
+// rules as patch application, independent of host parameter write order.
+fn legacy_aux_is_mix(patch: &JishynPatch, idx: usize) -> bool {
+    let mode = EnumParam::new("Filter Mode", FilterModeParam::Lp);
+    let norm = resolve_patch_param_norm(patch, ["flt_mode_1", "flt_mode_2"][idx], mode.as_ptr());
+    !jishyn_dsp::FilterMode::from(mode.preview_plain(norm)).uses_aux()
+}
+
 pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixState {
-    if patch.version >= 9 {
-        return patch.mod_matrix;
-    }
     let mut mm = patch.mod_matrix;
+    if patch.version < 12 {
+        for idx in 0..2 {
+            if legacy_aux_is_mix(patch, idx) {
+                for slot in &mut mm.slots {
+                    if slot.destination == ModDestination::filter_aux(idx) {
+                        slot.destination = ModDestination::filter_mix(idx);
+                    }
+                }
+            }
+        }
+    }
+    if patch.version >= 9 {
+        return mm;
+    }
     if patch.version < 4 {
         for osc_idx in 0..4 {
             if legacy_osc_warp_state(patch, osc_idx + 1).swapped {
@@ -541,6 +562,12 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                 return migrated;
                             }
                         }
+                        if patch.version == 11
+                            && (matches!(id, "flt_mode_1" | "flt_mode_2")
+                                || id.contains("fx_flt_m_"))
+                        {
+                            return ptr.preview_normalized((n * 17.).round());
+                        }
                         return n;
                     }
                 }
@@ -584,6 +611,22 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                if patch.version < 12 {
+                    for (idx, (aux, mix)) in
+                        [("flt_aux_1", "flt_mix_1"), ("flt_aux_2", "flt_mix_2")]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        if id == aux || id == mix {
+                            let old = read_patch_norm_or(patch, aux, 1.);
+                            return match (legacy_aux_is_mix(patch, idx), id == mix) {
+                                (true, true) | (false, false) => old,
+                                (true, false) => 0.5,
+                                (false, true) => 1.,
+                            };
+                        }
+                    }
+                }
                 if patch.version < 10 {
                     if let Some((bus_idx, field, suffix)) = parse_legacy_fx_param_key(id) {
                         if is_legacy_ott_slot(patch, bus_idx, suffix) {

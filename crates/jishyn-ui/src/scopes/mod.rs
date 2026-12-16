@@ -281,8 +281,15 @@ pub fn paint_filter_response_curve(
     rgb: (u8, u8, u8),
     pal: &ThemePalette,
 ) {
+    let bands;
     let formants;
-    let markers = if params.mode == jishyn_dsp::FilterMode::TalkWah {
+    let markers = if params.mode.is_multi() {
+        bands = [
+            params.cutoff_hz,
+            jishyn_dsp::filter::aux_to_freq2_hz(params.aux),
+        ];
+        &bands[..]
+    } else if params.mode == jishyn_dsp::FilterMode::TalkWah {
         formants = jishyn_dsp::talk_wah_freqs_hz(
             jishyn_dsp::filter::cutoff_hz_to_norm(params.cutoff_hz),
             params.resonance,
@@ -421,9 +428,9 @@ pub fn paint_filter_response_curve_with_eval<F>(
         let fc_x = ix + filter_freq_to_norm(cutoff_hz) * iw;
         let fc_db = eval_db(cutoff_hz);
         let fc_raw_y = filter_db_to_raw_y(fc_db, iy, ih, db_min, db_max);
-        if fc_raw_y < bottom - 1.0 * dpx {
+        if fc_raw_y < bottom - 1.0 * dpx || markers.len() == 2 {
             let mut dot = vg::Path::new();
-            dot.circle(fc_x, fc_raw_y.max(iy), 2.6 * dpx);
+            dot.circle(fc_x, fc_raw_y.max(iy).min(bottom), 2.6 * dpx);
             canvas.fill_path(&dot, &vg::Paint::color(stroke_color));
         }
     }

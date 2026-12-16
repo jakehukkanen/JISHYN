@@ -1018,7 +1018,7 @@ impl SynthEngine {
                 let kt_semi = (v.current_midi_note - 60.0) * mf.keytrack.clamp(0.0, 1.0);
                 let fc = (mf.cutoff_hz * 2.0_f32.powf(kt_semi / 12.0)).clamp(20.0, 20_000.0);
                 self.telemetry
-                    .store_filter_live(i, fc, mf.resonance, mf.drive, mf.aux);
+                    .store_filter_live(i, fc, mf.resonance, mf.drive, mf.aux, mf.mix);
             }
         } else {
             let idle_sources = self.build_idle_sources(params);
@@ -1040,8 +1040,14 @@ impl SynthEngine {
             for (i, flt) in params.filters.iter().enumerate() {
                 let mf =
                     crate::voice::apply_filter_modulation(flt, i, &self.global_mod_offsets[..]);
-                self.telemetry
-                    .store_filter_live(i, mf.cutoff_hz, mf.resonance, mf.drive, mf.aux);
+                self.telemetry.store_filter_live(
+                    i,
+                    mf.cutoff_hz,
+                    mf.resonance,
+                    mf.drive,
+                    mf.aux,
+                    mf.mix,
+                );
             }
         }
     }

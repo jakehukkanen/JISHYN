@@ -1298,3 +1298,84 @@ fn pre_phaser_presets_keep_filter_modes_and_disable_inversion() {
         }
     }
 }
+
+#[test]
+fn legacy_filter_aux_follows_each_stored_mode() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    for (mode, uses_aux) in [
+        ("LP", false),
+        ("Scream", true),
+        ("Comb", true),
+        ("LP + Notch", true),
+        ("Phaser -", false),
+    ] {
+        let mut patch = JishynPatch {
+            version: 11,
+            ..Default::default()
+        };
+        patch.enum_names.insert("flt_mode_1".into(), "LP".into());
+        patch.enum_names.insert("flt_mode_2".into(), mode.into());
+        patch.params.insert("flt_aux_1".into(), 0.25);
+        patch.plain_params.insert("flt_aux_2".into(), 0.75);
+        for (idx, slot) in patch.mod_matrix.slots[..2].iter_mut().enumerate() {
+            slot.destination = ModDestination::filter_aux(idx);
+            slot.enabled = true;
+        }
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui: Arc<dyn GuiContext> = rec.clone();
+        patch.apply(&params, &gui, &bank);
+        let mm = params.mod_matrix.snapshot();
+        assert_eq!(rec.written_norm(&params, "flt_mix_1"), 0.25);
+        assert_eq!(rec.written_norm(&params, "flt_aux_1"), 0.5);
+        assert_eq!(mm.slots[0].destination, ModDestination::Filter1Mix);
+        assert_eq!(
+            rec.written_norm(&params, "flt_mix_2"),
+            if uses_aux { 1. } else { 0.75 }
+        );
+        assert_eq!(
+            rec.written_norm(&params, "flt_aux_2"),
+            if uses_aux { 0.75 } else { 0.5 }
+        );
+        assert_eq!(
+            mm.slots[1].destination,
+            if uses_aux {
+                ModDestination::Filter2Aux
+            } else {
+                ModDestination::Filter2Mix
+            }
+        );
+    }
+}
+
+#[test]
+fn filter_parameters_text_roundtrip() {
+    for filter in &JishynPluginParams::default().filters {
+        jishyn_ui::fx_units::assert_all_params_text_roundtrip(filter);
+    }
+}
+
+#[test]
+fn normalized_filter_modes_keep_their_legacy_step_counts() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    for (version, steps, last) in [(1, 11., "Peak"), (11, 17., "Phaser -")] {
+        let mut patch = JishynPatch {
+            version,
+            ..Default::default()
+        };
+        patch.params.insert("flt_mode_1".into(), 8. / steps);
+        patch.params.insert("flt_aux_1".into(), 0.3);
+        patch.params.insert("flt_mode_2".into(), 1.);
+        patch.params.insert("flt_aux_2".into(), 0.7);
+        patch.params.insert("fx_flt_m_1".into(), 1.);
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui: Arc<dyn GuiContext> = rec.clone();
+        patch.apply(&params, &gui, &bank);
+        assert_eq!(rec.written_label(&params, "flt_mode_1"), "LP + Notch");
+        assert_eq!(rec.written_norm(&params, "flt_aux_1"), 0.3);
+        assert_eq!(rec.written_label(&params, "flt_mode_2"), last);
+        assert_eq!(rec.written_norm(&params, "flt_mix_2"), 0.7);
+        assert_eq!(rec.written_label(&params, "fx_flt_m_1"), last);
+    }
+}

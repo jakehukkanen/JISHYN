@@ -609,7 +609,14 @@ where
                                         })
                                         .on_press(
                                             move |cx| {
-                                                cx.emit(CascadingMenuEvent::Toggle(cat_idx));
+                                                // A click follows hover, which already opened the category.
+                                                if root_items.is_empty() {
+                                                    cx.emit(CascadingMenuEvent::Open(Some(
+                                                        cat_idx,
+                                                    )));
+                                                } else {
+                                                    cx.emit(CascadingMenuEvent::Toggle(cat_idx));
+                                                }
                                             },
                                         );
                                     }
@@ -653,7 +660,16 @@ where
                                 },
                             );
                         })
-                        .class("dropdown-cascade");
+                        .class("dropdown-cascade")
+                        .toggle_class("categories-only", root_items.is_empty())
+                        .on_geo_changed(|cx, _| {
+                            let bounds = cx.bounds();
+                            let window = cx.with_current(Entity::root(), |cx| cx.bounds());
+                            let scale = cx.scale_factor();
+                            let overflow =
+                                (bounds.right() - window.right()) / scale + crate::tokens::SPACE_SM;
+                            cx.set_translate((Pixels(-overflow.max(0.)), Pixels(0.)));
+                        });
                     })
                     .width(Auto);
                 },

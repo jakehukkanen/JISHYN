@@ -39,6 +39,7 @@ pub enum FilterMode {
     TalkWah = 15,
     PhaserPos = 16,
     PhaserNeg = 17,
+    PeakNotch = 18,
 }
 
 impl FilterMode {
@@ -61,6 +62,7 @@ impl FilterMode {
             15 => Self::TalkWah,
             16 => Self::PhaserPos,
             17 => Self::PhaserNeg,
+            18 => Self::PeakNotch,
             _ => Self::Lp,
         }
     }
@@ -80,7 +82,12 @@ impl FilterMode {
                 | Self::LpPeak
                 | Self::PeakPeak
                 | Self::NotchNotch
+                | Self::PeakNotch
         )
+    }
+
+    pub fn uses_aux(self) -> bool {
+        self.is_multi() || matches!(self, Self::Scream | Self::Comb)
     }
 
     /// True for fixed 2-pole / 12 dB filter topologies whose Slope control is disabled.
@@ -149,13 +156,26 @@ pub struct FilterParams {
     pub keytrack: f32,
     /// Context-sensitive 4th parameter (`0.0..1.0`):
     /// - `Scream`: feedback scream amount
-    /// - Multi-filter (`HP+Peak`, `HP+Notch`, `LP+Notch`, `LP+Peak`, `Peak+Peak`, `Notch+Notch`): secondary `FREQ 2` (`20 Hz`..`20 kHz`)
+    /// - Multi-filter: secondary `FREQ 2` (`20 Hz`..`20 kHz`)
     /// - `Comb`: high-frequency feedback damping
-    /// - Other single modes: wet/dry `MIX`
     pub aux: f32,
+    /// Dry/wet balance for every topology (0 = dry, 1 = wet).
+    pub mix: f32,
 }
 
 impl FilterParams {
+    #[inline]
+    pub(super) fn blend(&self, l: f32, r: f32, wet_l: f32, wet_r: f32) -> (f32, f32) {
+        let mix = self.mix.clamp(0., 1.);
+        if mix == 0. {
+            return (l, r);
+        }
+        if mix == 1. {
+            return (wet_l, wet_r);
+        }
+        (l + (wet_l - l) * mix, r + (wet_r - r) * mix)
+    }
+
     pub fn default_filter_1() -> Self {
         Self {
             enabled: true,
@@ -165,7 +185,8 @@ impl FilterParams {
             resonance: 0.0,
             drive: 0.0,
             keytrack: 0.0,
-            aux: 1.0,
+            aux: 0.5,
+            mix: 1.0,
         }
     }
 
@@ -178,7 +199,8 @@ impl FilterParams {
             resonance: 0.0,
             drive: 0.0,
             keytrack: 0.0,
-            aux: 1.0,
+            aux: 0.5,
+            mix: 1.0,
         }
     }
 }

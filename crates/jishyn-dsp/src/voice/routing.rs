@@ -181,6 +181,7 @@ pub fn apply_filter_modulation(
         (out.resonance + mod_offsets[ModDestination::filter_res(idx).index()]).clamp(0.0, 1.0);
     out.drive =
         (out.drive + mod_offsets[ModDestination::filter_drive(idx).index()]).clamp(0.0, 1.0);
+    out.mix = (out.mix + mod_offsets[ModDestination::filter_mix(idx).index()]).clamp(0., 1.);
     out.aux = (out.aux + mod_offsets[ModDestination::filter_aux(idx).index()]).clamp(0.0, 1.0);
     out
 }
@@ -635,7 +636,7 @@ mod tests {
 
     #[test]
     fn apply_osc_modulation_routes_unison_spread_and_blend_destinations() {
-        assert_eq!(NUM_VOICE_MOD_DESTS, 108);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 110);
         let params = SynthParams::default();
         let overrides = VoiceControlOverrides::from_params(&params);
         let osc_p = OscParams {
@@ -654,7 +655,7 @@ mod tests {
         assert!((modulated.unison_wt_spread - 0.7).abs() < 1e-5);
         assert!((modulated.unison_warp_spread - 0.7).abs() < 1e-5);
 
-        // Verify index roundtrip for all 108 voice mod destinations.
+        // Verify index roundtrip for all 110 voice mod destinations.
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");
             assert_eq!(dest.index(), idx);

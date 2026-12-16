@@ -1,5 +1,5 @@
 //! Dual per-voice multimode filter cards (`FILTER 1`, `FILTER 2`) with live frequency response scope
-//! and context-sensitive 4th parameter (`SCREAM`, `FREQ 2`, `DAMP`, or `MIX`).
+//! and context-sensitive 4th parameter (`SCREAM`, `FREQ 2`, `DAMP`, or inactive `AUX`).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -15,7 +15,7 @@ use nih_plug_vizia::widgets::RawParamEvent;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 use super::controls::{
-    bold_label, build_enum_dropdown_with_override, build_sectioned_enum_dropdown,
+    bold_label, build_categorized_enum_dropdown, build_enum_dropdown_with_override,
 };
 use super::mod_bar::ModUiState;
 use super::scope::{
@@ -67,7 +67,7 @@ fn aux_label_for_mode(mode: FilterModeParam) -> &'static str {
     match mode {
         FilterModeParam::Scream => "SCREAM",
         FilterModeParam::Comb => "DAMP",
-        _ => "MIX",
+        _ => "AUX",
     }
 }
 
@@ -107,6 +107,8 @@ fn filter_preview_signature(filter: &FilterPluginParams) -> u64 {
     mix(filter.resonance.modulated_normalized_value().to_bits() as u64);
     mix(filter.drive.value().to_bits() as u64);
     mix(filter.drive.modulated_normalized_value().to_bits() as u64);
+    mix(filter.mix.value().to_bits() as u64);
+    mix(filter.mix.modulated_normalized_value().to_bits() as u64);
     mix(filter.aux.value().to_bits() as u64);
     mix(filter.aux.modulated_normalized_value().to_bits() as u64);
     h
@@ -165,13 +167,14 @@ impl View for FilterResponseScope {
         let dpx = cx.scale_factor();
         let radius = 4.0 * dpx;
         let base_params = self.params.filters[self.filter_idx].to_dsp();
-        let [live_fc, live_res, live_drive, live_aux] =
+        let [live_fc, live_res, live_drive, live_aux, live_mix] =
             self.mod_ui.telemetry.filter_live(self.filter_idx);
         let mut dsp_params = base_params;
         if live_fc >= 20.0 {
             dsp_params.cutoff_hz = live_fc.clamp(20.0, 20_000.0);
             dsp_params.resonance = live_res.clamp(0.0, 1.0);
             dsp_params.drive = live_drive.clamp(0.0, 1.0);
+            dsp_params.mix = live_mix.clamp(0., 1.);
             dsp_params.aux = live_aux.clamp(0.0, 1.0);
         }
         let enabled = dsp_params.enabled;
@@ -258,26 +261,6 @@ impl View for FilterResponseScope {
             }
         }
 
-        // Secondary Freq 2 marker dot for multi-filter modes
-        if dsp_params.mode.is_multi() {
-            let f2_hz = jishyn_dsp::filter::aux_to_freq2_hz(dsp_params.aux);
-            let f2_x = inner_x + filter_freq_to_norm(f2_hz) * inner_w;
-            let f2_db = jishyn_dsp::evaluate_filter_response_db(&dsp_params, f2_hz);
-            let f2_raw_y = filter_db_to_raw_y(f2_db, inner_y, inner_h, DB_MIN, DB_MAX);
-            if f2_raw_y < inner_bottom - 1.0 * dpx {
-                let mut dot2 = vg::Path::new();
-                dot2.circle(f2_x, f2_raw_y.max(inner_y), 2.4 * dpx);
-                canvas.fill_path(
-                    &dot2,
-                    &vg::Paint::color(if enabled {
-                        theme::vg_color(&pal.text_bright, 210)
-                    } else {
-                        theme::vg_color(&pal.text_dim, 95)
-                    }),
-                );
-            }
-        }
-
         paint_scope_border(canvas, bounds, dpx, radius, &pal, enabled);
     }
 }
@@ -293,7 +276,7 @@ fn build_filter_knob_cell(
     let params_for_tt = params.clone();
     let drive_db = cx.data::<UiData>().map(|d| d.filter_drive_db_flag.clone());
     fn pick(f: &FilterPluginParams, idx: usize) -> &nih_plug::prelude::FloatParam {
-        [&f.cutoff, &f.resonance, &f.drive, &f.aux][idx]
+        [&f.cutoff, &f.resonance, &f.drive, &f.aux, &f.mix][idx]
     }
     VStack::new(cx, move |cx| {
         HStack::new(
@@ -304,7 +287,9 @@ fn build_filter_knob_cell(
                 move |cx, param_data| {
                     let title_lens = param_data.make_lens(move |param| {
                         let mode = param.value();
-                        if idx == 3 {
+                        if idx == 4 {
+                            "MIX"
+                        } else if idx == 3 {
                             aux_label_for_mode(mode)
                         } else if mode == FilterModeParam::TalkWah {
                             ["MOUTH", "SIZE", "BRIGHT"][idx]
@@ -314,13 +299,13 @@ fn build_filter_knob_cell(
                     });
                     bold_label(cx, title_lens, "knob-title")
                         .width(Stretch(1.0))
-                        .height(Pixels(14.0))
+                        .height(Pixels(tokens::KNOB_TITLE_H))
                         .child_space(Stretch(1.0));
                 },
             ),
         )
         .width(Stretch(1.0))
-        .height(Pixels(14.0));
+        .height(Pixels(tokens::KNOB_TITLE_H));
 
         let p_tt = params_for_tt.clone();
         let filter_check = filter_enabled_fn(filter_idx);
@@ -334,6 +319,7 @@ fn build_filter_knob_cell(
                 ModDestination::filter_res(filter_idx),
                 ModDestination::filter_drive(filter_idx),
                 ModDestination::filter_aux(filter_idx),
+                ModDestination::filter_mix(filter_idx),
             ][idx],
             mod_ui,
             0,
@@ -354,7 +340,11 @@ fn build_filter_knob_cell(
                 }
             }),
         )
-        .enabled_by(params, filter_check)
+        .enabled_by(params, move |p| {
+            filter_check(p)
+                && (idx != 3
+                    || jishyn_dsp::FilterMode::from(p.filters[filter_idx].mode.value()).uses_aux())
+        })
         .width(Pixels(knob_sz))
         .height(Pixels(knob_sz))
         .left(Stretch(1.0))
@@ -363,7 +353,7 @@ fn build_filter_knob_cell(
     .class("knob-cell")
     .width(Stretch(1.0))
     .height(Auto)
-    .row_between(Pixels(2.0));
+    .row_between(Pixels(tokens::SPACE_XS));
 }
 
 pub(super) fn build_filter_panel(
@@ -397,7 +387,7 @@ pub(super) fn build_filter_panel(
                 .width(Pixels(tokens::FILTER_LED_W))
                 .height(Pixels(tokens::HEADER_STRIP_H));
 
-                build_sectioned_enum_dropdown(
+                build_categorized_enum_dropdown(
                     cx,
                     params.clone(),
                     gui_context.clone(),
@@ -436,7 +426,7 @@ pub(super) fn build_filter_panel(
             let params = params.clone();
             let mod_ui = mod_ui.clone();
             move |cx| {
-                for idx in 0..4 {
+                for idx in 0..5 {
                     build_filter_knob_cell(
                         idx,
                         cx,
@@ -448,7 +438,7 @@ pub(super) fn build_filter_panel(
                 }
             }
         })
-        .col_between(Pixels(tokens::SPACE_SM))
+        .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
         .height(Auto);
     })

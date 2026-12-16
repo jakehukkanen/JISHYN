@@ -13,10 +13,10 @@ pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
 pub const FX_MOD_PARAMS_PER_SLOT: usize = 16;
 
 /// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`, `OscUni*`).
-pub const NUM_VOICE_MOD_DESTS: usize = 108;
+pub const NUM_VOICE_MOD_DESTS: usize = 110;
 /// FX-slot parameter destinations (`3 buses × 30 slots × 16 params = 1,440`).
 pub const NUM_FX_MOD_DESTS: usize = FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS * FX_MOD_PARAMS_PER_SLOT;
-/// Total modulatable destinations (`108 + 1,440 = 1,548`).
+/// Total modulatable destinations (`110 + 1,440 = 1,550`).
 pub const NUM_MOD_DESTS: usize = NUM_VOICE_MOD_DESTS + NUM_FX_MOD_DESTS;
 
 /// Modulation sources assignable in any matrix slot.
@@ -398,6 +398,8 @@ pub enum ModDestination {
     Osc2UniWarpSpread,
     Osc3UniWarpSpread,
     Osc4UniWarpSpread,
+    Filter1Mix,
+    Filter2Mix,
     FxSlotParam {
         bus: u8,
         slot: u8,
@@ -405,7 +407,7 @@ pub enum ModDestination {
     },
 }
 
-/// All 108 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
+/// All 110 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
 pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc1WtPos,
     ModDestination::Osc2WtPos,
@@ -515,6 +517,8 @@ pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc2UniWarpSpread,
     ModDestination::Osc3UniWarpSpread,
     ModDestination::Osc4UniWarpSpread,
+    ModDestination::Filter1Mix,
+    ModDestination::Filter2Mix,
 ];
 
 const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -626,6 +630,8 @@ const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "Osc2UniWarpSpread",
     "Osc3UniWarpSpread",
     "Osc4UniWarpSpread",
+    "Filter1Mix",
+    "Filter2Mix",
 ];
 
 const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -737,6 +743,8 @@ const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "OSC2 UNI WARP",
     "OSC3 UNI WARP",
     "OSC4 UNI WARP",
+    "F1 MIX",
+    "F2 MIX",
 ];
 
 impl ModDestination {
@@ -851,6 +859,8 @@ impl ModDestination {
             Self::Osc2UniWarpSpread => 105,
             Self::Osc3UniWarpSpread => 106,
             Self::Osc4UniWarpSpread => 107,
+            Self::Filter1Mix => 108,
+            Self::Filter2Mix => 109,
             Self::FxSlotParam { bus, slot, param } => {
                 let b = if (bus as usize) < FX_MOD_BUSES {
                     bus as usize
@@ -1070,6 +1080,15 @@ impl ModDestination {
             Self::Filter1Drive
         } else {
             Self::Filter2Drive
+        }
+    }
+
+    #[inline]
+    pub const fn filter_mix(idx: usize) -> Self {
+        if idx == 0 {
+            Self::Filter1Mix
+        } else {
+            Self::Filter2Mix
         }
     }
 

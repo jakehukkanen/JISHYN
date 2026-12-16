@@ -424,6 +424,8 @@ pub struct FilterPluginParams {
 
     #[id = "flt_aux"]
     pub aux: FloatParam,
+    #[id = "flt_mix"]
+    pub mix: FloatParam,
 }
 
 impl FilterPluginParams {
@@ -447,7 +449,8 @@ impl FilterPluginParams {
             resonance: percentage_param("Resonance", 0.0),
             drive: percentage_param("Drive", 0.0),
             keytrack: percentage_param("Keytrack", 0.0),
-            aux: percentage_param("Aux", 1.0),
+            aux: percentage_param("Aux", 0.5),
+            mix: percentage_param("Mix", 1.),
         }
     }
 
@@ -461,6 +464,7 @@ impl FilterPluginParams {
             drive: self.drive.value(),
             keytrack: self.keytrack.value(),
             aux: self.aux.value(),
+            mix: self.mix.value(),
         }
     }
 }
@@ -1004,7 +1008,7 @@ mod tests {
     fn mod_destination_voice_index_and_serde_roundtrip() {
         use jishyn_dsp::{ModDestination, NUM_VOICE_MOD_DESTS};
 
-        assert_eq!(NUM_VOICE_MOD_DESTS, 108);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 110);
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");
             assert_eq!(dest.index(), idx);

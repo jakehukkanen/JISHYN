@@ -225,8 +225,8 @@ pub struct ModUiTelemetry {
     pub modseq_phases: [AtomicU32; NUM_MODSEQS],
     pub modseq_display_phases: [AtomicU32; NUM_MODSEQS],
     pub env_levels: [AtomicU32; NUM_ENVS],
-    /// Post-modulation `[cutoff_hz, resonance, drive, aux]` for `FILTER 1` and `FILTER 2`.
-    pub filter_live: [[AtomicU32; 4]; 2],
+    /// Post-modulation `[cutoff_hz, resonance, drive, aux, mix]` for `FILTER 1` and `FILTER 2`.
+    pub filter_live: [[AtomicU32; 5]; 2],
     /// Lock-free FX scopes for `Bus A` (`0..30`), `Bus B` (`30..60`), and `Bus C` (`60..90`).
     pub fx_scopes: Box<[FxScopeRing]>,
     /// Lock-free Sub Bus clipper scope (`pre_driven`, `post_clipped`, `clip_activity`).
@@ -264,6 +264,7 @@ impl ModUiTelemetry {
                     AtomicU32::new(0.0_f32.to_bits()),
                     AtomicU32::new(0.0_f32.to_bits()),
                     AtomicU32::new(0.0_f32.to_bits()),
+                    AtomicU32::new(1.0_f32.to_bits()),
                 ]
             }),
             fx_scopes: (0..(FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS))
@@ -331,26 +332,29 @@ impl ModUiTelemetry {
         resonance: f32,
         drive: f32,
         aux: f32,
+        mix: f32,
     ) {
         if idx < 2 {
             self.filter_live[idx][0].store(cutoff_hz.to_bits(), Ordering::Relaxed);
             self.filter_live[idx][1].store(resonance.to_bits(), Ordering::Relaxed);
             self.filter_live[idx][2].store(drive.to_bits(), Ordering::Relaxed);
             self.filter_live[idx][3].store(aux.to_bits(), Ordering::Relaxed);
+            self.filter_live[idx][4].store(mix.to_bits(), Ordering::Relaxed);
         }
     }
 
     #[inline]
-    pub fn filter_live(&self, idx: usize) -> [f32; 4] {
+    pub fn filter_live(&self, idx: usize) -> [f32; 5] {
         if idx < 2 {
             [
                 f32::from_bits(self.filter_live[idx][0].load(Ordering::Relaxed)),
                 f32::from_bits(self.filter_live[idx][1].load(Ordering::Relaxed)),
                 f32::from_bits(self.filter_live[idx][2].load(Ordering::Relaxed)),
                 f32::from_bits(self.filter_live[idx][3].load(Ordering::Relaxed)),
+                f32::from_bits(self.filter_live[idx][4].load(Ordering::Relaxed)),
             ]
         } else {
-            [0.0; 4]
+            [0.0; 5]
         }
     }
 

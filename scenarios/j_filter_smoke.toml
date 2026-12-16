@@ -1,0 +1,125 @@
+name = "j_filter_smoke"
+description = "Check filter controls, cascading menus and Peak + Notch in standalone J-Filter at both MIX endpoints."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-filter.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 352
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:NORMAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECIAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MULTI[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MULTI[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Peak + Notch[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Peak + Notch[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -26.0
+
+[[steps]]
+action = "set_param"
+param_id = "108124" # mix
+normalized = 0.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_peak_db = -26.2
+max_peak_db = -25.8
+
+[[steps]]
+action = "set_param"
+param_id = "108124" # mix
+normalized = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_peak_db = -25.5

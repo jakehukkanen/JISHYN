@@ -674,6 +674,7 @@ fn dual_multimode_filters_all_topologies_stable_and_audible() {
                 drive: 0.75,
                 keytrack: 0.5,
                 aux: 0.75,
+                mix: 1.,
             };
             params.filters[1].enabled = false;
 
@@ -735,6 +736,7 @@ fn serial_and_parallel_filter_routing_and_source_balance() {
             drive: 0.0,
             keytrack: 0.0,
             aux: 1.0,
+            mix: 1.,
         };
         params.filters[1] = FilterParams {
             enabled: true,
@@ -745,6 +747,7 @@ fn serial_and_parallel_filter_routing_and_source_balance() {
             drive: 0.0,
             keytrack: 0.0,
             aux: 1.0,
+            mix: 1.,
         };
         params.routing.filter_routing = routing;
         params.routing.osc_filter_balance[0] = osc1_bal;
@@ -815,6 +818,7 @@ fn insert_waveshaper_modes_positions_and_voice_feedback() {
             drive: 0.0,
             keytrack: 0.0,
             aux: 1.0,
+            mix: 1.,
         };
         params.filters[1] = FilterParams {
             enabled: true,
@@ -825,6 +829,7 @@ fn insert_waveshaper_modes_positions_and_voice_feedback() {
             drive: 0.0,
             keytrack: 0.0,
             aux: 1.0,
+            mix: 1.,
         };
         params.routing.inserts[0].mode = mode;
         params.routing.inserts[0].position = pos;
@@ -904,6 +909,7 @@ fn direct_out_bypasses_filters_inserts_and_feedback() {
             drive: 0.0,
             keytrack: 0.0,
             aux: 1.0,
+            mix: 1.,
         };
         params.routing.inserts[0].mode = if filters_on {
             InsertMode::SoftClip
@@ -1022,6 +1028,7 @@ fn multi_filters_and_dual_inserts_are_stable_and_audible() {
             drive: 0.5,
             keytrack: 0.0,
             aux: 0.65,
+            mix: 1.,
         };
         assert!(evaluate_filter_response_db(&fp, 1_000.0).is_finite());
 
@@ -1092,6 +1099,7 @@ fn filter_slopes_6_to_48_db_per_octave_audio_and_response() {
                 drive: 0.0,
                 keytrack: 0.0,
                 aux: 1.0,
+                mix: 1.,
             };
             let db = evaluate_filter_response_db(&fp, stopband_freq);
             assert!(
@@ -2241,7 +2249,7 @@ fn fx_filter_all_modes_and_macro_mod_sources() {
 
     let bank = WavetableBank::new();
     // All FxType::Filter modes process cleanly with finite audible output
-    for mode_idx in 0..=FilterMode::PhaserNeg as usize {
+    for mode_idx in 0..=FilterMode::PeakNotch as usize {
         let mut p = SynthParams::default();
         p.oscs[0].wt_pos = 0.75; // rich harmonics so HP/BP/Notch/Comb modes are audible
         p.fx_bus_a.slots[0] = FxSlotParams {
@@ -2284,8 +2292,13 @@ fn fx_filter_all_modes_and_macro_mod_sources() {
         enabled: true,
         ..ModSlot::default()
     };
+    mp.filters[1].mix = 0.8;
+    mp.mod_matrix.slots[1] = ModSlot {
+        destination: ModDestination::Filter2Mix,
+        depth: 0.5,
+        ..mp.mod_matrix.slots[0]
+    };
     mp.mod_matrix.rebuild_index();
-
     let run_rms_and_fc = |params: &SynthParams| -> (f32, f32) {
         let mut eng = SynthEngine::new(48_000.0);
         eng.note_on(0, 60, 1.0, None, params);
@@ -2294,6 +2307,9 @@ fn fx_filter_all_modes_and_macro_mod_sources() {
             let (l, r) = eng.process_sample(params, &bank);
             sum_sq += 0.5 * (l * l + r * r);
         }
+        let live = eng.telemetry().filter_live(1);
+        assert!((live[4] - (0.8 + params.macros[0] * 0.5).min(1.)).abs() < 0.001);
+        assert_eq!(live[3], params.filters[1].aux);
         ((sum_sq / 2048.0).sqrt(), eng.telemetry().filter_live(0)[0])
     };
 
@@ -2511,6 +2527,7 @@ fn filter_bandreject_peakpeak_notchnotch_and_combo_slopes() {
                 drive: 0.4,
                 keytrack: 0.0,
                 aux: 0.65,
+                mix: 1.,
             };
             let mut eng = SynthEngine::new(48_000.0);
             eng.note_on(0, 57, 0.9, None, &p);
@@ -6098,15 +6115,16 @@ mod talk_wah {
                 resonance: 0.5,
                 drive,
                 keytrack: 1.,
-                aux: 0.7,
+                mix: 0.7,
                 ..FilterParams::default()
             };
             let mouth = cutoff_hz_to_norm(params.cutoff_hz);
             let freqs = talk_wah_freqs_hz(mouth, 0.5, 0., SR);
             for hz in freqs {
-                assert_eq!(
-                    evaluate_filter_response_db(&params, hz),
-                    evaluate_talk_wah_response_db(hz, freqs, 0.5, drive, params.aux, 1)
+                let wet_db = evaluate_talk_wah_response_db(hz, freqs, 0.5, drive, 1., 1);
+                let mixed = 1. - params.mix + params.mix * 10f32.powf(wet_db / 20.);
+                assert!(
+                    (evaluate_filter_response_db(&params, hz) - 20. * mixed.log10()).abs() < 1e-5
                 );
             }
             for (note, shift) in [(48., 0.), (60., 0.5), (72., 1.)] {
@@ -6120,13 +6138,97 @@ mod talk_wah {
                         std::iter::once(&mut stage),
                         x,
                         -x,
-                        [mouth, 0.5, params.aux, shift],
+                        [mouth, 0.5, params.mix, shift],
                         EQ,
                         bright,
                     );
-                    assert_eq!(voice, (l, r));
+                    assert!((voice.0 - l).abs() < 1e-6 && (voice.1 - r).abs() < 1e-6);
                 }
             }
         }
+    }
+}
+
+#[test]
+fn peak_notch_boosts_then_rejects_across_slopes() {
+    use jishyn_dsp::{
+        FilterMode, FilterParams, FilterSlope::*, FilterState, evaluate_filter_response_db,
+    };
+    let mode = FilterMode::from_index(18);
+    assert_eq!(mode, FilterMode::PeakNotch);
+    assert!(mode.is_multi() && mode.uses_aux() && !mode.has_fixed_12db_slope());
+    for slope in [Db6, Db12, Db24, Db36, Db48] {
+        let p = FilterParams {
+            mode,
+            slope,
+            cutoff_hz: 250.,
+            aux: 2. / 3.,
+            resonance: 0.65,
+            ..Default::default()
+        };
+        for hz in [250., 2000.] {
+            let db = evaluate_filter_response_db(&p, hz);
+            let mut state = FilterState::new(p.cutoff_hz);
+            let mut energy = 0.;
+            for i in 0..9600 {
+                let x = 0.01 * (std::f32::consts::TAU * hz * i as f32 / 48000.).sin();
+                let (l, r) = state.process_stereo(x, -x, &p, 60., 48000., EngineMode::Hq);
+                assert!(l.is_finite() && r.is_finite());
+                if i >= 4800 {
+                    energy += l * l;
+                }
+            }
+            let gain = (energy / (2400. * 0.01 * 0.01)).sqrt();
+            if hz == p.cutoff_hz {
+                assert!(db > 2. && gain > 1.25, "{slope:?}: {db} dB, gain {gain}");
+            } else {
+                assert!(db < -20. && gain < 0.1, "{slope:?}: {db} dB, gain {gain}");
+            }
+        }
+    }
+}
+
+#[test]
+fn independent_filter_mix_blends_each_stereo_sample() {
+    use jishyn_dsp::{FilterMode, FilterParams, FilterState, evaluate_filter_response_db};
+    for mode in (0..=18).map(FilterMode::from_index) {
+        let mut p = FilterParams {
+            mode,
+            cutoff_hz: 800.,
+            resonance: 0.6,
+            drive: 0.2,
+            aux: 0.7,
+            ..Default::default()
+        };
+        let mut states = [0., 0.5, 1.].map(|mix| (mix, FilterState::new(p.cutoff_hz)));
+        let mut changed = false;
+        for i in 0..1024 {
+            let x = (i as f32 * 0.11).sin() * 0.1;
+            let y = x * -0.5;
+            let [dry, half, wet] = states.each_mut().map(|(mix, state)| {
+                p.mix = *mix;
+                state.process_stereo(x, y, &p, 60., 48000., EngineMode::Hq)
+            });
+            assert_eq!(dry, (x, y));
+            changed |= (wet.0 - x).abs() > 1e-5;
+            assert!(
+                (half.0 - (x + wet.0) * 0.5).abs() < 1e-6
+                    && (half.1 - (y + wet.1) * 0.5).abs() < 1e-6,
+                "{mode:?}"
+            );
+        }
+        assert!(changed, "{mode:?}");
+        p.mix = 0.;
+        assert_eq!(evaluate_filter_response_db(&p, 600.), 0.);
+    }
+}
+
+#[test]
+fn filter_mix_destinations_append_and_roundtrip() {
+    use jishyn_dsp::ModDestination;
+    for idx in 0..2 {
+        let dest = ModDestination::filter_mix(idx);
+        assert_eq!(dest.index(), 108 + idx);
+        assert_eq!(ModDestination::from_index(dest.index()), Some(dest));
     }
 }
