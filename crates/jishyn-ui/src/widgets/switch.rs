@@ -103,6 +103,7 @@ impl LedToggleSwitch {
             .col_between(Pixels(2.0))
             .hoverable(false);
         })
+        .cursor(CursorIcon::Hand)
         .checked(ParamWidgetBase::make_lens(
             params,
             params_to_param,

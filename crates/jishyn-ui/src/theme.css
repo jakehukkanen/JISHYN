@@ -1,3 +1,14 @@
+/* Shared click targets in the synth and standalone editors. */
+button, dropdown, dropdown .title, scroll-dropdown,
+.dropdown-item, .dropdown-action-item, .dropdown-folder, .dropdown-section-item,
+.tab-btn, .seg-tab-item, master-meter, lfo-preset-bar, modseq-palette-grid, fx-insert-seam {
+    cursor: hand;
+}
+
+matrix-drag-box {
+    cursor: ns-resize;
+}
+
 /* Warm mocha/bronze dark-mode skeuomorphic stylesheet for JISHYN */
 
 :root {

@@ -14,7 +14,7 @@ use crate::theme;
 
 use super::{
     emit_widget_tooltip, format_mod_range_tooltip, handle_mod_depth_move,
-    update_mod_collar_cursor, DisabledTooltipFn, DragState, EnabledCheck, ModDepthDrag,
+    DisabledTooltipFn, DragState, EnabledCheck, ModDepthDrag,
     ModTargetBinding, ValueFormatter, KNOB_DRAG_PIXELS, KNOB_FINE_MULTIPLIER,
 };
 
@@ -26,7 +26,6 @@ pub struct RotaryKnob {
     drag_active: bool,
     drag_state: Option<DragState>,
     mod_depth_drag: Option<ModDepthDrag>,
-    collar_cursor_active: bool,
     scrolled_lines: f32,
     hovered: bool,
     bipolar: bool,
@@ -232,7 +231,6 @@ impl RotaryKnob {
             drag_active: false,
             drag_state: None,
             mod_depth_drag: None,
-            collar_cursor_active: false,
             scrolled_lines: 0.0,
             hovered: false,
             bipolar,
@@ -254,6 +252,7 @@ impl RotaryKnob {
                 });
             }),
         )
+        .cursor(CursorIcon::NsResize)
     }
 
     #[cfg(feature = "ui-inspector")]
@@ -339,13 +338,11 @@ impl RotaryKnob {
             self.drag_state = None;
             self.mod_depth_drag = None;
             cx.release();
+            cx.unlock_cursor_icon();
             cx.set_active(false);
             if was_param_drag {
                 self.param_base.end_set_parameter(cx);
             }
-            let on_collar =
-                self.hovered && self.is_on_mod_collar(cx, cx.mouse().cursorx, cx.mouse().cursory);
-            update_mod_collar_cursor(cx, on_collar, &mut self.collar_cursor_active);
         }
         let target = self
             .default_override
@@ -379,17 +376,12 @@ impl View for RotaryKnob {
         event.map(|window_event, meta| match window_event {
             WindowEvent::MouseOver => {
                 self.hovered = true;
-                let on_collar = !self.drag_active
-                    && (self.mod_depth_drag.is_some()
-                        || self.is_on_mod_collar(cx, cx.mouse().cursorx, cx.mouse().cursory));
-                update_mod_collar_cursor(cx, on_collar, &mut self.collar_cursor_active);
                 self.emit_tooltip(cx);
                 cx.needs_redraw();
             }
             WindowEvent::MouseOut => {
                 self.hovered = false;
                 if !self.drag_active && self.mod_depth_drag.is_none() {
-                    update_mod_collar_cursor(cx, false, &mut self.collar_cursor_active);
                     cx.emit(UiKitEvent::HideTooltip);
                 }
                 cx.needs_redraw();
@@ -413,9 +405,9 @@ impl View for RotaryKnob {
                             });
                             mb.mod_ui.focus_slot(mb.dest, slot_idx);
                             cx.capture();
+                            cx.lock_cursor_icon();
                             cx.focus();
                             cx.set_active(true);
-                            update_mod_collar_cursor(cx, true, &mut self.collar_cursor_active);
                             cx.emit(UiKitEvent::ModUiChanged);
                             self.emit_tooltip(cx);
                             cx.needs_redraw();
@@ -425,8 +417,8 @@ impl View for RotaryKnob {
                     }
                 }
                 self.drag_active = true;
-                update_mod_collar_cursor(cx, false, &mut self.collar_cursor_active);
                 cx.capture();
+                cx.lock_cursor_icon();
                 cx.focus();
                 cx.set_active(true);
                 self.param_base.begin_set_parameter(cx);
@@ -473,14 +465,9 @@ impl View for RotaryKnob {
                 if self.mod_depth_drag.is_some() {
                     self.mod_depth_drag = None;
                     cx.release();
+                    cx.unlock_cursor_icon();
                     cx.set_active(false);
-                    let mx = cx.mouse().cursorx;
-                    let my = cx.mouse().cursory;
-                    let bounds = cx.bounds();
-                    let inside = (bounds.x..=(bounds.x + bounds.w)).contains(&mx)
-                        && (bounds.y..=(bounds.y + bounds.h)).contains(&my);
-                    let on_collar = self.hovered && inside && self.is_on_mod_collar(cx, mx, my);
-                    update_mod_collar_cursor(cx, on_collar, &mut self.collar_cursor_active);
+
                     if self.hovered {
                         self.emit_tooltip(cx);
                     } else {
@@ -492,25 +479,20 @@ impl View for RotaryKnob {
                     self.drag_active = false;
                     self.drag_state = None;
                     cx.release();
+                    cx.unlock_cursor_icon();
                     cx.set_active(false);
                     self.param_base.end_set_parameter(cx);
                     if self.hovered {
-                        let mx = cx.mouse().cursorx;
-                        let my = cx.mouse().cursory;
-                        let on_collar = self.is_on_mod_collar(cx, mx, my);
-                        update_mod_collar_cursor(cx, on_collar, &mut self.collar_cursor_active);
                         self.emit_tooltip(cx);
                     } else {
-                        update_mod_collar_cursor(cx, false, &mut self.collar_cursor_active);
                         cx.emit(UiKitEvent::HideTooltip);
                     }
                     cx.needs_redraw();
                     meta.consume();
                 }
             }
-            WindowEvent::MouseMove(x, y) => {
+            WindowEvent::MouseMove(_, y) => {
                 if handle_mod_depth_move(&mut self.mod_depth_drag, &self.mod_binding, cx, *y) {
-                    update_mod_collar_cursor(cx, true, &mut self.collar_cursor_active);
                     self.emit_tooltip(cx);
                     meta.consume();
                     return;
@@ -543,9 +525,6 @@ impl View for RotaryKnob {
                     self.emit_tooltip(cx);
                     cx.needs_redraw();
                     meta.consume();
-                } else if self.hovered {
-                    let on_collar = self.is_on_mod_collar(cx, *x, *y);
-                    update_mod_collar_cursor(cx, on_collar, &mut self.collar_cursor_active);
                 }
             }
             WindowEvent::MouseScroll(_scroll_x, scroll_y) => {

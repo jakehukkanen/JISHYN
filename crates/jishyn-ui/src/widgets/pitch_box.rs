@@ -15,7 +15,7 @@ use crate::shell::{ModUiHost, UiKitEvent};
 use super::pill::{draw_mod_overlay, draw_pill_with_mod_bar};
 use super::{
     ModDepthDrag, ModTargetBinding, emit_widget_tooltip, format_mod_range_tooltip,
-    handle_mod_depth_move, update_mod_collar_cursor,
+    handle_mod_depth_move,
 };
 
 /// Which tuning sub-field a `PitchDragBox` edits within an oscillator's `[-48..=+48 st]` pitch.
@@ -126,7 +126,6 @@ pub struct PitchDragBox {
     last_mode: u8,
     scrolled_lines: f32,
     mod_depth_drag: Option<ModDepthDrag>,
-    collar_cursor_active: bool,
     mod_binding: Option<ModTargetBinding>,
 }
 
@@ -164,7 +163,6 @@ impl PitchDragBox {
             last_mode: 0,
             scrolled_lines: 0.0,
             mod_depth_drag: None,
-            collar_cursor_active: false,
             mod_binding: Some(ModTargetBinding {
                 dest,
                 mod_ui,
@@ -197,6 +195,7 @@ impl PitchDragBox {
             .child_right(Pixels(4.0))
             .hoverable(false);
         })
+        .cursor(CursorIcon::NsResize)
         .class("inline-pill")
         .class("stk-pill")
     }
@@ -261,10 +260,10 @@ impl PitchDragBox {
             self.drag_active = false;
             self.mod_depth_drag = None;
             cx.release();
+            cx.unlock_cursor_icon();
             if was_drag {
                 self.param_base.end_set_parameter(cx);
             }
-            update_mod_collar_cursor(cx, false, &mut self.collar_cursor_active);
         }
         let next_norm = if reset_all {
             self.param_base.default_normalized_value()
@@ -330,7 +329,7 @@ impl View for PitchDragBox {
                             });
                             mb.mod_ui.focus_slot(mb.dest, slot_idx);
                             cx.capture();
-                            update_mod_collar_cursor(cx, true, &mut self.collar_cursor_active);
+                            cx.lock_cursor_icon();
                             cx.emit(UiKitEvent::ModUiChanged);
                             self.emit_tooltip(cx);
                             cx.needs_redraw();
@@ -349,6 +348,7 @@ impl View for PitchDragBox {
                     self.accum_y = 0.0;
                     self.last_mode = self.pitch_mode(cx).0;
                     cx.capture();
+                    cx.lock_cursor_icon();
                     self.param_base.begin_set_parameter(cx);
                     self.emit_tooltip(cx);
                 }
@@ -396,7 +396,7 @@ impl View for PitchDragBox {
                 if self.mod_depth_drag.is_some() {
                     self.mod_depth_drag = None;
                     cx.release();
-                    update_mod_collar_cursor(cx, false, &mut self.collar_cursor_active);
+                    cx.unlock_cursor_icon();
                     if self.hovered {
                         self.emit_tooltip(cx);
                     } else {
@@ -407,6 +407,7 @@ impl View for PitchDragBox {
                 } else if self.drag_active {
                     self.drag_active = false;
                     cx.release();
+                    cx.unlock_cursor_icon();
                     self.param_base.end_set_parameter(cx);
                     if self.hovered {
                         self.emit_tooltip(cx);
@@ -419,7 +420,6 @@ impl View for PitchDragBox {
             }
             WindowEvent::MouseMove(_x, y) => {
                 if handle_mod_depth_move(&mut self.mod_depth_drag, &self.mod_binding, cx, *y) {
-                    update_mod_collar_cursor(cx, true, &mut self.collar_cursor_active);
                     self.emit_tooltip(cx);
                     meta.consume();
                     return;

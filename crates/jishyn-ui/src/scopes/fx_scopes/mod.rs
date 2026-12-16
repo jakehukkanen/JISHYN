@@ -227,6 +227,7 @@ impl MultibandXoverDragOverlay {
             hover_cursor_active: false,
         }
         .build(cx, |_| {})
+        .cursor(CursorIcon::Hand)
     }
 
     fn x_to_hz(&self, bounds: BoundingBox, dpx: f32, mouse_x: f32) -> f32 {
@@ -302,6 +303,7 @@ impl View for MultibandXoverDragOverlay {
                     self.dragging_handle = Some(handle);
                     self.hover_cursor_active = true;
                     cx.capture();
+                    cx.lock_cursor_icon();
                     set_resize_cursor(cx, ResizeCursorAxis::Horizontal);
                     self.emit_xover_tooltip(cx, bounds, dpx, handle);
                     meta.consume();
@@ -359,15 +361,15 @@ impl View for MultibandXoverDragOverlay {
                     set_resize_cursor(cx, ResizeCursorAxis::Horizontal);
                 } else if self.hover_cursor_active {
                     self.hover_cursor_active = false;
-                    set_resize_cursor(cx, ResizeCursorAxis::Default);
+                    cx.emit(WindowEvent::SetCursor(CursorIcon::Hand));
                 }
             }
             WindowEvent::MouseUp(MouseButton::Left) => {
                 if let Some(handle) = self.dragging_handle.take() {
                     self.host.end_xover(handle);
                     cx.release();
+                    cx.unlock_cursor_icon();
                     self.hover_cursor_active = false;
-                    set_resize_cursor(cx, ResizeCursorAxis::Default);
                     cx.emit(UiKitEvent::HideTooltip);
                     meta.consume();
                 }
@@ -375,7 +377,6 @@ impl View for MultibandXoverDragOverlay {
             WindowEvent::MouseOut => {
                 if self.dragging_handle.is_none() && self.hover_cursor_active {
                     self.hover_cursor_active = false;
-                    set_resize_cursor(cx, ResizeCursorAxis::Default);
                 }
             }
             _ => {}

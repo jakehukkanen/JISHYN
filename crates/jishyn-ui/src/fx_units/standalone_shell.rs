@@ -461,12 +461,14 @@ pub fn create_standalone_fx_editor<F>(
 where
     F: Fn(&mut Context, Arc<dyn GuiContext>, ThemePalette, u32) + Send + Sync + 'static,
 {
-    #[cfg(feature = "ui-inspector")]
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    #[cfg(feature = "ui-inspector")]
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id_ui = parent_window_id.clone();
 
     let editor = create_vizia_editor(editor_state, ViziaTheming::Builtin, move |cx, gui_context| {
+        #[cfg(target_os = "linux")]
+        crate::editor_window::install_cursor(cx, &parent_window_id_ui);
         let cfg = StandaloneFxConfig::load();
         let initial_scale_pct = cfg.ui_scale.clamp(85, 200);
         let initial_theme = theme::find_theme_by_name(&cfg.theme);
@@ -517,8 +519,8 @@ where
         }
     });
 
-    #[cfg(feature = "ui-inspector")]
-    let editor = crate::inspector::wrap_editor(editor, parent_window_id);
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
+    let editor = crate::editor_window::wrap_editor(editor, parent_window_id);
 
     editor
 }

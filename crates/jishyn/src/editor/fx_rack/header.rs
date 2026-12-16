@@ -98,6 +98,7 @@ impl FxTitleDragHandle {
             .height(Stretch(1.0))
             .hoverable(false);
         })
+        .cursor(CursorIcon::Grab)
         .class("fx-title-handle")
     }
 }
@@ -118,11 +119,12 @@ impl View for FxTitleDragHandle {
                 cx.needs_redraw();
             }
             WindowEvent::MouseDoubleClick(MouseButton::Left) => {
-                self.pressed = false;
-                if self.dragging {
+                if self.pressed {
+                    self.pressed = false;
                     self.dragging = false;
                     self.mod_ui.fx_drag.cancel_drag();
                     cx.release();
+                    cx.unlock_cursor_icon();
                 }
                 toggle_slot_collapse_if_active(
                     cx,
@@ -152,6 +154,7 @@ impl View for FxTitleDragHandle {
                 self.start_x = cx.mouse().cursorx;
                 self.start_y = cx.mouse().cursory;
                 cx.capture();
+                cx.lock_cursor_icon();
                 meta.consume();
             }
             WindowEvent::MouseMove(x, y) => {
@@ -162,6 +165,7 @@ impl View for FxTitleDragHandle {
                         let dist = (*x - self.start_x).hypot(*y - self.start_y);
                         if dist >= 4.0 * dpx {
                             self.dragging = true;
+                            cx.emit(WindowEvent::SetCursor(CursorIcon::Grabbing));
                             let fx_type = FxType::from(
                                 self.params.fx_bus_slots(self.bus_idx)[self.slot_idx]
                                     .fx_type
@@ -193,6 +197,7 @@ impl View for FxTitleDragHandle {
                     let was_dragging = self.dragging;
                     self.dragging = false;
                     cx.release();
+                    cx.unlock_cursor_icon();
                     if was_dragging {
                         if let Some(drag) = self.mod_ui.fx_drag.finish_drag() {
                             match drag.drop_target {
@@ -250,6 +255,7 @@ impl View for FxTitleDragHandle {
                     self.dragging = false;
                     self.mod_ui.fx_drag.cancel_drag();
                     cx.release();
+                    cx.unlock_cursor_icon();
                     cx.emit(UiEvent::ModValChanged);
                     cx.needs_redraw();
                     meta.consume();

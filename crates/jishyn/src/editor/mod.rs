@@ -43,6 +43,7 @@ mod inspector_bridge;
 mod macros_tab;
 mod matrix_tab;
 mod mod_bar;
+mod mod_drag_overlay;
 mod mod_pill;
 mod modseq;
 mod noise_panel;
@@ -1150,9 +1151,10 @@ fn build_jishyn_ui_inner(
         // Global floating value tooltip overlay
         jishyn_ui::build_tooltip_overlay(cx, BASE_WIDTH as f32, BASE_HEIGHT as f32);
 
-        build_mod_context_menu_overlay(cx, mod_ui, params_menu, gui_ctx_menu);
+        build_mod_context_menu_overlay(cx, mod_ui.clone(), params_menu, gui_ctx_menu);
         build_fx_overlay_menu(cx, mod_ui_fx_menu, params_fx_menu, gui_ctx_fx_menu);
         FxDragOverlay::new(cx, fx_drag_overlay_state);
+        mod_drag_overlay::ModDragOverlay::new(cx, mod_ui);
         })
         .class("plugin-root")
         .width(Stretch(1.0))
@@ -1167,12 +1169,14 @@ pub(crate) fn create(
     fx_swap_queue: Arc<FxEngineSwapQueue>,
     conv_bank: Arc<jishyn_dsp::ConvolutionBank>,
 ) -> Option<Box<dyn Editor>> {
-    #[cfg(feature = "ui-inspector")]
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    #[cfg(feature = "ui-inspector")]
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id_ui = parent_window_id.clone();
 
     let editor = create_vizia_editor(editor_state, ViziaTheming::Builtin, move |cx, gui_context| {
+        #[cfg(target_os = "linux")]
+        jishyn_ui::editor_window::install_cursor(cx, &parent_window_id_ui);
         let initial_cfg = crate::presets::JishynConfig::load();
         let initial_scale_pct = initial_cfg.ui_scale.clamp(85, 200);
         let initial_theme = theme::find_theme_by_name(&initial_cfg.theme);
@@ -1192,8 +1196,8 @@ pub(crate) fn create(
         );
     });
 
-    #[cfg(feature = "ui-inspector")]
-    let editor = jishyn_ui::inspector::wrap_editor(editor, parent_window_id);
+    #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
+    let editor = jishyn_ui::editor_window::wrap_editor(editor, parent_window_id);
 
     editor
 }

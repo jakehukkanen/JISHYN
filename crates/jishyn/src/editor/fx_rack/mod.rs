@@ -332,6 +332,7 @@ impl FxEmptyLaneZone {
             bold_font: Cell::new(None),
         }
         .build(cx, |_| {})
+        .cursor(if can_add { CursorIcon::Hand } else { CursorIcon::Default })
         .width(Pixels(tokens::FX_UNIT_W))
         .height(Stretch(1.0))
         .min_height(Pixels(min_h))

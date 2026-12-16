@@ -47,6 +47,7 @@ impl ModSourcePill {
                 .child_right(Stretch(1.0))
                 .hoverable(false);
         })
+        .cursor(CursorIcon::Grab)
     }
 
     #[cfg(feature = "ui-inspector")]
@@ -100,8 +101,12 @@ impl View for ModSourcePill {
                 self.start_x = cx.mouse().cursorx;
                 self.start_y = cx.mouse().cursory;
                 self.mod_ui.start_drag(self.source);
+                self.mod_ui.update_drag_cursor(self.start_x, self.start_y, false);
                 cx.capture();
-                cx.emit(UiEvent::ModUiChanged);
+                cx.focus();
+                cx.lock_cursor_icon();
+                cx.emit(WindowEvent::SetCursor(CursorIcon::Grabbing));
+                cx.emit(UiEvent::ModValChanged);
                 cx.needs_redraw();
                 meta.consume();
             }
@@ -111,12 +116,30 @@ impl View for ModSourcePill {
                     if !self.drag_moved && dist >= 4.0 * cx.scale_factor() {
                         self.drag_moved = true;
                     }
-                    if self.drag_moved && self.mod_ui.update_hover_from_cursor(*x, *y) {
-                        cx.emit(UiEvent::ModUiChanged);
+                    let was_over_target = self.mod_ui.has_drop_target();
+                    self.mod_ui.update_drag_cursor(*x, *y, self.drag_moved);
+                    let over_target = self.mod_ui.has_drop_target();
+                    if over_target != was_over_target {
+                        cx.emit(WindowEvent::SetCursor(if over_target {
+                            CursorIcon::Hand
+                        } else {
+                            CursorIcon::Grabbing
+                        }));
                     }
+                    cx.emit(UiEvent::ModValChanged);
                     cx.needs_redraw();
                     meta.consume();
                 }
+            }
+            WindowEvent::KeyDown(Code::Escape, _) if self.drag_active => {
+                self.drag_active = false;
+                self.drag_moved = false;
+                self.mod_ui.clear_drag();
+                cx.release();
+                cx.unlock_cursor_icon();
+                cx.emit(UiEvent::ModValChanged);
+                cx.needs_redraw();
+                meta.consume();
             }
             WindowEvent::MouseUp(MouseButton::Left) => {
                 if self.drag_active {
@@ -124,6 +147,7 @@ impl View for ModSourcePill {
                     let moved = self.drag_moved;
                     self.drag_moved = false;
                     cx.release();
+                    cx.unlock_cursor_icon();
                     if moved {
                         self.mod_ui
                             .finish_drop_at_cursor(cx.mouse().cursorx, cx.mouse().cursory);

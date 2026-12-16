@@ -2375,6 +2375,7 @@ dependencies = [
  "pluginchamber-inspector-protocol",
  "serde",
  "serde_json",
+ "x11rb 0.13.2",
 ]
 
 [[package]]

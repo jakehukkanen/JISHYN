@@ -11,6 +11,8 @@ pub mod shell;
 pub mod theme;
 pub mod tokens;
 pub mod widgets;
+#[cfg(any(target_os = "linux", feature = "ui-inspector"))]
+pub mod editor_window;
 
 pub use shell::{
     build_tooltip_overlay, notify_baseview_resize_macos, register_fonts, ModUiHost, NoopGuiContext,
