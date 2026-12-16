@@ -504,6 +504,7 @@ pub fn init_patch_with_param_index(
             }
         }
     }
+    params.fx_collapsed_mask.store_value([0; NUM_FX_BUSES]);
     params.mod_matrix.store_value(ModMatrixState::default());
     params.modseq_steps.store_value(ModSeqStepBank::default());
     params
@@ -559,8 +560,8 @@ pub fn select_next_valid_preset(
         }
     };
     for offset in 0..entries.len() {
-        let idx = (((start_idx as isize + step * offset as isize) % len) + len) as usize
-            % entries.len();
+        let idx =
+            (((start_idx as isize + step * offset as isize) % len) + len) as usize % entries.len();
         let target = &entries[idx];
         if let Ok(patch) = JishynPatch::load_from_file(&target.path) {
             return Some((patch, target.name.clone(), target.path.clone()));
@@ -586,13 +587,7 @@ pub fn read_persisted_preset_state(params: &JishynPluginParams) -> (String, bool
         .map(|g| g.clone())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "INIT".to_string());
-    let dirty = params
-        .preset_dirty
-        .lock()
-        .ok()
-        .map(|g| *g)
-        .unwrap_or(false)
-        && name != "INIT";
+    let dirty = params.preset_dirty.lock().ok().map(|g| *g).unwrap_or(false) && name != "INIT";
     (name, dirty)
 }
 
@@ -610,7 +605,8 @@ mod tests {
 
     #[test]
     fn scan_directory_tree_handles_subfolders_and_ignores_hidden_or_empty() {
-        let base = std::env::temp_dir().join(format!("jishyn_scan_tree_test_{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("jishyn_scan_tree_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("Analog")).unwrap();
         std::fs::create_dir_all(base.join("Bass/Reese")).unwrap();
@@ -850,7 +846,8 @@ mod tests {
         assert_eq!(patch.wavetable_paths[3], "d.wav");
 
         // Cross-platform wavetable filename fallback (Windows path resolved inside configured dir)
-        let wt_root = std::env::temp_dir().join(format!("jishyn_wt_resolve_{}", std::process::id()));
+        let wt_root =
+            std::env::temp_dir().join(format!("jishyn_wt_resolve_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&wt_root);
         std::fs::create_dir_all(wt_root.join("Bass")).unwrap();
         let target_wt = wt_root.join("Bass/Reese.wav");
@@ -1021,7 +1018,9 @@ mod tests {
 
         let mut legacy = JishynPatch::default();
         legacy.version = 7;
-        legacy.enum_names.insert("fx_type_1".into(), "Phaser".into());
+        legacy
+            .enum_names
+            .insert("fx_type_1".into(), "Phaser".into());
         legacy.params.insert("fx_p1_1".into(), 0.30); // old Rate (~0.21 Hz)
         legacy.params.insert("fx_p2_1".into(), 0.70); // Depth
         legacy.params.insert("fx_p3_1".into(), 0.50); // old Feedback (0..88% -> 44%)
@@ -1039,16 +1038,28 @@ mod tests {
         let new_hz = jishyn_dsp::phaser_rate_hz(p1);
         assert!((new_hz - expected_old_hz).abs() < 1e-3);
 
-        assert!((resolve_patch_param_norm(&legacy, "fx_p2_1", ptr_for("fx_p2_1")) - 0.70).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.50).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p4_1", ptr_for("fx_p4_1")) - 0.85).abs() < 1e-6);
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p2_1", ptr_for("fx_p2_1")) - 0.70).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.50).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p4_1", ptr_for("fx_p4_1")) - 0.85).abs() < 1e-6
+        );
 
         let p5 = resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1"));
         let expected_fb = 0.5 + 0.50 * (0.88 / 0.95) * 0.5;
         assert!((p5 - expected_fb).abs() < 1e-5);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p6_1", ptr_for("fx_p6_1")) - 0.50).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p7_1", ptr_for("fx_p7_1")) - 0.00).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p8_1", ptr_for("fx_p8_1")) - 1.00).abs() < 1e-6);
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p6_1", ptr_for("fx_p6_1")) - 0.50).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p7_1", ptr_for("fx_p7_1")) - 0.00).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p8_1", ptr_for("fx_p8_1")) - 1.00).abs() < 1e-6
+        );
 
         let poles_ptr = ptr_for("fx_ph_poles_1");
         let poles_norm = resolve_patch_param_norm(&legacy, "fx_ph_poles_1", poles_ptr);
@@ -1078,7 +1089,9 @@ mod tests {
 
         let mut legacy = JishynPatch::default();
         legacy.version = 6;
-        legacy.enum_names.insert("fx_type_1".into(), "Filter".into());
+        legacy
+            .enum_names
+            .insert("fx_type_1".into(), "Filter".into());
         legacy.plain_params.insert("fx_type_1".into(), 7.0);
         legacy.params.insert("fx_type_1".into(), 7.0 / 12.0);
         legacy.params.insert("fx_p1_1".into(), 0.22); // Cutoff
@@ -1092,9 +1105,15 @@ mod tests {
             ..jishyn_dsp::ModSlot::default()
         };
 
-        assert!((resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1")) - 0.22).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.81).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.64).abs() < 1e-6);
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1")) - 0.22).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.81).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.64).abs() < 1e-6
+        );
 
         let mm = migrate_mod_matrix_for_patch(&legacy);
         assert_eq!(
@@ -1117,7 +1136,9 @@ mod tests {
 
         let mut legacy = JishynPatch::default();
         legacy.version = 8;
-        legacy.enum_names.insert("fx_type_1".into(), "Reverb".into());
+        legacy
+            .enum_names
+            .insert("fx_type_1".into(), "Reverb".into());
         legacy.plain_params.insert("fx_type_1".into(), 5.0);
         legacy.params.insert("fx_p1_1".into(), 0.70); // old SIZE
         legacy.params.insert("fx_p2_1".into(), 0.80); // old DECAY %
@@ -1141,14 +1162,35 @@ mod tests {
         let new_decay = resolve_patch_param_norm(&legacy, "fx_p1_1", ptr_for("fx_p1_1"));
         let new_size = resolve_patch_param_norm(&legacy, "fx_p2_1", ptr_for("fx_p2_1"));
         assert!((new_size - 0.70).abs() < 1e-6);
-        assert!(new_decay > 0.3 && new_decay < 0.9, "unexpected migrated decay norm: {new_decay}");
-        assert!((resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.33).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.24).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p9_1", ptr_for("fx_p9_1")) - 0.65).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p10_1", ptr_for("fx_p10_1")) - 0.25).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p11_1", ptr_for("fx_p11_1")) - 0.15).abs() < 1e-6);
-        assert!((resolve_patch_param_norm(&legacy, "fx_p12_1", ptr_for("fx_p12_1")) - 0.72).abs() < 1e-6);
-        assert_eq!(resolve_patch_param_norm(&legacy, "fx_rev_frz_1", ptr_for("fx_rev_frz_1")), 0.0);
+        assert!(
+            new_decay > 0.3 && new_decay < 0.9,
+            "unexpected migrated decay norm: {new_decay}"
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p3_1", ptr_for("fx_p3_1")) - 0.33).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p5_1", ptr_for("fx_p5_1")) - 0.24).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p9_1", ptr_for("fx_p9_1")) - 0.65).abs() < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p10_1", ptr_for("fx_p10_1")) - 0.25).abs()
+                < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p11_1", ptr_for("fx_p11_1")) - 0.15).abs()
+                < 1e-6
+        );
+        assert!(
+            (resolve_patch_param_norm(&legacy, "fx_p12_1", ptr_for("fx_p12_1")) - 0.72).abs()
+                < 1e-6
+        );
+        assert_eq!(
+            resolve_patch_param_norm(&legacy, "fx_rev_frz_1", ptr_for("fx_rev_frz_1")),
+            0.0
+        );
 
         let mm = migrate_mod_matrix_for_patch(&legacy);
         assert_eq!(
@@ -1165,7 +1207,10 @@ mod tests {
     fn convolution_ir_paths_and_fallback_roundtrip() {
         let params = Arc::new(JishynPluginParams::default());
         if let Ok(mut g) = params.fx_conv_ir_paths.lock() {
-            g.insert(crate::conv_slot_key(0, 2), "/missing/old/ConcertHall.wav".into());
+            g.insert(
+                crate::conv_slot_key(0, 2),
+                "/missing/old/ConcertHall.wav".into(),
+            );
             g.insert(crate::conv_slot_key(1, 0), "".into()); // empty entries omitted
         }
         let patch = JishynPatch::capture("ConvTest", &params);
@@ -1186,6 +1231,9 @@ mod tests {
             path: PathBuf::from("/local/irs/Halls/ConcertHall.wav"),
         }];
         let resolved = resolve_impulse_path_with_entries("/missing/old/ConcertHall.wav", &entries);
-        assert_eq!(resolved, Some(PathBuf::from("/local/irs/Halls/ConcertHall.wav")));
+        assert_eq!(
+            resolved,
+            Some(PathBuf::from("/local/irs/Halls/ConcertHall.wav"))
+        );
     }
 }

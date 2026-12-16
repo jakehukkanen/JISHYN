@@ -6,13 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
 use jishyn_dsp::{
-    FxRackOrder, FxType, ModMatrixState, ModSeqStepBank, NUM_FX_BUSES, NUM_FX_SLOTS, NUM_MODSEQS,
-    NUM_MOD_ENVS,
+    FxRackOrder, FxType, ModMatrixState, ModSeqStepBank, NUM_FX_BUSES, NUM_FX_SLOTS, NUM_MOD_ENVS,
+    NUM_MODSEQS,
 };
 use nih_plug::params::persist::PersistentField;
 use nih_plug::prelude::*;
 use nih_plug_vizia::ViziaState;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::editor;
 
@@ -23,7 +23,6 @@ pub mod osc;
 pub use fx::*;
 pub use mod_params::*;
 pub use osc::*;
-
 
 /// Lock-free `ArcSwap<T>` wrapper persisted by `nih-plug` via JSON (`#[persist = "..."]`).
 pub struct PersistedArcSwap<T>(pub Arc<ArcSwap<T>>);
@@ -181,6 +180,9 @@ pub struct JishynPluginParams {
 
     #[persist = "fx_rack_order"]
     pub fx_rack_order: PersistedArcSwap<FxRackOrder>,
+
+    #[persist = "fx_collapsed_mask"]
+    pub fx_collapsed_mask: PersistedArcSwap<[u32; NUM_FX_BUSES]>,
 
     #[id = "master_vol"]
     pub master_volume_db: FloatParam,
@@ -396,6 +398,7 @@ impl Default for JishynPluginParams {
             fx_conv_ir_paths: Arc::new(Mutex::new(BTreeMap::new())),
             mod_matrix: PersistedArcSwap::default(),
             modseq_steps: PersistedArcSwap::default(),
+            fx_collapsed_mask: PersistedArcSwap::default(),
             fx_rack_order: PersistedArcSwap(Arc::new(ArcSwap::from_pointee(
                 FxRackOrder::empty_explicit(),
             ))),
@@ -429,12 +432,8 @@ impl Default for JishynPluginParams {
             .with_unit(" ms")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
 
-            pitch_bend_range: IntParam::new(
-                "PB Range",
-                2,
-                IntRange::Linear { min: 1, max: 24 },
-            )
-            .with_unit(" st"),
+            pitch_bend_range: IntParam::new("PB Range", 2, IntRange::Linear { min: 1, max: 24 })
+                .with_unit(" st"),
 
             mpe_enabled: BoolParam::new("MPE Enabled", false),
 
@@ -457,10 +456,7 @@ impl Default for JishynPluginParams {
                 OscPluginParams::new(3),
             ],
             noise: NoisePluginParams::default(),
-            filters: [
-                FilterPluginParams::new(0),
-                FilterPluginParams::new(1),
-            ],
+            filters: [FilterPluginParams::new(0), FilterPluginParams::new(1)],
             routing: RoutingPluginParams::default(),
             mod_envs: std::array::from_fn(|_| ModEnvPluginParams::default()),
             modseqs: std::array::from_fn(|_| ModSeqPluginParams::default()),
@@ -471,7 +467,7 @@ impl Default for JishynPluginParams {
             bus_a_pan: bipolar_percentage_param("Bus A Pan", 0.0),
             fx_bus_b: Box::new(FxBusPluginParams::new_bus_b()),
             fx_bus_c: Box::new(FxBusPluginParams::new_bus_c()),
-            fx_bus_topology: EnumParam::new("FX Bus Routing", FxBusTopologyParam::Serial),
+            fx_bus_topology: EnumParam::new("FX Bus Routing", FxBusTopologyParam::SerialAll),
             sub_bus: SubBusPluginParams::default(),
             macros: std::array::from_fn(MacroPluginParams::new),
             macro_names: Arc::new(Mutex::new(std::array::from_fn(|i| {
@@ -487,5 +483,22 @@ impl Default for JishynPluginParams {
             preset_loading: Arc::new(AtomicBool::new(false)),
             preset_load_epoch: Arc::new(AtomicU64::new(0)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn default_bus_topology_routes_b_to_c() {
+        let topology = jishyn_dsp::FxBusTopology::default();
+        assert_eq!(topology, jishyn_dsp::FxBusTopology::SerialAll);
+        assert_eq!(topology.bus_a_target(), 1);
+        assert_eq!(topology.bus_b_target(), 2);
+        let params = JishynPluginParams::default();
+        assert_eq!(
+            params.fx_bus_topology.value(),
+            FxBusTopologyParam::SerialAll
+        );
     }
 }

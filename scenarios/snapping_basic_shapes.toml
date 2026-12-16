@@ -82,7 +82,8 @@ tolerance = 0.01
 [[steps]]
 action = "assert_ui_node"
 instance_id = "jishyn"
-selector = "text:Basic Shapes"
+# All four labels must match again after OSC 1 switches back.
+selector = "text:Basic Shapes[3]"
 expect_visible = true
 
 # Hold a MIDI note and drag WT Pos across the 4 snapped shapes, asserting clean non-silent audio

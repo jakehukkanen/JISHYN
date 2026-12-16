@@ -1,13 +1,13 @@
 //! Draggable Modulation Source Pills and 60 Hz frame-driven UI sync (external async state,
 //! DAW automation dimming, FX engine garbage draining, and FX drag auto-scroll).
 
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jishyn_dsp::mod_matrix::{
     ModDestination, ModMatrixSource, ModSlot, ModUiTelemetry, NUM_MOD_DESTS, NUM_MOD_SLOTS,
 };
-use jishyn_dsp::modseq::{ModSeqPaletteTile, MODSEQ_PALETTE_TILES, NUM_MODSEQS};
+use jishyn_dsp::modseq::{MODSEQ_PALETTE_TILES, ModSeqPaletteTile, NUM_MODSEQS};
 use jishyn_dsp::{FxEngineSwapQueue, FxType, NUM_FX_BUSES, NUM_FX_SLOTS};
 use jishyn_ui::ModUiHost;
 use nih_plug_vizia::vizia::prelude::*;
@@ -57,7 +57,6 @@ pub(crate) struct ModUiState {
     active_modseq_subtab: AtomicU8,
     active_view_mode: AtomicU8,
     fx_eq_mask: [AtomicU32; NUM_FX_BUSES],
-    fx_collapsed_mask: [AtomicU32; NUM_FX_BUSES],
     mb_dist_tab: [[AtomicU8; NUM_FX_SLOTS]; NUM_FX_BUSES],
     inspected_dest: AtomicU16,
     inspected_slot: AtomicU8,
@@ -116,7 +115,6 @@ impl ModUiState {
             active_modseq_subtab: AtomicU8::new(0),
             active_view_mode: AtomicU8::new(0),
             fx_eq_mask: std::array::from_fn(|_| AtomicU32::new(0)),
-            fx_collapsed_mask: std::array::from_fn(|_| AtomicU32::new(0)),
             mb_dist_tab: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU8::new(0))),
             inspected_dest: AtomicU16::new(UNSET_DEST),
             inspected_slot: AtomicU8::new(UNSET_U8),
@@ -252,10 +250,7 @@ impl ModUiState {
         }
     }
 
-    pub fn notify_external_sync(
-        &self,
-        preset_saved: Option<(String, Option<std::path::PathBuf>)>,
-    ) {
+    pub fn notify_external_sync(&self, preset_saved: Option<(String, Option<std::path::PathBuf>)>) {
         if let Some(saved) = preset_saved {
             if let Ok(mut guard) = self.pending_preset_saved.lock() {
                 *guard = Some(saved);
@@ -415,11 +410,7 @@ impl ModUiState {
             return None;
         }
         let load_gen = self.pending_wt_custom[osc_idx].swap(0, Ordering::AcqRel);
-        if load_gen > 0 {
-            Some(load_gen)
-        } else {
-            None
-        }
+        if load_gen > 0 { Some(load_gen) } else { None }
     }
 
     #[inline]
@@ -681,24 +672,25 @@ impl ModUiState {
     pub fn fx_collapsed(&self, bus: usize, slot: usize) -> bool {
         let b = bus.min(NUM_FX_BUSES - 1);
         let s = slot.min(NUM_FX_SLOTS - 1) as u32;
-        ((self.fx_collapsed_mask[b].load(Ordering::Relaxed) >> s) & 1) != 0
+        ((self.params.fx_collapsed_mask.snapshot()[b] >> s) & 1) != 0
     }
 
     pub fn set_fx_collapsed(&self, bus: usize, slot: usize, collapsed: bool) {
         let b = bus.min(NUM_FX_BUSES - 1);
         let bit = 1_u32 << (slot.min(NUM_FX_SLOTS - 1) as u32);
+        let mut masks = self.params.fx_collapsed_mask.snapshot();
         if collapsed {
-            self.fx_collapsed_mask[b].fetch_or(bit, Ordering::Relaxed);
+            masks[b] |= bit;
         } else {
-            self.fx_collapsed_mask[b].fetch_and(!bit, Ordering::Relaxed);
+            masks[b] &= !bit;
         }
+        self.params.fx_collapsed_mask.store_value(masks);
     }
 
     pub fn toggle_fx_collapsed(&self, bus: usize, slot: usize) -> bool {
-        let b = bus.min(NUM_FX_BUSES - 1);
-        let bit = 1_u32 << (slot.min(NUM_FX_SLOTS - 1) as u32);
-        let prev = self.fx_collapsed_mask[b].fetch_xor(bit, Ordering::Relaxed);
-        (prev & bit) == 0
+        let collapsed = !self.fx_collapsed(bus, slot);
+        self.set_fx_collapsed(bus, slot, collapsed);
+        collapsed
     }
 
     pub fn set_lane_collapsed(&self, bus: usize, collapsed: bool) {
@@ -708,7 +700,9 @@ impl ModUiState {
         } else {
             0
         };
-        self.fx_collapsed_mask[b].store(mask, Ordering::Relaxed);
+        let mut masks = self.params.fx_collapsed_mask.snapshot();
+        masks[b] = mask;
+        self.params.fx_collapsed_mask.store_value(masks);
     }
 
     #[inline]
@@ -761,8 +755,15 @@ impl ModUiState {
             *cursor = (x, y);
         }
         self.drag_moved.store(moved, Ordering::Relaxed);
-        let target = if moved { self.hit_test_cursor(x, y) } else { None };
-        self.hover_dest.store(target.map_or(UNSET_DEST, |idx| idx as u16), Ordering::Relaxed);
+        let target = if moved {
+            self.hit_test_cursor(x, y)
+        } else {
+            None
+        };
+        self.hover_dest.store(
+            target.map_or(UNSET_DEST, |idx| idx as u16),
+            Ordering::Relaxed,
+        );
     }
 
     pub fn drag_cursor(&self) -> Option<(f32, f32)> {
@@ -873,11 +874,10 @@ impl ModUiState {
         mat.clear_slot(idx);
         self.params.mod_matrix.store_value(mat);
 
-        if let Some((next_idx, _)) = mat
-            .slots
-            .iter()
-            .enumerate()
-            .find(|(_, s)| s.enabled && s.source != ModMatrixSource::None && s.destination == dest)
+        if let Some((next_idx, _)) =
+            mat.slots.iter().enumerate().find(|(_, s)| {
+                s.enabled && s.source != ModMatrixSource::None && s.destination == dest
+            })
         {
             self.focus_slot(dest, next_idx);
         } else {
@@ -974,7 +974,9 @@ impl ModUiState {
         mat.slots
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.enabled && s.source != ModMatrixSource::None && s.destination == dest)
+            .filter(|(_, s)| {
+                s.enabled && s.source != ModMatrixSource::None && s.destination == dest
+            })
             .map(|(i, s)| (i, *s))
             .collect()
     }
@@ -1179,7 +1181,6 @@ impl ModUiHost for ModUiState {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Data)]
 pub(crate) struct FrameSyncToken {
     pub external_sync_rev: u64,
@@ -1250,8 +1251,7 @@ pub(crate) fn mount_ui_frame_sync(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             if mod_ui.poll_conv_ui_changed() {
                 cx.emit(UiEvent::ModValChanged);
             }
-            if let Some((scroll_entity, dy)) =
-                mod_ui.fx_drag.edge_scroll_target(cx.scale_factor())
+            if let Some((scroll_entity, dy)) = mod_ui.fx_drag.edge_scroll_target(cx.scale_factor())
             {
                 cx.emit_to(scroll_entity, WindowEvent::MouseScroll(0.0, dy));
             }
@@ -1264,6 +1264,44 @@ pub(crate) fn mount_ui_frame_sync(cx: &mut Context, mod_ui: Arc<ModUiState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fx_collapsed_mask_persists_across_mod_ui_recreation_and_state_roundtrip() {
+        use nih_plug::prelude::Params;
+        let params = Arc::new(JishynPluginParams::default());
+        crate::presets::set_persisted_preset_state(&params, "Test", false);
+        let open = || {
+            ModUiState::new(
+                params.clone(),
+                Arc::new(ModUiTelemetry::new()),
+                Arc::new(FxEngineSwapQueue::new(48_000.0)),
+            )
+        };
+        let ui = open();
+        ui.capture_preset_baseline();
+        assert!(ui.toggle_fx_collapsed(0, 2));
+        ui.set_lane_collapsed(1, true);
+        ui.set_fx_collapsed(1, 0, false);
+        ui.preset_dirty.poll_frame();
+        assert!(!*params.preset_dirty.lock().unwrap());
+        drop(ui);
+
+        let reopened = open();
+        assert!(reopened.fx_collapsed(0, 2));
+        assert!(!reopened.fx_collapsed(1, 0));
+        assert!(reopened.fx_collapsed(1, NUM_FX_SLOTS - 1));
+        assert!(!reopened.fx_collapsed(2, 2));
+
+        let fields = params.serialize_fields();
+        assert!(fields.contains_key("fx_collapsed_mask"));
+        let restored = JishynPluginParams::default();
+        restored.deserialize_fields(&fields);
+        assert_eq!(
+            restored.fx_collapsed_mask.snapshot(),
+            params.fx_collapsed_mask.snapshot()
+        );
+        assert!(!*restored.preset_dirty.lock().unwrap());
+    }
 
     #[test]
     fn talk_wah_bright_changes_the_frame_sync_mask() {
@@ -1314,12 +1352,14 @@ mod tests {
         // while returning None for active_slot_for_dest / primary_slot_for_dest
         ui.set_active_mod_source(ModMatrixSource::Macro1);
         assert!(ui.has_slots_for_dest(ModDestination::Filter1Cutoff));
-        assert!(ui
-            .active_slot_for_dest(ModDestination::Filter1Cutoff)
-            .is_none());
-        assert!(ui
-            .primary_slot_for_dest(ModDestination::Filter1Cutoff)
-            .is_none());
+        assert!(
+            ui.active_slot_for_dest(ModDestination::Filter1Cutoff)
+                .is_none()
+        );
+        assert!(
+            ui.primary_slot_for_dest(ModDestination::Filter1Cutoff)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1386,7 +1426,16 @@ mod tests {
             Arc::new(FxEngineSwapQueue::new(48_000.0)),
         );
         let dest = ModDestination::Filter1Cutoff;
-        ui.register_drop_rect(dest, 0, BoundingBox { x: 0.0, y: 0.0, w: 30.0, h: 30.0 });
+        ui.register_drop_rect(
+            dest,
+            0,
+            BoundingBox {
+                x: 0.0,
+                y: 0.0,
+                w: 30.0,
+                h: 30.0,
+            },
+        );
         ui.start_drag(ModMatrixSource::Env1);
         ui.update_drag_cursor(2.0, 3.0, false);
         assert!(!ui.has_drop_target());
@@ -1402,7 +1451,10 @@ mod tests {
         assert!(!ui.has_drop_target());
         ui.update_drag_cursor(12.0, 12.0, true);
         assert!(ui.finish_drop_at_cursor(12.0, 12.0));
-        assert_eq!(ui.active_slot_for_dest(dest).unwrap().1.source, ModMatrixSource::ModSeq1);
+        assert_eq!(
+            ui.active_slot_for_dest(dest).unwrap().1.source,
+            ModMatrixSource::ModSeq1
+        );
         assert_eq!(ui.drag_cursor(), None);
         assert!(!ui.has_drop_target());
     }
@@ -1420,28 +1472,45 @@ mod tests {
         let g = ui.next_wt_load_gen(0);
         ui.queue_pending_wt_custom(0, g);
         let t1 = ui.frame_sync_token();
-        assert_ne!(t1, t0, "custom wavetable handoff must advance frame_sync_token");
+        assert_ne!(
+            t1, t0,
+            "custom wavetable handoff must advance frame_sync_token"
+        );
         assert!(ui.poll_external_sync_changed());
 
         let patch = crate::presets::JishynPatch::capture("FrameSyncPatch", &params);
         ui.queue_pending_patch(patch, "FrameSyncPatch".to_string());
         let t2 = ui.frame_sync_token();
-        assert_ne!(t2, t1, "pending patch handoff must advance frame_sync_token");
+        assert_ne!(
+            t2, t1,
+            "pending patch handoff must advance frame_sync_token"
+        );
         assert!(ui.poll_external_sync_changed());
 
         ui.notify_external_sync(None);
         let t3 = ui.frame_sync_token();
-        assert_ne!(t3, t2, "external directory sync must advance frame_sync_token");
+        assert_ne!(
+            t3, t2,
+            "external directory sync must advance frame_sync_token"
+        );
 
         ui.bump_drag_scroll_tick();
         let t4 = ui.frame_sync_token();
         assert_ne!(t4, t3, "active drag tick must advance frame_sync_token");
-        assert_eq!(t4, ui.frame_sync_token(), "token must stabilize after changes");
+        assert_eq!(
+            t4,
+            ui.frame_sync_token(),
+            "token must stabilize after changes"
+        );
 
         // Editing a clean named preset advances frame_sync_token via preset_dirty_rev once.
         crate::presets::set_persisted_preset_state(&params, "FrameSyncPreset", false);
         ui.capture_preset_baseline();
-        assert_eq!(t4, ui.frame_sync_token(), "clean baseline must not advance token");
+        assert_eq!(
+            t4,
+            ui.frame_sync_token(),
+            "clean baseline must not advance token"
+        );
         assert!(!ui.poll_preset_dirty_changed());
         {
             let mut guard = params.macro_names.lock().unwrap();
@@ -1454,4 +1523,3 @@ mod tests {
         assert_eq!(t5, ui.frame_sync_token(), "token must stabilize once dirty");
     }
 }
-

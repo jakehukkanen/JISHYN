@@ -88,7 +88,7 @@ pub fn format_insert_drive_value(mode: InsertMode, norm: f32) -> String {
         .unwrap_or_else(|| format!("{:.0}%", n * 100.0))
 }
 
-/// Mode-aware drive readout for `Filter 1`/`2` and `Filter` FX Unit (`dB` when `use_db`, else `%`).
+/// Mode-aware drive readout for `Filter 1`/`2` (`dB` when `use_db`, else `%`).
 #[inline]
 pub fn format_filter_drive_value(mode: FilterMode, norm: f32, use_db: bool) -> String {
     let n = norm.clamp(0.0, 1.0);
@@ -96,6 +96,17 @@ pub fn format_filter_drive_value(mode: FilterMode, norm: f32, use_db: bool) -> S
         format_drive_db(mode.drive_gain_db(n))
     } else {
         format!("{:.0}%", n * 100.0)
+    }
+}
+
+/// The Filter FX Unit maps its drive knob to an auxiliary sweep in Scream and Talk-Wah.
+#[inline]
+pub fn format_fx_filter_drive_value(mode: FilterMode, norm: f32, use_db: bool) -> String {
+    let n = norm.clamp(0.0, 1.0);
+    if mode == FilterMode::Scream || mode == FilterMode::TalkWah {
+        format!("{:.0}%", n * 100.0)
+    } else {
+        format_filter_drive_value(mode, n, use_db)
     }
 }
 
@@ -838,6 +849,30 @@ pub fn assert_all_params_text_roundtrip<P: Params>(params: &P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fx_filter_scream_reads_percent_while_synth_filter_drive_reads_db() {
+        assert_eq!(
+            format_fx_filter_drive_value(FilterMode::Scream, 0.5, true),
+            "50%"
+        );
+        assert_eq!(
+            format_fx_filter_drive_value(FilterMode::Scream, 1.0, true),
+            "100%"
+        );
+        assert_eq!(
+            format_fx_filter_drive_value(FilterMode::TalkWah, 0.5, true),
+            "50%"
+        );
+        assert_eq!(
+            format_fx_filter_drive_value(FilterMode::Lp, 1.0, true),
+            "+12.0 dB"
+        );
+        assert_eq!(
+            format_filter_drive_value(FilterMode::Scream, 1.0, true),
+            "+18.0 dB"
+        );
+    }
 
     #[test]
     fn ott_lookahead_roundtrip() {
