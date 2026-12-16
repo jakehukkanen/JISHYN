@@ -447,7 +447,9 @@ pub(super) fn build_filter_panel(
         "module-disabled",
         UiData::mod_ui_rev.map(move |_| !filter_check(&p_dim)),
     )
-    .row_between(Pixels(tokens::SPACE_SM))
+    .row_between(Pixels(tokens::SPACE_MD))
+    .child_top(Stretch(1.0))
+    .child_bottom(Stretch(1.0))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
 }

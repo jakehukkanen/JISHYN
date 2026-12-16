@@ -36,21 +36,20 @@ pub const KNOB_READOUT_H: f32 = 14.0;
 pub const TOOLTIP_H: f32 = 20.0;
 pub const TOOLTIP_WRAP_W: f32 = 220.0;
 
-// Left Wing: Oscillators & Noise
+// Left Wing: Oscillators, Noise & Inserts
 pub const OSC_LED_W: f32 = 52.0;
 pub const OSC_SCOPE_W: f32 = 92.0;
-pub const NOISE_LED_W: f32 = 58.0;
-pub const NOISE_CARD_H: f32 = 170.0;
+pub const NOISE_LEFT_COL_W: f32 = 110.0;
+pub const NOISE_CARD_H: f32 = 56.0;
+pub const INSERT_CARD_H: f32 = 56.0;
+pub const INSERT_LED_W: f32 = 48.0;
+pub const INSERT_KNOB_CLUSTER_W: f32 = 104.0;
 
-// Center Wing: Filters, Inserts, Voice & Macros
-pub const FILTER_SECTION_H: f32 = 148.0;
+// Center Wing: Filters, Voice & Macros
+pub const FILTER_SECTION_H: f32 = 172.0;
 pub const FILTER_LED_W: f32 = 62.0;
 pub const FILTER_SLOPE_W: f32 = 60.0;
-pub const FILTER_SCOPE_H: f32 = 52.0;
-pub const INSERT_SECTION_H: f32 = 84.0;
-pub const INSERT_LED_W: f32 = 48.0;
-pub const INSERT_POS_W: f32 = 56.0;
-pub const INSERT_KNOB_CLUSTER_W: f32 = 86.0;
+pub const FILTER_SCOPE_H: f32 = 76.0;
 pub const VOICE_VOICING_H: f32 = 118.0;
 pub const VOICE_KT_W: f32 = 52.0;
 pub const VOICE_COL_MODE_W: f32 = 72.0;
@@ -128,11 +127,9 @@ pub const fn standalone_fx_card_width(_fx_type: FxType) -> f32 {
 pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
     let scope_h = fx_unit_scope_height(fx_type) as u32;
     let w = (standalone_fx_card_width(fx_type) + STANDALONE_FX_PAD * 2.0) as u32;
-    let grid_2x2_delta = (FX_UNIT_KNOB_ROW_2X2_H * 2.0
-        + SPACE_MD
-        + FX_UNIT_2X2_TOP_PAD
-        + FX_UNIT_2X2_BOTTOM_PAD
-        - FX_UNIT_KNOB_ROW_H) as u32;
+    let grid_2x2_delta =
+        (FX_UNIT_KNOB_ROW_2X2_H * 2.0 + SPACE_MD + FX_UNIT_2X2_TOP_PAD + FX_UNIT_2X2_BOTTOM_PAD
+            - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
         // 4-knob 2x2 or 5-knob 3-over-2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
         FxType::Utility
