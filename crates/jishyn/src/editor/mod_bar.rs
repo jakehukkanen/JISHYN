@@ -459,8 +459,10 @@ impl ModUiState {
         Self::fnv1a_mix(&mut h, params.sub_bus.enabled.value() as u64);
         Self::fnv1a_mix(&mut h, params.fx_bus_topology.value() as u64);
         let order = params.fx_rack_order.snapshot();
+        let collapsed = params.fx_collapsed_mask.snapshot();
         Self::fnv1a_mix(&mut h, order.explicit as u64);
-        for bus in 0..NUM_FX_BUSES {
+        for (bus, mask) in collapsed.into_iter().enumerate() {
+            Self::fnv1a_mix(&mut h, u64::from(mask));
             Self::fnv1a_mix(&mut h, params.fx_bus_enabled_param(bus).value() as u64);
             Self::fnv1a_mix(&mut h, params.fx_bus_muted_param(bus).value() as u64);
             let active_slots = order.active_slots(bus);
@@ -1294,6 +1296,19 @@ mod tests {
 
         let fields = params.serialize_fields();
         assert!(fields.contains_key("fx_collapsed_mask"));
+        // Restore only the layout while the editor stays open.
+        params.fx_collapsed_mask.store_value([0; NUM_FX_BUSES]);
+        assert!(reopened.poll_enabled_mask_changed());
+        let expanded = reopened.frame_sync_token();
+        params.deserialize_fields(&fields);
+        assert_ne!(
+            expanded.enabled_mask,
+            reopened.frame_sync_token().enabled_mask
+        );
+        assert!(reopened.poll_enabled_mask_changed());
+        assert!(!reopened.poll_enabled_mask_changed());
+        assert!(reopened.fx_collapsed(0, 2));
+
         let restored = JishynPluginParams::default();
         restored.deserialize_fields(&fields);
         assert_eq!(

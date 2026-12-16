@@ -144,7 +144,9 @@ impl Wavetable {
             .map_err(|e| format!("Failed to open WAV '{}': {e}", path.display()))?;
         let spec = reader.spec();
         let channels = spec.channels.max(1) as usize;
-        let max_raw_samples = MAX_FRAMES.saturating_mul(FRAME_LEN).saturating_mul(channels);
+        let max_raw_samples = MAX_FRAMES
+            .saturating_mul(FRAME_LEN)
+            .saturating_mul(channels);
 
         let raw_samples: Vec<f32> = match (spec.sample_format, spec.bits_per_sample) {
             (hound::SampleFormat::Float, 32) => reader
@@ -513,18 +515,8 @@ pub struct WavetableBank {
 impl WavetableBank {
     pub fn new() -> Self {
         let factory = build_factory_wavetables();
-        let osc_tables = [
-            ArcSwap::from(Arc::clone(&factory[FactoryWavetable::BasicShapes as usize])),
-            ArcSwap::from(Arc::clone(
-                &factory[FactoryWavetable::DigitalFormant as usize],
-            )),
-            ArcSwap::from(Arc::clone(
-                &factory[FactoryWavetable::HarmonicSync as usize],
-            )),
-            ArcSwap::from(Arc::clone(
-                &factory[FactoryWavetable::AggressivePwm as usize],
-            )),
-        ];
+        let basic = &factory[FactoryWavetable::BasicShapes as usize];
+        let osc_tables = std::array::from_fn(|_| ArcSwap::from(Arc::clone(basic)));
         Self {
             factory,
             osc_tables,
@@ -552,5 +544,19 @@ impl WavetableBank {
 impl Default for WavetableBank {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_oscillator_slots_start_on_basic_shapes() {
+        let bank = WavetableBank::new();
+        let basic = &bank.factory[FactoryWavetable::BasicShapes as usize];
+        for table in &bank.osc_tables {
+            assert!(Arc::ptr_eq(&table.load(), basic));
+        }
     }
 }
