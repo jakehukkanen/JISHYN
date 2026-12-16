@@ -1169,6 +1169,60 @@ pub const UI_SCALE_ITEMS: &[(&str, u32, f64)] = &[
     ("200%", 200_u32, 2.00_f64),
 ];
 
+pub fn build_theme_picker(cx: &mut Context) -> Handle<'_, ScrollDropdown> {
+    ScrollDropdown::new(
+        cx,
+        move |cx, delta| {
+            let themes = crate::theme::load_all_themes();
+            if themes.is_empty() {
+                return;
+            }
+            let cur = UiShellState::theme_name.get(cx);
+            let pos = themes
+                .iter()
+                .position(|t| t.name.eq_ignore_ascii_case(&cur))
+                .unwrap_or(0);
+            let next = (pos as isize + delta).rem_euclid(themes.len() as isize) as usize;
+            cx.emit(UiKitEvent::SelectTheme(themes[next].name.clone()));
+        },
+        |cx| {
+            Dropdown::new(
+                cx,
+                |cx| {
+                    HStack::new(cx, move |cx| {
+                        build_dropdown_trigger_labels(cx, UiShellState::theme_name);
+                    })
+                    .width(Stretch(1.0))
+                    .height(Stretch(1.0))
+                    .child_top(Pixels(0.0))
+                    .child_bottom(Pixels(0.0))
+                    .overflow(Overflow::Hidden)
+                },
+                |cx| {
+                    Binding::new(cx, UiShellState::themes_rev, |cx, _| {
+                        let themes = crate::theme::load_all_themes();
+                        ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
+                            VStack::new(cx, move |cx| {
+                                for pal in &themes {
+                                    let name = pal.name.clone();
+                                    bold_label(cx, &pal.name, "dropdown-item").on_press(
+                                        move |cx| {
+                                            cx.emit(UiKitEvent::SelectTheme(name.clone()));
+                                            cx.emit(PopupEvent::Close);
+                                        },
+                                    );
+                                }
+                            })
+                            .class("dropdown-scroll-content");
+                        })
+                        .class("dropdown-scroll-compact");
+                    });
+                },
+            )
+        },
+    )
+}
+
 /// Compact inline UI scale picker (`85%..=200%`) driven by `UiShellState::ui_scale_pct`.
 pub fn build_ui_scale_picker(cx: &mut Context) -> Handle<'_, ScrollDropdown> {
     ScrollDropdown::new(

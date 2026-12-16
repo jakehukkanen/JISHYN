@@ -116,7 +116,7 @@ button = "left"
 [[steps]]
 action = "step"
 instance_id = "settings_100"
-ms = 180.0
+ms = 750.0
 fps = 60.0
 realtime_pacing = true
 
@@ -141,7 +141,7 @@ button = "left"
 [[steps]]
 action = "step"
 instance_id = "settings_100"
-ms = 180.0
+ms = 750.0
 fps = 60.0
 realtime_pacing = true
 

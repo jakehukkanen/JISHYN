@@ -1,14 +1,14 @@
 //! Patch DSP, global display preferences and content directories.
 use std::sync::Arc;
 
-use super::controls::{
-    ScrollDropdown, bold_label, build_bool_dropdown, build_dropdown_trigger_labels,
-    build_module_header,
-};
+use super::controls::{bold_label, build_bool_dropdown, build_module_header};
 use super::widgets::LedToggleSwitch;
-use super::{UiData, UiEvent, UiKitEvent, UiShellState, theme};
+use super::{UiData, UiEvent};
 use crate::JishynPluginParams;
-use jishyn_ui::{controls::build_segmented_tab_bar, tokens};
+use jishyn_ui::{
+    controls::{build_segmented_tab_bar, build_theme_picker},
+    tokens,
+};
 use nih_plug::prelude::GuiContext;
 use nih_plug_vizia::vizia::prelude::*;
 
@@ -95,6 +95,7 @@ fn engine_settings(
         },
     );
 }
+
 fn display_settings(cx: &mut Context) {
     build_setting_row(
         cx,
@@ -149,6 +150,7 @@ fn display_settings(cx: &mut Context) {
         },
     );
 }
+
 fn directory_settings(cx: &mut Context) {
     directory_row(
         cx,
@@ -194,6 +196,7 @@ fn directory_settings(cx: &mut Context) {
     .height(Pixels(28.0))
     .col_between(Pixels(tokens::SPACE_LG));
 }
+
 fn settings_card(
     cx: &mut Context,
     title: &'static str,
@@ -327,60 +330,4 @@ fn action(
     if !_name.is_empty() {
         let _ = _button.name(_name);
     }
-}
-
-fn build_theme_picker(cx: &mut Context) -> Handle<'_, ScrollDropdown> {
-    ScrollDropdown::new(
-        cx,
-        move |cx, delta| {
-            let themes = theme::load_all_themes();
-            if themes.is_empty() {
-                return;
-            }
-            let cur = UiShellState::theme_name.get(cx);
-            let pos = themes
-                .iter()
-                .position(|t| t.name.eq_ignore_ascii_case(&cur))
-                .unwrap_or(0);
-            let next = (pos as isize + delta).rem_euclid(themes.len() as isize) as usize;
-            cx.emit(UiKitEvent::SelectTheme(themes[next].name.clone()));
-        },
-        |cx| {
-            Dropdown::new(
-                cx,
-                |cx| {
-                    HStack::new(cx, move |cx| {
-                        build_dropdown_trigger_labels(cx, UiShellState::theme_name);
-                    })
-                    .width(Stretch(1.0))
-                    .height(Stretch(1.0))
-                    .child_top(Pixels(0.0))
-                    .child_bottom(Pixels(0.0))
-                    .overflow(Overflow::Hidden)
-                },
-                |cx| {
-                    Binding::new(cx, UiShellState::themes_rev, |cx, _| {
-                        let themes = theme::load_all_themes();
-                        ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
-                            VStack::new(cx, move |cx| {
-                                for pal in &themes {
-                                    let name = pal.name.clone();
-                                    bold_label(cx, &pal.name, "dropdown-item").on_press(
-                                        move |cx| {
-                                            cx.emit(UiKitEvent::SelectTheme(name.clone()));
-                                            cx.emit(PopupEvent::Close);
-                                        },
-                                    );
-                                }
-                            })
-                            .class("dropdown-scroll-content");
-                        })
-                        .class("dropdown-scroll-compact");
-                    });
-                },
-            )
-        },
-    )
-    .width(Stretch(1.0))
-    .height(Pixels(tokens::CONTROL_H))
 }

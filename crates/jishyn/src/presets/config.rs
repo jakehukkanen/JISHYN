@@ -352,8 +352,11 @@ mod tests {
     }
 
     fn with_root(test: impl FnOnce(&Path)) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
-            "jishyn-{}-{}",
+            "jishyn-{}-{}-{}",
+            NEXT_ID.fetch_add(1, Ordering::Relaxed),
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
