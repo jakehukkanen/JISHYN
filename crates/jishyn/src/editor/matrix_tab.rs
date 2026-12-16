@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::{
-    ModDestination, ModMatrixSource, ModSlot, BASE_MOD_DESTINATIONS, NUM_MOD_SLOTS,
-};
 use jishyn_dsp::NUM_FX_BUSES;
+use jishyn_dsp::mod_matrix::{
+    BASE_MOD_DESTINATIONS, ModDestination, ModMatrixSource, ModSlot, NUM_MOD_SLOTS,
+};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    bold_label, build_dropdown_trigger_labels, build_module_header, ArrowButton, ArrowDir,
-    CrossButton,
+    ArrowButton, ArrowDir, CrossButton, bold_label, build_dropdown_trigger_labels,
+    build_module_header,
 };
 use super::mod_bar::ModUiState;
 use super::{UiData, UiEvent};
@@ -287,7 +287,15 @@ fn build_matrix_row(
                         for bus in 0..NUM_FX_BUSES {
                             for &slot_u8 in order.active_slots(bus) {
                                 let fx_slot = slot_u8 as usize;
+                                let fx_type: jishyn_dsp::FxType =
+                                    ui_dst_inner.params.fx_bus_slots(bus)[fx_slot]
+                                        .fx_type
+                                        .value()
+                                        .into();
                                 for param_idx in 0..8 {
+                                    if fx_type.is_lookahead_param(param_idx) {
+                                        continue;
+                                    }
                                     let dest =
                                         ModDestination::fx_bus_slot_param(bus, fx_slot, param_idx);
                                     let ui_set = ui_dst_inner.clone();

@@ -383,7 +383,7 @@ impl JishynPlugin {
     }
     fn rack_latency(&self) -> u32 {
         let sp = &self.scratch_params;
-        jishyn_dsp::fx_rack_latency_samples(
+        sp.fx_rack_order.latency_samples(
             [&sp.fx_bus_a, &sp.fx_bus_b, &sp.fx_bus_c],
             sp.fx_bus_topology,
             self.sample_rate,

@@ -212,14 +212,17 @@ impl FxBusState {
             let mut eff_eq = [0.0_f32; 4];
             let mut eff_extra = [0.0_f32; 4];
             for p in 0..4 {
-                let mod_val = mod_offsets
-                    [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, p).index()];
-                eff[p] = (slot.params[p] + mod_val).clamp(0.0, 1.0);
+                eff[p] = if slot.fx_type.is_lookahead_param(p) {
+                    slot.params[p]
+                } else {
+                    let offset = mod_offsets
+                        [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, p).index()];
+                    (slot.params[p] + offset).clamp(0.0, 1.0)
+                };
                 let eq_mod = mod_offsets
                     [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 4 + p).index()];
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
-                if slot.fx_type == FxType::Ott && p == 1 {
-                    // LOOK changes latency and cannot follow audio-rate modulation.
+                if slot.fx_type.is_lookahead_param(8 + p) {
                     eff_extra[p] = slot.extra_params[p];
                 } else if slot.fx_type == FxType::Reverb || slot.fx_type == FxType::Ott {
                     let extra_mod = mod_offsets
@@ -789,7 +792,7 @@ impl FxRackState {
 
         let mut master_l = 0.0_f32;
         let mut master_r = 0.0_f32;
-        let delays = RackLatency::new(*buses, topology, self.sample_rate);
+        let delays = RackLatency::for_order(*buses, topology, order, self.sample_rate);
         let (mut b_in_l, mut b_in_r) = self.align_b_in.process(bus_b_in, delays.b_in);
         let (mut c_in_l, mut c_in_r) = self.align_sub_in.process((sub_l, sub_r), delays.sub_in);
         let (al, ar) = self.align_a_out.process((al, ar), delays.a_out);
@@ -912,4 +915,38 @@ fn fx_rack_parallel_bus_and_sub_alignment_prevents_comb_filtering() {
         }
         assert!(reference[0] > 0.5);
     }
+}
+
+#[test]
+fn limiter_lookahead_ignores_matrix_offsets_but_tracks_automation() {
+    let mut rack = FxRackParams::default();
+    assert!(rack.order.insert_at(0, 0, 0));
+    let slot = &mut rack.buses[0].slots[0];
+    slot.enabled = true;
+    slot.fx_type = FxType::Limiter;
+    slot.stack = 1;
+    slot.params = [0.0, 1.0, 0.0, 0.0];
+    let mut state = FxRackState::new(48_000.0);
+    state.prepare_for_params(&rack);
+    let mut offsets = [0.0; NUM_MOD_DESTS];
+    let look = ModDestination::fx_bus_slot_param(0, 0, 2).index();
+    let mut render = |rack: &FxRackParams, amount: f32| {
+        state.reset();
+        offsets[look] = amount;
+        std::array::from_fn::<_, 256, _>(|i| {
+            let x = if i == 0 { 0.25 } else { 0.0 };
+            state
+                .process_buses_sample((x, x), (0.0, 0.0), (0.0, 0.0), rack, &offsets, 120.0, None)
+                .0
+        })
+    };
+    let direct = render(&rack, 0.0);
+    assert!(direct.iter().any(|v| v.abs() > 0.01));
+    assert_eq!(render(&rack, 1.0), direct);
+    rack.buses[0].slots[0].params[2] = 1.0;
+    let delayed = render(&rack, -1.0);
+    let latency = rack.total_latency_samples(48_000.0) as usize;
+    assert_eq!(latency, 144);
+    assert!(delayed[..latency].iter().all(|&v| v == 0.0));
+    assert_eq!(&delayed[latency..], &direct[..256 - latency]);
 }
