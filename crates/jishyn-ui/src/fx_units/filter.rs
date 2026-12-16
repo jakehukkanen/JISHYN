@@ -2,8 +2,8 @@
 //! scope + `20 px` `[Mode ▼] [Slope ▼]` context strip + 3-over-2 knob grid:
 //! Row 1 = `CUTOFF`, `RES`, `FREQ 2`; Row 2 = dynamic `DRIVE` / `SCREAM`, `MIX`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::{FilterMode, FxType};
@@ -19,8 +19,8 @@ use crate::tokens;
 use crate::widgets::{KnobDimExt, RotaryKnob, ValueFormatter};
 
 use super::params::{
-    FilterModeParam, FxFilterSlopeParam, FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS,
-    FX_FILTER_SLOPE_ITEMS,
+    FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, FX_FILTER_SLOPE_ITEMS, FilterModeParam,
+    FxFilterSlopeParam,
 };
 use super::{format_filter_drive_value, format_fx_slot_param_value, fx_slot_param_label};
 
@@ -119,13 +119,26 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
                     } else {
                         fx_slot_param_label(FxType::Filter, false, false, 0, slot_idx)
                     };
-                    let formatter: ValueFormatter = Arc::new(move |norm: f32, _off: Option<f32>| {
-                        if is_freq2 {
-                            format_fx_slot_param_value(FxType::Filter, true, 0, 0, norm)
+                    let p_fmt = p_r1.clone();
+                    let title = lens_r1.clone().map(move |p| {
+                        if !is_freq2 && unit_params.mode(p).value() == FilterModeParam::TalkWah {
+                            ["MOUTH", "SIZE"][slot_idx]
                         } else {
-                            format_fx_slot_param_value(FxType::Filter, false, 0, slot_idx, norm)
+                            title
                         }
                     });
+                    let formatter: ValueFormatter =
+                        Arc::new(move |norm: f32, _off: Option<f32>| {
+                            if !is_freq2
+                                && unit_params.mode(&p_fmt).value() == FilterModeParam::TalkWah
+                            {
+                                format!("{:.0}%", norm * 100.)
+                            } else if is_freq2 {
+                                format_fx_slot_param_value(FxType::Filter, true, 0, 0, norm)
+                            } else {
+                                format_fx_slot_param_value(FxType::Filter, false, 0, slot_idx, norm)
+                            }
+                        });
                     let def_norm = if is_freq2 { eq_defs[0] } else { defs[slot_idx] };
                     let lens_k = lens_r1.clone();
                     let p_dim = p_r1.clone();
@@ -202,7 +215,9 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
                     VStack::new(cx, move |cx| {
                         if p_idx == 2 {
                             let title_lens = lens_title.map(move |p| {
-                                if unit_params.mode(p).value() == FilterModeParam::Scream {
+                                if unit_params.mode(p).value() == FilterModeParam::TalkWah {
+                                    "BRIGHT"
+                                } else if unit_params.mode(p).value() == FilterModeParam::Scream {
                                     "SCREAM"
                                 } else {
                                     "DRIVE"
@@ -213,8 +228,7 @@ pub fn build_filter_fx_unit_body<L, Params, U, FScope>(
                                 .height(Pixels(tokens::KNOB_TITLE_H))
                                 .child_space(Stretch(1.0));
                         } else {
-                            let title =
-                                fx_slot_param_label(FxType::Filter, false, false, 0, p_idx);
+                            let title = fx_slot_param_label(FxType::Filter, false, false, 0, p_idx);
                             bold_label(cx, title, "knob-title")
                                 .width(Stretch(1.0))
                                 .height(Pixels(tokens::KNOB_TITLE_H))

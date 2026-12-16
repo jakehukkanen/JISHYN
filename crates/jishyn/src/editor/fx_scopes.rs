@@ -101,6 +101,7 @@ pub(crate) fn slot_scope_snapshot(
         post,
         activity,
         ott_band_deltas: tel.fx_scope(bus_idx, slot_idx).read_band_deltas(),
+        talk_wah_bright: slot.talk_wah_bright.value(),
         freq_shift_keytrack: slot.freq_shift_keytrack.value(),
         freq_shift_bands: [
             slot.freq_shift_low.value(),

@@ -17,6 +17,8 @@ pub mod convolution;
 pub mod filter;
 pub mod formatters;
 pub mod freq_shifter;
+pub mod talk_wah;
+pub use talk_wah::{TalkWahUnitParams, build_talk_wah_fx_unit_body};
 pub mod limiter;
 pub mod multiband_dist;
 pub mod ott;
@@ -143,6 +145,11 @@ pub fn fx_slot_param_label(
                 0 => "FREQ 2",
                 _ => "--",
             },
+            FxType::TalkWah => match param_idx {
+                0 => "PEAK",
+                1 => "DRIVE",
+                _ => "--",
+            },
             FxType::FreqShifter => match param_idx {
                 0 => "HIGH XOV",
                 _ => "--",
@@ -262,6 +269,13 @@ pub fn fx_slot_param_label(
             1 => "DEPTH",
             2 => "DELAY",
             _ => "MIX",
+        },
+        FxType::TalkWah => match param_idx {
+            0 => "MOUTH",
+            1 => "SIZE",
+            2 => "MIX",
+            3 => "SHIFT",
+            _ => "--",
         },
         FxType::FreqShifter => match param_idx {
             0 => "COARSE",

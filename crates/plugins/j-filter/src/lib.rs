@@ -1,4 +1,4 @@
-//! `j-filter`: Standalone zero-allocation 15-mode ZDF SVF + Comb + Scream Filter FX plugin
+//! `j-filter`: Standalone zero-allocation 16-mode ZDF SVF + Comb + Scream Filter FX plugin
 //! (VST3 + CLAP), powered by `jishyn-dsp` (`FxFilterStereo`) and `jishyn-ui`.
 
 use std::num::NonZeroU32;
@@ -193,7 +193,7 @@ impl Plugin for JFilterPlugin {
 impl ClapPlugin for JFilterPlugin {
     const CLAP_ID: &'static str = "com.jakehukkanen.j-filter";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("Zero-allocation 15-mode ZDF SVF + Comb + Scream Filter");
+        Some("Zero-allocation 16-mode ZDF SVF + Comb + Scream Filter");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[

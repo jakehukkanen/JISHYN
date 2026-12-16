@@ -152,6 +152,8 @@ pub enum FxTypeParam {
     FreqShifter,
     #[name = "Convolution"]
     Convolution,
+    #[name = "Talk-Wah"]
+    TalkWah,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -174,6 +176,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::Flanger => Self::Flanger,
             jishyn_dsp::FxType::FreqShifter => Self::FreqShifter,
             jishyn_dsp::FxType::Convolution => Self::Convolution,
+            jishyn_dsp::FxType::TalkWah => Self::TalkWah,
         }
     }
 }
@@ -198,6 +201,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::Flanger => Self::Flanger,
             FxTypeParam::FreqShifter => Self::FreqShifter,
             FxTypeParam::Convolution => Self::Convolution,
+            FxTypeParam::TalkWah => Self::TalkWah,
         }
     }
 }
@@ -365,6 +369,8 @@ pub struct FxSlotPluginParams {
     pub distortion_mode: EnumParam<DistortionModeParam>,
     #[id = "fx_ch_sync"]
     pub chorus_sync: BoolParam,
+    #[id = "fx_tw_brt"]
+    pub talk_wah_bright: BoolParam,
     #[id = "fx_fs_kt"]
     pub freq_shift_keytrack: BoolParam,
     #[id = "fx_fs_lo"]
@@ -422,6 +428,7 @@ impl FxSlotPluginParams {
             clipper_dc_block: BoolParam::new("Clipper DC Block", init.clipper_dc_block),
             distortion_mode: EnumParam::new("Distortion Mode", DistortionModeParam::ClassicA),
             chorus_sync: BoolParam::new("Chorus BPM Sync", init.chorus_sync),
+            talk_wah_bright: BoolParam::new("Talk-Wah Bright", init.talk_wah_bright),
             freq_shift_keytrack: BoolParam::new("Freq Shift Keytrack", init.freq_shift_keytrack),
             freq_shift_low: BoolParam::new("Freq Shift Low Band", init.freq_shift_bands[0]),
             freq_shift_mid: BoolParam::new("Freq Shift Mid Band", init.freq_shift_bands[1]),
@@ -499,6 +506,7 @@ impl FxSlotPluginParams {
             clipper_dc_block: self.clipper_dc_block.value(),
             distortion_mode: self.distortion_mode.value().into(),
             chorus_sync: self.chorus_sync.value(),
+            talk_wah_bright: self.talk_wah_bright.value(),
             freq_shift_keytrack: self.freq_shift_keytrack.value(),
             freq_shift_bands: [
                 self.freq_shift_low.value(),

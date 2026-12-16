@@ -7,12 +7,12 @@ use jishyn_dsp::FxType;
 use jishyn_ui::fx_units::{
     build_chorus_fx_unit_body, build_clipper_fx_unit_body, build_convolution_fx_unit_body,
     build_diopser_fx_unit_body, build_distortion_fx_unit_body, build_filter_fx_unit_body,
-    build_freq_shifter_fx_unit_body, build_limiter_fx_unit_body,
+    build_talk_wah_fx_unit_body, build_freq_shifter_fx_unit_body, build_limiter_fx_unit_body,
     build_multiband_dist_fx_unit_body, build_ott_fx_unit_body, build_phaser_fx_unit_body,
     build_reverb_fx_unit_body, build_tabbed_fx_unit_body, build_tube_res_fx_unit_body,
     build_utility_fx_unit_body, ChorusUnitParams, ClipperUnitParams, ConvolutionIrHost,
     ConvolutionUnitParams, DiopserUnitParams, DistortionUnitParams, EightKnobUnitParams,
-    FilterUnitParams, FreqShifterUnitParams, FxSubTabHost, LimiterUnitParams,
+    FilterUnitParams, TalkWahUnitParams, FreqShifterUnitParams, FxSubTabHost, LimiterUnitParams,
     MultibandDistUnitParams, MultibandTabHost, OttUnitParams, PhaserUnitParams, ReverbTabHost,
     ReverbUnitParams, TubeResonatorUnitParams, UtilityUnitParams,
 };
@@ -239,6 +239,39 @@ pub(super) fn build_fx_unit_body(
                         p_unit,
                         g_unit,
                         JishynDistortionSlotParams { bus_idx, slot_idx },
+                        Some((mod_dests, m_unit, 0)),
+                        move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
+                        tokens::KNOB_FX_UNIT_2X2,
+                    );
+                    return;
+                }
+                if fx_type == FxType::TalkWah {
+                    #[derive(Clone, Copy)]
+                    struct JishynTalkWahSlotParams {
+                        bus_idx: usize,
+                        slot_idx: usize,
+                    }
+                    impl TalkWahUnitParams<JishynPluginParams> for JishynTalkWahSlotParams {
+                        fn enabled<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].enabled
+                        }
+                        fn param<'a>(&self, p: &'a JishynPluginParams, i: usize) -> &'a FloatParam {
+                            p.fx_bus_slots(self.bus_idx)[self.slot_idx].param_at(i)
+                        }
+                        fn bright<'a>(&self, p: &'a JishynPluginParams) -> &'a BoolParam {
+                            &p.fx_bus_slots(self.bus_idx)[self.slot_idx].talk_wah_bright
+                        }
+                    }
+                    let mod_dests: [ModDestination; 6] =
+                        std::array::from_fn(|k| ModDestination::fx_bus_slot_param(bus_idx, slot_idx, k));
+                    let p_scope = p_unit.clone();
+                    let m_scope = m_unit.clone();
+                    build_talk_wah_fx_unit_body(
+                        cx,
+                        UiData::params,
+                        p_unit,
+                        g_unit,
+                        JishynTalkWahSlotParams { bus_idx, slot_idx },
                         Some((mod_dests, m_unit, 0)),
                         move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
                         tokens::KNOB_FX_UNIT_2X2,

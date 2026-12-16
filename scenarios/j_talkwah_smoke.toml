@@ -1,0 +1,182 @@
+name = "j_talkwah_smoke"
+description = "Check J-TalkWah layout and audio while sweeping vowels, size, brightness and stack depth."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-talkwah.clap"
+instance_id = "talkwah"
+
+[[steps]]
+action = "open_gui"
+instance_id = "talkwah"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 500.0
+fps = 60.0
+realtime_pacing = true
+
+# standalone_fx_window_size(FxType::TalkWah) = (224, 352)
+[[steps]]
+action = "assert_window_size"
+instance_id = "talkwah"
+width = 224
+height = 352
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "talkwah"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "talkwah"
+id = "tw_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "tw_idle"
+
+[[steps]]
+action = "set_input_signal"
+instance_id = "talkwah"
+kind = "noise"
+level_db = -26.0
+
+# MOUTH
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "104086727"
+normalized = 0.0
+
+# SIZE
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "3530753"
+normalized = 0.0
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "talkwah"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+max_rms_db = -10.0
+
+# MOUTH
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "104086727"
+normalized = 0.66
+
+# SIZE
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "3530753"
+normalized = 0.5
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "talkwah"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+max_rms_db = -10.0
+
+# MOUTH
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "104086727"
+normalized = 1.0
+
+# SIZE
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "3530753"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "talkwah"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+max_rms_db = -10.0
+
+# BRIGHT
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "766684922"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "talkwah"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+max_rms_db = -10.0
+
+# STK
+[[steps]]
+action = "set_param"
+instance_id = "talkwah"
+param_id = "114218"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "talkwah"
+ms = 350.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+instance_id = "talkwah"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+max_rms_db = -10.0
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "talkwah"
+fail_on_warnings = true

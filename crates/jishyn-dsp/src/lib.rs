@@ -4,6 +4,7 @@ pub mod adaa;
 pub mod engine;
 pub mod envelope;
 pub mod filter;
+pub use fx::talk_wah::*;
 pub mod fx;
 pub mod insert;
 pub mod mod_matrix;

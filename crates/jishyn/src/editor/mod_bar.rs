@@ -497,7 +497,8 @@ impl ModUiState {
                     | ((fx.freq_shift_keytrack.value() as u64) << 33)
                     | ((fx.freq_shift_low.value() as u64) << 34)
                     | ((fx.freq_shift_mid.value() as u64) << 35)
-                    | ((fx.freq_shift_high.value() as u64) << 36);
+                    | ((fx.freq_shift_high.value() as u64) << 36)
+                    | ((fx.talk_wah_bright.value() as u64) << 37);
                 Self::fnv1a_mix(&mut h, packed);
                 if ty == FxType::MultibandDist {
                     for mb in &fx.mb_bands {
@@ -1246,6 +1247,19 @@ pub(crate) fn mount_ui_frame_sync(cx: &mut Context, mod_ui: Arc<ModUiState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn talk_wah_bright_changes_the_frame_sync_mask() {
+        use nih_plug::prelude::{BoolParam, EnumParam};
+
+        let mut params = JishynPluginParams::default();
+        params.fx_slots[0].fx_type = EnumParam::new("Type", crate::FxTypeParam::TalkWah);
+        let off = ModUiState::compute_enabled_mask(&params);
+        params.fx_slots[0].talk_wah_bright = BoolParam::new("Talk-Wah Bright", true);
+        assert_ne!(off, ModUiState::compute_enabled_mask(&params));
+        params.fx_slots[0].talk_wah_bright = BoolParam::new("Talk-Wah Bright", false);
+        assert_eq!(off, ModUiState::compute_enabled_mask(&params));
+    }
 
     #[test]
     fn active_mod_source_filters_visible_and_editable_arc_cleanly() {

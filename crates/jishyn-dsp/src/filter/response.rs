@@ -74,6 +74,16 @@ pub fn evaluate_filter_response_db(params: &FilterParams, freq_hz: f32) -> f32 {
     let one_minus_w2 = 1.0 - w2;
 
     let mag = match params.mode {
+        FilterMode::TalkWah => {
+            return crate::fx::evaluate_talk_wah_response_db(
+                freq_hz,
+                crate::fx::talk_wah_freqs_hz(super::cutoff_hz_to_norm(fc), res, 0., 48000.),
+                0.5,
+                drive,
+                aux,
+                1,
+            );
+        }
         FilterMode::Lp | FilterMode::Bp | FilterMode::Hp | FilterMode::Notch | FilterMode::Peak => {
             let wet = if params.slope == FilterSlope::Db6
                 && !matches!(params.mode, FilterMode::Notch | FilterMode::Peak)
