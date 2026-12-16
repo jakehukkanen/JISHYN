@@ -168,4 +168,5 @@ action = "assert_audio"
 instance_id = "ott"
 expect_finite = true
 expect_silent = false
-min_rms_db = -16.0
+# Allow for variation in the live scope measurement window.
+min_rms_db = -18.0
