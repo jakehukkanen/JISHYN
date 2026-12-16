@@ -270,7 +270,13 @@ pub fn fx_slot_param_label(
             2 => "DELAY",
             _ => "MIX",
         },
-        FxType::TalkWah => ["MOUTH", "SIZE", "MIX", "SHIFT"][param_idx],
+        FxType::TalkWah => match param_idx {
+            0 => "MOUTH",
+            1 => "SIZE",
+            2 => "MIX",
+            3 => "SHIFT",
+            _ => "--",
+        },
         FxType::FreqShifter => match param_idx {
             0 => "COARSE",
             1 => "FINE",

@@ -5473,13 +5473,13 @@ mod talk_wah {
     const EQ: [f32; 4] = [0.5, 0., 0., 0.];
 
     // Measure fundamental gain and residual energy across an integer number of cycles.
-    fn probe(hz: f64, db: f64, drive: f32, bright: bool) -> (f64, f64) {
-        let mut stage = TalkWahStereo::new(SR);
+    fn probe(sr: f32, hz: f64, db: f64, drive: f32, bright: bool) -> (f64, f64) {
+        let mut stage = TalkWahStereo::new(sr);
         let amp = 10_f64.powf(db / 20.);
         let mut power = 0.;
         let mut re = 0.;
         let mut im = 0.;
-        let n = 48000;
+        let n = sr as usize;
         for i in 0..n * 2 {
             let (sin, cos) = (TAU * hz * i as f64 / n as f64).sin_cos();
             let (y, r, _) = TalkWahStereo::process_stacked(
@@ -5505,28 +5505,30 @@ mod talk_wah {
 
     #[test]
     fn peaks_notches_and_bright_tilt() {
-        let gain = |hz, bright| probe(hz, -26., 0., bright).0;
-        for (hz, expected) in [(170., 15.), (821., 8.), (2051., 3.)] {
-            let db = gain(hz, false);
-            assert!((db - expected).abs() < 0.5, "{hz} Hz: {db} dB");
+        for sr in [44_100., SR, 96_000.] {
+            let gain = |hz, bright| probe(sr, hz, -26., 0., bright).0;
+            for (hz, expected) in [(170., 15.), (821., 8.), (2051., 3.)] {
+                let db = gain(hz, false);
+                assert!((db - expected).abs() < 0.5, "{sr} Hz sample rate, {hz} Hz: {db} dB");
+            }
+            for hz in [550., 1780.] {
+                let db = gain(hz, false);
+                assert!(db < -10., "{sr} Hz sample rate, {hz} Hz: {db} dB");
+            }
+            let tilt = |hz| gain(hz, true) - gain(hz, false);
+            assert!(tilt(900.).abs() < 0.05);
+            assert!((tilt(4000.) - tilt(200.) - 26.).abs() < 0.2);
         }
-        for hz in [550., 1780.] {
-            let db = gain(hz, false);
-            assert!(db < -10., "{hz} Hz: {db} dB");
-        }
-        let tilt = |hz| gain(hz, true) - gain(hz, false);
-        assert!(tilt(900.).abs() < 0.05);
-        assert!((tilt(4000.) - tilt(200.) - 26.).abs() < 0.2);
     }
 
     #[test]
     fn linear_until_driven() {
         for hz in [200., 800.] {
-            let (quiet, q_noise) = probe(hz, -36., 0., false);
-            let (loud, l_noise) = probe(hz, -3., 0., false);
+            let (quiet, q_noise) = probe(SR, hz, -36., 0., false);
+            let (loud, l_noise) = probe(SR, hz, -3., 0., false);
             assert!((quiet - loud).abs() < 0.05);
             assert!(q_noise < 1e-4 && l_noise < 1e-4);
-            let (db, distortion) = probe(hz, -3., 1., false);
+            let (db, distortion) = probe(SR, hz, -3., 1., false);
             assert!(db.is_finite() && distortion > 0.001);
         }
     }

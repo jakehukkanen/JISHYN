@@ -112,3 +112,17 @@ pub fn build_talk_wah_fx_unit_body<L, Params, U, FScope>(
     .width(Stretch(1.0))
     .height(Auto);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn talk_wah_labels_handle_unused_slots() {
+        let label = |eq, idx| fx_slot_param_label(FxType::TalkWah, eq, false, 0, idx);
+        assert_eq!(label(false, 3), "SHIFT");
+        assert_eq!(label(false, 4), "--");
+        assert_eq!(label(false, usize::MAX), "--");
+        assert_eq!(label(true, 2), "--");
+    }
+}
