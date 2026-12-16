@@ -1,4 +1,4 @@
-//! Compact `INSERT SHAPERS` cards (`INS 1` and `INS 2`) below NOISE in the left wing.
+//! Compact `INSERT SHAPERS` cards (`INS 1` and `INS 2`) beside NOISE in the left wing.
 
 use std::sync::Arc;
 
@@ -118,7 +118,7 @@ pub(super) const INSERT_POS_ITEMS: &[(&str, InsertPosParam)] = &[
     ("        | F2", InsertPosParam::PostFilter),
 ];
 
-fn build_insert_card(
+pub(super) fn build_insert_card(
     cx: &mut Context,
     slot_idx: usize,
     slot_label: &'static str,
@@ -129,51 +129,38 @@ fn build_insert_card(
     let slot_check = insert_slot_check(slot_idx);
     let p_dim = params.clone();
 
-    HStack::new(cx, move |cx| {
-        let p_hdr = params.clone();
-        VStack::new(cx, move |cx| {
-            HStack::new(cx, |cx| {
-                LedToggleSwitch::new(
-                    cx,
-                    UiData::params,
-                    move |p| &p.routing.inserts[slot_idx].enabled,
-                    slot_label,
-                    slot_label,
-                )
-                .width(Pixels(tokens::INSERT_LED_W))
-                .height(Pixels(tokens::HEADER_STRIP_H));
+    VStack::new(cx, move |cx| {
+        LedToggleSwitch::new(
+            cx,
+            UiData::params,
+            move |p| &p.routing.inserts[slot_idx].enabled,
+            slot_label,
+            slot_label,
+        )
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::HEADER_STRIP_H));
 
-                build_enum_dropdown(
-                    cx,
-                    p_hdr.clone(),
-                    gui_context.clone(),
-                    move |p| &p.routing.inserts[slot_idx].position,
-                    INSERT_POS_ITEMS,
-                )
-                .width(Stretch(1.0))
-                .height(Pixels(tokens::HEADER_STRIP_H));
-            })
-            .col_between(Pixels(tokens::SPACE_SM))
-            .height(Pixels(tokens::HEADER_STRIP_H))
-            .width(Stretch(1.0));
+        build_sectioned_enum_dropdown(
+            cx,
+            params.clone(),
+            gui_context.clone(),
+            move |p| &p.routing.inserts[slot_idx].mode,
+            INSERT_MODE_ITEMS,
+            INSERT_MODE_ROOT_ITEMS,
+            INSERT_MODE_CATEGORIES,
+        )
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::HEADER_STRIP_H));
 
-            build_sectioned_enum_dropdown(
-                cx,
-                p_hdr,
-                gui_context,
-                move |p| &p.routing.inserts[slot_idx].mode,
-                INSERT_MODE_ITEMS,
-                INSERT_MODE_ROOT_ITEMS,
-                INSERT_MODE_CATEGORIES,
-            )
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::HEADER_STRIP_H));
-        })
-        .row_between(Pixels(tokens::SPACE_SM))
-        .child_top(Stretch(1.0))
-        .child_bottom(Stretch(1.0))
-        .height(Stretch(1.0))
-        .width(Stretch(1.0));
+        build_enum_dropdown(
+            cx,
+            params.clone(),
+            gui_context,
+            move |p| &p.routing.inserts[slot_idx].position,
+            INSERT_POS_ITEMS,
+        )
+        .width(Stretch(1.0))
+        .height(Pixels(tokens::HEADER_STRIP_H));
 
         HStack::new(cx, {
             let p_drv = params.clone();
@@ -234,8 +221,10 @@ fn build_insert_card(
                 );
             }
         })
-        .col_between(Pixels(tokens::SPACE_MD))
-        .width(Pixels(tokens::INSERT_KNOB_CLUSTER_W))
+        .col_between(Pixels(tokens::SPACE_SM))
+        .child_top(Stretch(1.0))
+        .child_bottom(Stretch(1.0))
+        .width(Stretch(1.0))
         .height(Stretch(1.0));
     })
     .class("hardware-module")
@@ -243,31 +232,9 @@ fn build_insert_card(
         "module-disabled",
         UiData::mod_ui_rev.map(move |_| !slot_check(&p_dim)),
     )
-    .col_between(Pixels(tokens::SPACE_MD))
-    .width(Stretch(1.0))
-    .height(Pixels(tokens::INSERT_CARD_H));
-}
-
-pub(super) fn build_insert_panel(
-    cx: &mut Context,
-    params: Arc<JishynPluginParams>,
-    gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
-) {
-    VStack::new(cx, move |cx| {
-        build_insert_card(
-            cx,
-            0,
-            "INS 1",
-            params.clone(),
-            gui_context.clone(),
-            mod_ui.clone(),
-        );
-        build_insert_card(cx, 1, "INS 2", params, gui_context, mod_ui);
-    })
     .row_between(Pixels(tokens::SPACE_SM))
     .width(Stretch(1.0))
-    .height(Pixels(2.0 * tokens::INSERT_CARD_H + tokens::SPACE_SM));
+    .height(Stretch(1.0));
 }
 
 #[cfg(test)]

@@ -39,11 +39,9 @@ pub const TOOLTIP_WRAP_W: f32 = 220.0;
 // Left Wing: Oscillators, Noise & Inserts
 pub const OSC_LED_W: f32 = 52.0;
 pub const OSC_SCOPE_W: f32 = 92.0;
-pub const NOISE_LEFT_COL_W: f32 = 110.0;
-pub const NOISE_CARD_H: f32 = 56.0;
-pub const INSERT_CARD_H: f32 = 56.0;
-pub const INSERT_LED_W: f32 = 48.0;
-pub const INSERT_KNOB_CLUSTER_W: f32 = 104.0;
+pub const LEFT_DOCK_H: f32 = MACROS_DOCK_H;
+pub const NOISE_CARD_W: f32 = 124.0;
+pub const NOISE_LED_W: f32 = 52.0;
 
 // Center Wing: Filters, Voice & Macros
 pub const FILTER_SECTION_H: f32 = 172.0;
