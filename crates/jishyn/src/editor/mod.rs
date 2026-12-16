@@ -23,14 +23,14 @@ use jishyn_dsp::mod_matrix::{ModMatrixSource, ModUiTelemetry};
 use jishyn_dsp::{FxEngineSwapQueue, WavetableBank};
 use nih_plug::prelude::{Editor, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
-use nih_plug_vizia::{create_vizia_editor, ViziaState, ViziaTheming};
+use nih_plug_vizia::{ViziaState, ViziaTheming, create_vizia_editor};
 
-pub(crate) use jishyn_ui::{theme, tokens, widgets, UiKitEvent, UiShellState};
+pub(crate) use jishyn_ui::{UiKitEvent, UiShellState, theme, tokens, widgets};
 
 use crate::JishynPluginParams;
 
-mod controls;
 mod context_menu;
+mod controls;
 mod filter_panel;
 mod fx_drag_overlay;
 mod fx_picker_menu;
@@ -55,20 +55,19 @@ mod scope;
 mod settings_view;
 mod voice_tab;
 
-
 use context_menu::build_mod_context_menu_overlay;
 use controls::build_center_tab_button;
-use header_bar::build_header_bar;
 use filter_panel::build_dual_filter_section;
 use fx_drag_overlay::FxDragOverlay;
 use fx_picker_menu::{
-    build_fx_overlay_menu, FxOverlayMenuKind, FxOverlayMenuState, FxPickerTarget,
+    FxOverlayMenuKind, FxOverlayMenuState, FxPickerTarget, build_fx_overlay_menu,
 };
 use fx_rack::build_three_lane_fx_rack;
+use header_bar::build_header_bar;
 use insert_panel::build_insert_panel;
 use macros_tab::build_macros_tab;
 use mod_bar::{ModSourcePill, ModUiState};
-use modseq::{build_modseq_tab, ModSeqSubTab};
+use modseq::{ModSeqSubTab, build_modseq_tab};
 use noise_panel::build_noise_panel;
 use osc_panel::build_osc_panel;
 use preset_loader::CachedDirTree;
@@ -255,8 +254,7 @@ impl UiData {
     pub(crate) fn set_preset_state(&mut self, name: String, dirty: bool) {
         let dirty = dirty && name != "INIT";
         crate::presets::set_persisted_preset_state(&self.params, &name, dirty);
-        self.current_preset_display_name =
-            crate::presets::format_preset_display_name(&name, dirty);
+        self.current_preset_display_name = crate::presets::format_preset_display_name(&name, dirty);
         self.current_preset_name = name;
     }
 
@@ -786,7 +784,6 @@ pub(crate) fn default_state() -> Arc<ViziaState> {
     ViziaState::new_with_default_scale_factor(|| (BASE_WIDTH, BASE_HEIGHT), scale)
 }
 
-
 fn build_left_wing(
     cx: &mut Context,
     bank: Arc<WavetableBank>,
@@ -806,8 +803,8 @@ fn build_left_wing(
             );
         }
 
-        // Per-voice stereo Noise generator strip below OSC 4
-        build_noise_panel(cx, params, gui_context, mod_ui);
+        build_noise_panel(cx, params.clone(), gui_context.clone(), mod_ui.clone());
+        build_insert_panel(cx, params, gui_context, mod_ui);
     })
     .row_between(Pixels(tokens::SPACE_SM))
     .width(Pixels(tokens::LEFT_WING_W))
@@ -821,15 +818,10 @@ fn build_center_wing(
     mod_ui: Arc<ModUiState>,
 ) {
     VStack::new(cx, move |cx| {
-        build_dual_filter_section(
-            cx,
-            params.clone(),
-            gui_context.clone(),
-            mod_ui.clone(),
-        );
+        build_dual_filter_section(cx, params.clone(), gui_context.clone(), mod_ui.clone());
 
-        let p_stage = params.clone();
-        let g_stage = gui_context.clone();
+        let p_stage = params;
+        let g_stage = gui_context;
         let u_stage = mod_ui.clone();
         let u_tabs = mod_ui.clone();
         VStack::new(cx, move |cx| {
@@ -876,20 +868,10 @@ fn build_center_wing(
                         );
                     }
                     BottomTab::ModSeq => {
-                        build_modseq_tab(
-                            cx,
-                            p_stage.clone(),
-                            g_stage.clone(),
-                            u_stage.clone(),
-                        );
+                        build_modseq_tab(cx, p_stage.clone(), g_stage.clone(), u_stage.clone());
                     }
                     BottomTab::Routing => {
-                        build_routing_tab(
-                            cx,
-                            p_stage.clone(),
-                            g_stage.clone(),
-                            u_stage.clone(),
-                        );
+                        build_routing_tab(cx, p_stage.clone(), g_stage.clone(), u_stage.clone());
                     }
                 }
             });
@@ -897,13 +879,6 @@ fn build_center_wing(
         .row_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))
         .height(Stretch(1.0));
-
-        build_insert_panel(
-            cx,
-            params.clone(),
-            gui_context.clone(),
-            mod_ui.clone(),
-        );
 
         build_macros_tab(cx, mod_ui);
     })
@@ -986,7 +961,8 @@ fn build_jishyn_ui_inner(
     }
     shell.install(cx);
 
-    let mod_ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue).with_conv_bank(conv_bank);
+    let mod_ui =
+        ModUiState::new(params.clone(), telemetry, fx_swap_queue).with_conv_bank(conv_bank);
     mod_ui.set_impulses_tree(crate::presets::scan_impulse_tree(
         initial_cfg.impulses_dir.as_deref(),
     ));
@@ -1001,8 +977,7 @@ fn build_jishyn_ui_inner(
     let (initial_preset_name, initial_preset_dirty) = mod_ui.sync_preset_on_editor_open();
     let initial_preset_display_name =
         crate::presets::format_preset_display_name(&initial_preset_name, initial_preset_dirty);
-    let initial_presets_tree =
-        crate::presets::scan_preset_tree(initial_cfg.presets_dir.as_deref());
+    let initial_presets_tree = crate::presets::scan_preset_tree(initial_cfg.presets_dir.as_deref());
     let initial_presets_flat = crate::presets::flatten_directory_tree(&initial_presets_tree);
     let initial_wavetables_tree =
         crate::presets::scan_wavetable_tree(initial_cfg.wavetables_dir.as_deref());
@@ -1100,43 +1075,37 @@ fn build_jishyn_ui_inner(
                 let gui_m = gui_ctx_for_ui.clone();
                 let mod_ui_m = mod_ui_for_ui.clone();
 
-                Binding::new(cx, UiData::view_mode, move |cx, mode| {
-                    match mode.get(cx) {
-                        MainViewMode::Main => {
-                            let bank_c = bank_m.clone();
-                            let params_c = params_m.clone();
-                            let gui_c = gui_m.clone();
-                            let mod_ui_c = mod_ui_m.clone();
-                            HStack::new(cx, move |cx| {
-                                build_left_wing(
-                                    cx,
-                                    bank_c,
-                                    params_c.clone(),
-                                    gui_c.clone(),
-                                    mod_ui_c.clone(),
-                                );
-                                build_center_wing(
-                                    cx,
-                                    params_c.clone(),
-                                    gui_c.clone(),
-                                    mod_ui_c.clone(),
-                                );
-                                build_right_wing(cx, params_c, gui_c, mod_ui_c);
-                            })
-                            .col_between(Pixels(tokens::SPACE_MD))
-                            .width(Stretch(1.0))
-                            .height(Stretch(1.0));
-                        }
-                        MainViewMode::Matrix => {
-                            matrix_tab::build_matrix_view(cx, mod_ui_m.clone());
-                        }
-                        MainViewMode::Settings => {
-                            settings_view::build_settings_view(
+                Binding::new(cx, UiData::view_mode, move |cx, mode| match mode.get(cx) {
+                    MainViewMode::Main => {
+                        let bank_c = bank_m.clone();
+                        let params_c = params_m.clone();
+                        let gui_c = gui_m.clone();
+                        let mod_ui_c = mod_ui_m.clone();
+                        HStack::new(cx, move |cx| {
+                            build_left_wing(
                                 cx,
-                                params_m.clone(),
-                                gui_m.clone(),
+                                bank_c,
+                                params_c.clone(),
+                                gui_c.clone(),
+                                mod_ui_c.clone(),
                             );
-                        }
+                            build_center_wing(
+                                cx,
+                                params_c.clone(),
+                                gui_c.clone(),
+                                mod_ui_c.clone(),
+                            );
+                            build_right_wing(cx, params_c, gui_c, mod_ui_c);
+                        })
+                        .col_between(Pixels(tokens::SPACE_MD))
+                        .width(Stretch(1.0))
+                        .height(Stretch(1.0));
+                    }
+                    MainViewMode::Matrix => {
+                        matrix_tab::build_matrix_view(cx, mod_ui_m.clone());
+                    }
+                    MainViewMode::Settings => {
+                        settings_view::build_settings_view(cx, params_m.clone(), gui_m.clone());
                     }
                 });
             })
@@ -1155,10 +1124,10 @@ fn build_jishyn_ui_inner(
         build_fx_overlay_menu(cx, mod_ui_fx_menu, params_fx_menu, gui_ctx_fx_menu);
         FxDragOverlay::new(cx, fx_drag_overlay_state);
         mod_drag_overlay::ModDragOverlay::new(cx, mod_ui);
-        })
-        .class("plugin-root")
-        .width(Stretch(1.0))
-        .height(Stretch(1.0));
+    })
+    .class("plugin-root")
+    .width(Stretch(1.0))
+    .height(Stretch(1.0));
 }
 
 pub(crate) fn create(
@@ -1174,31 +1143,34 @@ pub(crate) fn create(
     #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let parent_window_id_ui = parent_window_id.clone();
 
-    let editor = create_vizia_editor(editor_state, ViziaTheming::Builtin, move |cx, gui_context| {
-        #[cfg(target_os = "linux")]
-        jishyn_ui::editor_window::install_cursor(cx, &parent_window_id_ui);
-        let initial_cfg = crate::presets::JishynConfig::load();
-        let initial_scale_pct = initial_cfg.ui_scale.clamp(85, 200);
-        let initial_theme = theme::find_theme_by_name(&initial_cfg.theme);
-        build_jishyn_ui_inner(
-            cx,
-            params.clone(),
-            gui_context,
-            bank.clone(),
-            telemetry.clone(),
-            fx_swap_queue.clone(),
-            conv_bank.clone(),
-            initial_theme,
-            initial_scale_pct,
-            true,
-            #[cfg(feature = "ui-inspector")]
-            parent_window_id_ui.clone(),
-        );
-    });
+    let editor = create_vizia_editor(
+        editor_state,
+        ViziaTheming::Builtin,
+        move |cx, gui_context| {
+            #[cfg(target_os = "linux")]
+            jishyn_ui::editor_window::install_cursor(cx, &parent_window_id_ui);
+            let initial_cfg = crate::presets::JishynConfig::load();
+            let initial_scale_pct = initial_cfg.ui_scale.clamp(85, 200);
+            let initial_theme = theme::find_theme_by_name(&initial_cfg.theme);
+            build_jishyn_ui_inner(
+                cx,
+                params.clone(),
+                gui_context,
+                bank.clone(),
+                telemetry.clone(),
+                fx_swap_queue.clone(),
+                conv_bank.clone(),
+                initial_theme,
+                initial_scale_pct,
+                true,
+                #[cfg(feature = "ui-inspector")]
+                parent_window_id_ui.clone(),
+            );
+        },
+    );
 
     #[cfg(any(target_os = "linux", feature = "ui-inspector"))]
     let editor = jishyn_ui::editor_window::wrap_editor(editor, parent_window_id);
 
     editor
 }
-
