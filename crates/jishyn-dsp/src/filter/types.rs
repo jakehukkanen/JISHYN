@@ -37,6 +37,8 @@ pub enum FilterMode {
     PeakPeak = 13,
     NotchNotch = 14,
     TalkWah = 15,
+    PhaserPos = 16,
+    PhaserNeg = 17,
 }
 
 impl FilterMode {
@@ -57,8 +59,15 @@ impl FilterMode {
             13 => Self::PeakPeak,
             14 => Self::NotchNotch,
             15 => Self::TalkWah,
+            16 => Self::PhaserPos,
+            17 => Self::PhaserNeg,
             _ => Self::Lp,
         }
+    }
+
+    #[inline]
+    pub fn is_phaser(self) -> bool {
+        matches!(self, Self::PhaserPos | Self::PhaserNeg)
     }
 
     #[inline]

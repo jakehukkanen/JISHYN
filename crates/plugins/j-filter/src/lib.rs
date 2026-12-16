@@ -19,6 +19,7 @@ pub mod editor;
 pub struct JFilterParams {
     #[persist = "editor-state"]
     pub editor_state: Arc<ViziaState>,
+    pub(crate) scope_rate: jishyn_ui::scopes::ScopeSampleRate,
 
     #[id = "en"]
     pub enabled: BoolParam,
@@ -54,6 +55,7 @@ impl Default for JFilterParams {
         let eq_defs = FxSlotParams::default_eq_params_for_type(FxType::Filter);
         Self {
             editor_state: editor::default_state(),
+            scope_rate: Default::default(),
             enabled: BoolParam::new("Bypass / On", true),
             stack: IntParam::new("Stack", 1, IntRange::Linear { min: 1, max: MAX_FX_STACK as i32 }),
             mode: EnumParam::new("Mode", FilterModeParam::Lp),
@@ -127,6 +129,7 @@ impl Plugin for JFilterPlugin {
             stage.reset();
         }
         self.scope_accum.set_sample_rate(buffer_config.sample_rate);
+        self.params.scope_rate.set(buffer_config.sample_rate);
         self.scope_accum.reset();
         true
     }

@@ -245,6 +245,10 @@ pub enum FilterModeParam {
     NotchNotch,
     #[name = "Talk-Wah"]
     TalkWah,
+    #[name = "Phaser +"]
+    PhaserPos,
+    #[name = "Phaser -"]
+    PhaserNeg,
 }
 
 impl From<FilterModeParam> for FilterMode {
@@ -266,6 +270,8 @@ impl From<FilterModeParam> for FilterMode {
             FilterModeParam::PeakPeak => FilterMode::PeakPeak,
             FilterModeParam::NotchNotch => FilterMode::NotchNotch,
             FilterModeParam::TalkWah => FilterMode::TalkWah,
+            FilterModeParam::PhaserPos => FilterMode::PhaserPos,
+            FilterModeParam::PhaserNeg => FilterMode::PhaserNeg,
         }
     }
 }
@@ -281,6 +287,8 @@ pub const FX_FILTER_MODE_ITEMS: &[(&str, FilterModeParam)] = &[
     ("Daft", FilterModeParam::Daft),
     ("Comb", FilterModeParam::Comb),
     ("Talk-Wah", FilterModeParam::TalkWah),
+    ("Phaser +", FilterModeParam::PhaserPos),
+    ("Phaser -", FilterModeParam::PhaserNeg),
     ("LP + Peak", FilterModeParam::LpPeak),
     ("LP + Notch", FilterModeParam::LpNotch),
     ("HP + Peak", FilterModeParam::HpPeak),
@@ -308,6 +316,8 @@ pub const FX_FILTER_MODE_CATEGORIES: &[EnumDropdownCategory<FilterModeParam>] = 
             ("Daft", FilterModeParam::Daft),
             ("Comb", FilterModeParam::Comb),
             ("Talk-Wah", FilterModeParam::TalkWah),
+            ("Phaser +", FilterModeParam::PhaserPos),
+            ("Phaser -", FilterModeParam::PhaserNeg),
         ],
     },
     EnumDropdownCategory {
@@ -396,7 +406,7 @@ mod tests {
 
     #[test]
     fn filter_categories_complete_and_ordered() {
-        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 16);
+        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 18);
     }
 
     #[test]

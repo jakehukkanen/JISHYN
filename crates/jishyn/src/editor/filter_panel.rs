@@ -216,6 +216,7 @@ impl View for FilterResponseScope {
         paint_filter_response_curve(
             canvas,
             &dsp_params,
+            self.params.scope_rate.get(),
             inner_x,
             inner_y,
             inner_w,
@@ -237,8 +238,11 @@ impl View for FilterResponseScope {
         {
             let trace_rgb = scope_trace_rgb(rgb, &pal, enabled);
             let base_x = inner_x + filter_freq_to_norm(base_params.cutoff_hz) * inner_w;
-            let base_db =
-                jishyn_dsp::evaluate_filter_response_db(&base_params, base_params.cutoff_hz);
+            let base_db = jishyn_dsp::filter::evaluate_filter_response_db_at_rate(
+                &base_params,
+                base_params.cutoff_hz,
+                self.params.scope_rate.get(),
+            );
             let base_raw_y = filter_db_to_raw_y(base_db, inner_y, inner_h, DB_MIN, DB_MAX);
             if base_raw_y < inner_bottom - 1.0 * dpx {
                 let mut ghost = vg::Path::new();

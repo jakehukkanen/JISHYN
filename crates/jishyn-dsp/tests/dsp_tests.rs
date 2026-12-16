@@ -2155,8 +2155,8 @@ fn fx_filter_all_modes_and_macro_mod_sources() {
     };
 
     let bank = WavetableBank::new();
-    // All 15 FxType::Filter modes process cleanly with finite audible output
-    for mode_idx in 0..15 {
+    // All FxType::Filter modes process cleanly with finite audible output
+    for mode_idx in 0..=FilterMode::PhaserNeg as usize {
         let mut p = SynthParams::default();
         p.oscs[0].wt_pos = 0.75; // rich harmonics so HP/BP/Notch/Comb modes are audible
         p.fx_bus_a.slots[0] = FxSlotParams {
@@ -2535,7 +2535,7 @@ fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
                 x,
                 [0.0, 0.65, freq_norm, 1.0],
                 [fb_norm, 0.50, 0.0, 1.0],
-                poles_idx,
+                poles_idx, false,
             );
             assert!(l.is_finite() && r.is_finite());
             last = (l, r);
@@ -2570,11 +2570,11 @@ fn fx_phaser_manual_freq_at_zero_rate_and_pole_counts_and_bipolar_feedback() {
     let mut ph_tail = PhaserStereo::new(48_000.0);
     for i in 0..512 {
         let x = ((i as f32 * 440.0 / 48_000.0).fract() * 2.0 - 1.0) * 0.4;
-        ph_tail.process(x, x, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+        ph_tail.process(x, x, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5, false);
     }
     let mut tail_at_4100 = 0.0_f32;
     for s in 0..4200 {
-        let (l, r, _) = ph_tail.process(0.0, 0.0, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5);
+        let (l, r, _) = ph_tail.process(0.0, 0.0, [0.25, 0.65, 0.50, 1.0], [1.0, 0.50, 0.0, 1.0], 5, false);
         if s >= 4096 {
             tail_at_4100 = tail_at_4100.max(l.abs()).max(r.abs());
         }

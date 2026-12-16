@@ -1,5 +1,5 @@
-//! Shared `200 px` variable-height FX Unit view for `Phaser` (`58 px` scope +
-//! `18 px` `MAIN | MOD` tab bar + `20 px` `POLES` dropdown strip + equidistant `2×2` knob grid).
+//! Shared `200 px` variable-height FX Unit view for `Phaser` (`64 px` scope +
+//! `18 px` `MAIN | MOD` tab bar + `20 px` `POLES` and `INV` strip + equidistant `2×2` knob grid).
 
 use std::sync::Arc;
 
@@ -19,14 +19,15 @@ use super::simple_units::{FxSubTabHost, build_2x2_knob_grid};
 /// Parameter projection trait for the shared `Phaser` FX Unit view (with `POLES` selector).
 pub trait PhaserUnitParams<Params: 'static>: Copy + Send + Sync + 'static {
     fn enabled<'a>(&self, p: &'a Params) -> &'a BoolParam;
+    fn invert<'a>(&self, p: &'a Params) -> &'a BoolParam;
     fn poles<'a>(&self, p: &'a Params) -> &'a EnumParam<PhaserPolesParam>;
     /// `idx` in `0..4` = `MAIN` tab (`RATE`, `DEPTH`, `FREQ`, `MIX`),
     /// `4..8` = `MOD` tab (`FEEDBK`, `PHASE`, `LOW CUT`, `HIGH CUT`).
     fn param<'a>(&self, p: &'a Params, idx: usize) -> &'a FloatParam;
 }
 
-/// Shared `Phaser` FX Unit body (`58 px` scope + `18 px` `MAIN | MOD` tab bar +
-/// `20 px` `POLES` dropdown strip + constant-height `2×2` knob grid).
+/// Shared `Phaser` FX Unit body (`64 px` scope + `18 px` `MAIN | MOD` tab bar +
+/// `20 px` `POLES` and `INV` strip + constant-height `2×2` knob grid).
 #[allow(clippy::too_many_arguments)]
 pub fn build_phaser_fx_unit_body<L, R, Params, U, FScope>(
     cx: &mut Context,
@@ -56,7 +57,7 @@ pub fn build_phaser_fx_unit_body<L, R, Params, U, FScope>(
     let host_grid = tab_host;
 
     VStack::new(cx, move |cx| {
-        // 1. 58 px scope visualizer (zero on-scope controls)
+        // 1. 64 px scope visualizer (zero on-scope controls)
         FxSlotVisualizer::new(cx, scope_provider)
             .hoverable(false)
             .width(Stretch(1.0))
@@ -65,16 +66,33 @@ pub fn build_phaser_fx_unit_body<L, R, Params, U, FScope>(
         // 2. 18 px MAIN | MOD tab bar
         super::simple_units::build_fx_tabs(cx, rev_tabs, host_tabs, "MOD");
 
-        // 3. 20 px constant-height POLES dropdown strip
-        build_prefixed_enum_dropdown(
-            cx,
-            params_lens.clone(),
-            params.clone(),
-            gui_context,
-            move |p: &Arc<Params>| unit_params.poles(p),
-            PHASER_POLE_ITEMS,
-            "POLES ",
-        )
+        // 3. Fixed-height POLES and INV strip
+        let lens = params_lens.clone();
+        let strip_params = params.clone();
+        HStack::new(cx, move |cx| {
+            build_prefixed_enum_dropdown(
+                cx,
+                lens.clone(),
+                strip_params,
+                gui_context,
+                move |p: &Arc<Params>| unit_params.poles(p),
+                PHASER_POLE_ITEMS,
+                "POLES ",
+            )
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::CONTROL_H));
+
+            crate::widgets::LedToggleSwitch::new(
+                cx,
+                lens,
+                move |p: &Arc<Params>| unit_params.invert(p),
+                "INV",
+                "INV",
+            )
+            .width(Pixels(tokens::FX_UNIT_INV_W))
+            .height(Pixels(tokens::CONTROL_H));
+        })
+        .col_between(Pixels(tokens::SPACE_SM))
         .width(Stretch(1.0))
         .height(Pixels(tokens::CONTROL_H));
 

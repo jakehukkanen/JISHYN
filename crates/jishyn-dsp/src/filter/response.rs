@@ -65,6 +65,14 @@ fn evaluate_combo_band_mag(
 /// Evaluates an approximate steady-state magnitude response in dB (`-36.0` .. `+24.0` dB)
 /// for visualizing the filter curve in `FilterResponseScope`.
 pub fn evaluate_filter_response_db(params: &FilterParams, freq_hz: f32) -> f32 {
+    evaluate_filter_response_db_at_rate(params, freq_hz, 48_000.0)
+}
+
+pub fn evaluate_filter_response_db_at_rate(
+    params: &FilterParams,
+    freq_hz: f32,
+    sample_rate: f32,
+) -> f32 {
     let fc = params.cutoff_hz.clamp(20.0, 20_000.0);
     let res = params.resonance.clamp(0.0, 1.0);
     let drive = params.drive.clamp(0.0, 1.0);
@@ -74,6 +82,29 @@ pub fn evaluate_filter_response_db(params: &FilterParams, freq_hz: f32) -> f32 {
     let one_minus_w2 = 1.0 - w2;
 
     let mag = match params.mode {
+        FilterMode::PhaserPos | FilterMode::PhaserNeg => {
+            // A = ((a + z^-1)/(1 + a z^-1))^N has unit magnitude.
+            // Feedback includes one sample of delay and the saturator's small-signal gain.
+            let sr = sample_rate.max(1000.);
+            let a = super::phaser_coeff(fc.min(sr * 0.47), sr);
+            let omega = 2.0 * PI * freq_hz / sr;
+            let (s, c) = omega.sin_cos();
+            let phase = params.slope.phaser_stages() as f32
+                * ((-s).atan2(a + c) + (a * s).atan2(1.0 + a * c));
+            let fb = res * 0.90 * 0.85 * 1.15;
+            let (ls, lc) = (phase - omega).sin_cos();
+            let (re, im) = (1.0 - fb * lc, -fb * ls);
+            // H = dry + wet * (1 ± A / (1 - fb z^-1 A))
+            let wet = 0.5 * aux * (1.0 + 3.0 * drive);
+            let direct = 1.0 - aux + wet;
+            let signed = if params.mode == FilterMode::PhaserNeg {
+                -wet
+            } else {
+                wet
+            };
+            let (ps, pc) = phase.sin_cos();
+            (direct * re + signed * pc).hypot(direct * im + signed * ps) / re.hypot(im)
+        }
         FilterMode::TalkWah => {
             return crate::fx::evaluate_talk_wah_response_db(
                 freq_hz,

@@ -422,6 +422,31 @@ impl ChorusStereo {
     }
 }
 
+#[inline]
+pub(crate) fn phaser_coeff(fc: f32, sr: f32) -> f32 {
+    let t = (std::f32::consts::PI * fc / sr).clamp(0.005, 1.4).tan();
+    (t - 1.0) / (t + 1.0)
+}
+
+#[inline]
+pub(crate) fn phaser_sample(
+    x: f32,
+    a: f32,
+    fb_gain: f32,
+    stages: &mut [f32],
+    feedback: &mut f32,
+    invert: bool,
+) -> f32 {
+    let mut u = flush_denormal(x + fb_gain * *feedback);
+    for z in stages {
+        let y = a * u + *z;
+        *z = flush_denormal(u - a * y);
+        u = y;
+    }
+    *feedback = flush_denormal(fast_tanh(u * 0.85) * 1.15);
+    if invert { 0.5 * (x - u) } else { 0.5 * (x + u) }
+}
+
 /// Selectable-pole (`2..=16`) stereo all-pass Phaser with manual center `FREQ`, `0.00 Hz` rate stop,
 /// bipolar resonant feedback, stereo LFO phase offset, and wet `LOW CUT` / `HIGH CUT`.
 pub struct PhaserStereo {
@@ -472,6 +497,7 @@ impl PhaserStereo {
         p: [f32; 4],
         eq: [f32; 4],
         poles_idx: usize,
+        invert: bool,
     ) -> (f32, f32, f32) {
         if track_idle(&mut self.idle_samples, in_l, in_r) && !self.dirty {
             return (0.0, 0.0, 0.0);
@@ -503,22 +529,21 @@ impl PhaserStereo {
         let sr = self.sample_rate;
         let fc_to_ap = |lfo_bipolar: f32| -> f32 {
             let fc = (center_hz * 2.0_f32.powf(lfo_bipolar * depth * 3.5)).clamp(20.0, sr * 0.42);
-            let t = (std::f32::consts::PI * fc / sr).clamp(0.005, 1.4).tan();
-            (t - 1.0) / (t + 1.0)
+            phaser_coeff(fc, sr)
         };
         let coeffs = [fc_to_ap(lfo_l), fc_to_ap(lfo_r)];
 
         let mut phased = [0.0_f32; 2];
         for (ch, &x) in [in_l, in_r].iter().enumerate() {
             let a = coeffs[ch];
-            let mut u = flush_denormal(x + fb_gain * self.fb_state[ch]);
-            for z in self.ap_z[ch].iter_mut().take(poles) {
-                let y = a * u + *z;
-                *z = flush_denormal(u - a * y);
-                u = y;
-            }
-            self.fb_state[ch] = flush_denormal(fast_tanh(u * 0.85) * 1.15);
-            phased[ch] = 0.5 * (x + u);
+            phased[ch] = phaser_sample(
+                x,
+                a,
+                fb_gain,
+                &mut self.ap_z[ch][..poles],
+                &mut self.fb_state[ch],
+                invert,
+            );
         }
 
         let (wet_l, wet_r) = self.eq.process(phased[0], phased[1], eq[2], eq[3]);

@@ -1,0 +1,88 @@
+name = "j_phaser_smoke"
+description = "J-Phaser keeps POLES and INV on both tabs and preserves polarity across tab changes."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-phaser.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 358
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:POLES"
+expect_visible = true
+
+[[steps]]
+action = "assert_param"
+param_id = "104433" # inv
+expected = 0.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:INV[0]"
+button = "left"
+
+[[steps]]
+action = "ui_click"
+selector = "text:MOD[0]"
+button = "left"
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -26.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "104433"
+expected = 1.0
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 358
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:INV[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "104433"
+expected = 0.0

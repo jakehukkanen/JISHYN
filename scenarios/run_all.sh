@@ -21,6 +21,7 @@ else
         "scenarios/j_tuberes_smoke.toml"
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_talkwah_smoke.toml"
+        "scenarios/j_phaser_smoke.toml"
         "scenarios/j_convolution_smoke.toml"
         "scenarios/preset_name_dirty.toml"
         "scenarios/preset_rapid_switch_robustness.toml"

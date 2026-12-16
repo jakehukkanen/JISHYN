@@ -2,7 +2,7 @@
 
 use jishyn_dsp::{
     FxRackState, FxType, evaluate_diopser_ripple, evaluate_tube_res_scope_response,
-    filter_response_db_from_slot, tube_res_lfo_rate_hz,
+    tube_res_lfo_rate_hz,
 };
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
@@ -114,18 +114,19 @@ pub fn paint_filter_scope(
         f.ih,
         DB_MIN,
         DB_MAX,
-        72,
+        if snap.filter_mode.is_phaser() { 512 } else { 72 },
         dpx,
         1.6 * dpx,
         fx_accent_rgb(FxType::Filter),
         pal,
         |freq_hz| {
-            filter_response_db_from_slot(
+            jishyn_dsp::fx::filter_response_db_from_slot_at_rate(
                 snap.filter_mode,
                 snap.filter_slope,
                 snap.eff_p,
                 snap.eff_eq[0],
                 freq_hz,
+                snap.sample_rate,
             )
         },
     );

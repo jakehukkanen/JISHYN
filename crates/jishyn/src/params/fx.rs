@@ -349,6 +349,8 @@ pub struct FxSlotPluginParams {
     pub diopser_stages: EnumParam<DiopserStagesParam>,
     #[id = "fx_ph_poles"]
     pub phaser_poles: EnumParam<PhaserPolesParam>,
+    #[id = "fx_ph_inv"]
+    pub phaser_invert: BoolParam,
     #[id = "fx_tr_flt"]
     pub tube_res_filter_enabled: BoolParam,
     #[id = "fx_tr_dirty"]
@@ -417,6 +419,7 @@ impl FxSlotPluginParams {
             filter_mode: EnumParam::new("Filter Mode", FilterModeParam::Lp),
             filter_slope: EnumParam::new("Filter Slope", FxFilterSlopeParam::Db12),
             diopser_stages: EnumParam::new("Dispersion Stages", DiopserStagesParam::S32),
+            phaser_invert: BoolParam::new("Phaser Invert", false),
             phaser_poles: EnumParam::new("Phaser Poles", PhaserPolesParam::P6),
             tube_res_filter_enabled: BoolParam::new("Tube Res. Filter", init.tube_res_filter_enabled),
             tube_res_dirty_lfo: BoolParam::new("Tube Res. Dirty LFO", init.tube_res_dirty_lfo),
@@ -495,6 +498,7 @@ impl FxSlotPluginParams {
             filter_mode: self.filter_mode.value().into(),
             filter_slope: self.filter_slope.value().into(),
             diopser_stages: self.diopser_stages.value().to_index(),
+            phaser_invert: self.phaser_invert.value(),
             phaser_poles: self.phaser_poles.value().to_index(),
             tube_res_filter_enabled: self.tube_res_filter_enabled.value(),
             tube_res_dirty_lfo: self.tube_res_dirty_lfo.value(),

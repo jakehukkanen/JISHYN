@@ -502,7 +502,8 @@ impl ModUiState {
                     | ((fx.freq_shift_low.value() as u64) << 34)
                     | ((fx.freq_shift_mid.value() as u64) << 35)
                     | ((fx.freq_shift_high.value() as u64) << 36)
-                    | ((fx.talk_wah_bright.value() as u64) << 37);
+                    | ((fx.talk_wah_bright.value() as u64) << 37)
+                    | ((fx.phaser_invert.value() as u64) << 38);
                 Self::fnv1a_mix(&mut h, packed);
                 if ty == FxType::MultibandDist {
                     for mb in &fx.mb_bands {

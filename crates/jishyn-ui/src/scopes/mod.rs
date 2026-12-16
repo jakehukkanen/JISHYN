@@ -268,6 +268,7 @@ pub fn paint_filter_freq_grid(
 pub fn paint_filter_response_curve(
     canvas: &mut Canvas,
     params: &jishyn_dsp::FilterParams,
+    sample_rate: f32,
     ix: f32,
     iy: f32,
     iw: f32,
@@ -302,12 +303,18 @@ pub fn paint_filter_response_curve(
         ih,
         db_min,
         db_max,
-        if markers.len() > 1 { 512 } else { pts },
+        if markers.len() > 1 || params.mode.is_phaser() {
+            512
+        } else {
+            pts
+        },
         dpx,
         stroke_w,
         rgb,
         pal,
-        |freq_hz| jishyn_dsp::evaluate_filter_response_db(params, freq_hz),
+        |freq_hz| {
+            jishyn_dsp::filter::evaluate_filter_response_db_at_rate(params, freq_hz, sample_rate)
+        },
     );
 }
 
@@ -655,5 +662,25 @@ impl View for MasterMeter {
                 canvas.fill_path(&cap, &vg::Paint::color(cap_col));
             }
         }
+    }
+}
+
+/// Host sample rate for digital response curves, independent of persisted controls.
+pub struct ScopeSampleRate(std::sync::atomic::AtomicU32);
+
+impl Default for ScopeSampleRate {
+    fn default() -> Self {
+        Self(std::sync::atomic::AtomicU32::new(48_000_f32.to_bits()))
+    }
+}
+
+impl ScopeSampleRate {
+    pub fn set(&self, rate: f32) {
+        self.0
+            .store(rate.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(std::sync::atomic::Ordering::Relaxed))
     }
 }
