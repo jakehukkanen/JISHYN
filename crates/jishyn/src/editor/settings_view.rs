@@ -41,7 +41,8 @@ pub(super) fn build_settings_view(
         })
         .col_between(Pixels(tokens::SPACE_LG))
         .width(Stretch(1.0))
-        .height(Pixels(310.0));
+        // Five display rows, including the header scopes preference.
+        .height(Pixels(350.0));
         settings_card(cx, "FILE DIRECTORIES", PATH_NOTE, true, directory_settings);
     })
     .row_between(Pixels(tokens::SPACE_LG))
@@ -333,11 +334,13 @@ fn action(
         move |cx| cx.emit(event()),
         |cx| {
             bold_label(cx, label, "preset-btn-label")
+                .width(Stretch(1.))
+                .height(Stretch(1.))
                 .child_space(Stretch(1.0))
                 .hoverable(false)
         },
     )
-    .class("preset-btn")
+    .class("directory-action")
     .width(Pixels(width))
     .height(Pixels(DIR_H));
     #[cfg(feature = "ui-inspector")]

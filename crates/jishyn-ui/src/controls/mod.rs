@@ -74,6 +74,16 @@ where
             .width(Stretch(1.0))
             .height(Stretch(1.0));
         }
+        // Equal stretch widths can round up by a device pixel. Paint the
+        // frame last so even a rounded-up final tab cannot cover the edge.
+        Element::new(cx)
+            .class("seg-tab-frame")
+            .position_type(PositionType::SelfDirected)
+            .left(Pixels(0.0))
+            .top(Pixels(0.0))
+            .width(Percentage(100.0))
+            .height(Percentage(100.0))
+            .hoverable(false);
     })
     .class("seg-tab-bar")
     .col_between(Pixels(0.0))
@@ -178,17 +188,11 @@ pub fn build_knob_cell_with_readout<L, Params, P, FMap>(
             .height(Pixels(tokens::KNOB_TITLE_COMPACT_H))
             .child_space(Stretch(1.0));
 
-        build_rotary_knob_with_opt_mod(
-            cx,
-            params.clone(),
-            params_to_param,
-            bipolar,
-            None,
-        )
-        .width(Pixels(knob_sz))
-        .height(Pixels(knob_sz))
-        .left(Stretch(1.0))
-        .right(Stretch(1.0));
+        build_rotary_knob_with_opt_mod(cx, params.clone(), params_to_param, bipolar, None)
+            .width(Pixels(knob_sz))
+            .height(Pixels(knob_sz))
+            .left(Stretch(1.0))
+            .right(Stretch(1.0));
 
         build_param_readout_box(cx, params, params_to_param)
             .width(Pixels(cell_w - tokens::CARD_PAD))
@@ -347,15 +351,7 @@ pub fn build_flex_knob_cell_mod<L, Params, P, FMap>(
     FMap: Fn(&Params) -> &P + Copy + 'static,
 {
     knob_cell_frame(cx, title, Stretch(1.0), knob_sz, move |cx| {
-        RotaryKnob::new_with_mod(
-            cx,
-            params,
-            params_to_param,
-            bipolar,
-            dest,
-            mod_ui,
-            tab_tag,
-        )
+        RotaryKnob::new_with_mod(cx, params, params_to_param, bipolar, dest, mod_ui, tab_tag)
     });
 }
 
@@ -381,16 +377,8 @@ pub fn build_flex_knob_cell_mod_dim<L, Params, DimParams, P, FMap, FDim>(
     FDim: Fn(&DimParams) -> bool + Send + Sync + 'static,
 {
     knob_cell_frame(cx, title, Stretch(1.0), knob_sz, move |cx| {
-        RotaryKnob::new_with_mod(
-            cx,
-            params,
-            params_to_param,
-            bipolar,
-            dest,
-            mod_ui,
-            tab_tag,
-        )
-        .enabled_by(dim_params, dim_check)
+        RotaryKnob::new_with_mod(cx, params, params_to_param, bipolar, dest, mod_ui, tab_tag)
+            .enabled_by(dim_params, dim_check)
     });
 }
 
@@ -455,17 +443,9 @@ pub fn build_flex_knob_cell_mod_dim_tooltip<L, Params, DimParams, P, FMap, FDim,
     FTt: Fn(&DimParams) -> String + Send + Sync + 'static,
 {
     knob_cell_frame(cx, title, Stretch(1.0), knob_sz, move |cx| {
-        RotaryKnob::new_with_mod(
-            cx,
-            params,
-            params_to_param,
-            bipolar,
-            dest,
-            mod_ui,
-            tab_tag,
-        )
-        .enabled_by(dim_params.clone(), dim_check)
-        .disabled_tooltip(dim_params, tooltip_fmt)
+        RotaryKnob::new_with_mod(cx, params, params_to_param, bipolar, dest, mod_ui, tab_tag)
+            .enabled_by(dim_params.clone(), dim_check)
+            .disabled_tooltip(dim_params, tooltip_fmt)
     });
 }
 
@@ -660,14 +640,7 @@ where
         .width(Stretch(2.008))
         .height(Stretch(1.0));
         ParamStepPill::new_inline_with_mod_menu(
-            cx,
-            params,
-            hz_map,
-            200,
-            "HZ",
-            hz_dest,
-            mod_ui,
-            tab_tag,
+            cx, params, hz_map, 200, "HZ", hz_dest, mod_ui, tab_tag,
         )
         .class("stk-pill")
         .width(Stretch(1.0))

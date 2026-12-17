@@ -1,9 +1,9 @@
 use nih_plug::prelude::Param;
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
+use nih_plug_vizia::widgets::RawParamEvent;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 use nih_plug_vizia::widgets::util::ModifiersExt;
-use nih_plug_vizia::widgets::RawParamEvent;
 
 use crate::controls::bold_label;
 use crate::shell::UiKitEvent;
@@ -20,10 +20,14 @@ pub struct LedToggleSwitch {
     on_label: &'static str,
     centered_led: bool,
     hovered: bool,
+    parent_dimmed: Option<Box<dyn Fn() -> bool>>,
     on_cmd_click: Option<Box<dyn Fn(&mut EventContext) + Send + Sync>>,
 }
 
 pub trait LedToggleSwitchExt {
+    /// Dim a child switch without disabling hit testing or changing its parameter.
+    fn dimmed_when(self, check: impl Fn() -> bool + 'static) -> Self;
+
     /// Overrides `Cmd/Ctrl + Left-Click` on this switch (instead of resetting to default).
     fn on_cmd_click<F>(self, cb: F) -> Self
     where
@@ -31,6 +35,10 @@ pub trait LedToggleSwitchExt {
 }
 
 impl LedToggleSwitchExt for Handle<'_, LedToggleSwitch> {
+    fn dimmed_when(self, check: impl Fn() -> bool + 'static) -> Self {
+        self.modify(move |sw| sw.parent_dimmed = Some(Box::new(check)))
+    }
+
     fn on_cmd_click<F>(self, cb: F) -> Self
     where
         F: Fn(&mut EventContext) + Send + Sync + 'static,
@@ -67,19 +75,21 @@ impl LedToggleSwitch {
             on_label,
             centered_led,
             hovered: false,
+            parent_dimmed: None,
             on_cmd_click: None,
         }
         .build(cx, move |cx| {
             if centered_led {
                 return;
             }
-            let text_lens = ParamWidgetBase::make_lens(text_params, params_to_param, move |param| {
-                if param.modulated_normalized_value() >= 0.5 {
-                    on_label
-                } else {
-                    off_label
-                }
-            });
+            let text_lens =
+                ParamWidgetBase::make_lens(text_params, params_to_param, move |param| {
+                    if param.modulated_normalized_value() >= 0.5 {
+                        on_label
+                    } else {
+                        off_label
+                    }
+                });
             HStack::new(cx, move |cx| {
                 Element::new(cx)
                     .width(Pixels(9.0))
@@ -88,7 +98,7 @@ impl LedToggleSwitch {
                 bold_label(cx, text_lens, "switch-label")
                     .width(Auto)
                     .height(Stretch(1.0))
-                    .top(Pixels(2.0))
+                    .top(Pixels(1.0))
                     .bottom(Pixels(0.0))
                     .child_top(Stretch(1.0))
                     .child_bottom(Stretch(1.0))
@@ -191,6 +201,7 @@ impl View for LedToggleSwitch {
         let dpx = cx.scale_factor();
         let pal = theme::current_palette(cx);
         let is_on = self.param_base.modulated_normalized_value() >= 0.5;
+        let dimmed = !is_on || self.parent_dimmed.as_ref().is_some_and(|check| check());
         let (ar, ag, ab) = pal.accent_rgb();
 
         let r = 3.0 * dpx;
@@ -199,6 +210,8 @@ impl View for LedToggleSwitch {
 
         let housing_color = if self.hovered {
             theme::vg_color(&pal.surface_mid, 255)
+        } else if dimmed {
+            theme::vg_color(&pal.border_dark, 255)
         } else {
             theme::vg_color(&pal.surface_dark, 255)
         };
@@ -206,6 +219,8 @@ impl View for LedToggleSwitch {
 
         let mut border = vg::Paint::color(if self.hovered {
             theme::vg_color(&pal.accent_primary, 255)
+        } else if dimmed {
+            theme::vg_color(&pal.panel_bg, 255)
         } else {
             theme::vg_color(&pal.border_light, 255)
         });
@@ -220,7 +235,7 @@ impl View for LedToggleSwitch {
         let led_y = bounds.y + bounds.h * 0.5;
         let led_r = 2.8 * dpx;
 
-        if is_on {
+        if is_on && !dimmed {
             let mut glow = vg::Path::new();
             glow.circle(led_x, led_y, led_r * 1.9);
             let glow_paint = vg::Paint::radial_gradient(
@@ -237,9 +252,9 @@ impl View for LedToggleSwitch {
         let mut lamp = vg::Path::new();
         lamp.circle(led_x, led_y, led_r);
         let lamp_color = if is_on {
-            vg::Color::rgb(ar, ag, ab)
+            vg::Color::rgba(ar, ag, ab, if dimmed { 90 } else { 255 })
         } else {
-            theme::vg_color(&pal.border_dark, 255)
+            theme::vg_color(&pal.panel_bg, 255)
         };
         canvas.fill_path(&lamp, &vg::Paint::color(lamp_color));
     }

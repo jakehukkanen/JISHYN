@@ -1,5 +1,5 @@
 name = "jishyn_ui_lint_scale"
-description = "Verifies zero-token Tier 1 layout linting (assert_ui_lint_clean) at both 100% and 150% HiDPI scales."
+description = "Verifies zero-token Tier 1 layout linting (assert_ui_lint_clean) at 100%, 133% and 150% HiDPI scales."
 
 [[steps]]
 action = "load_plugin"
@@ -32,6 +32,61 @@ fail_on_warnings = true
 [[steps]]
 action = "close_gui"
 instance_id = "jishyn_100"
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+instance_id = "jishyn_133"
+
+[[steps]]
+action = "open_gui"
+instance_id = "jishyn_133"
+scale = 1.33
+
+[[steps]]
+action = "step"
+instance_id = "jishyn_133"
+ms = 1500.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+instance_id = "jishyn_133"
+width = 2085
+height = 1173
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn_133"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn_133"
+selector = "id:view_settings_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn_133"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn_133"
+selector = "id:settings_rescan_dirs_btn"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn_133"
+fail_on_warnings = true
+
+[[steps]]
+action = "close_gui"
+instance_id = "jishyn_133"
 
 [[steps]]
 action = "load_plugin"
