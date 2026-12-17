@@ -72,7 +72,10 @@ fn build_source_send_column<FB, FD>(
                     DirectRouteParam::BusA => "Bus A",
                     DirectRouteParam::BusB => "Bus B",
                     DirectRouteParam::Sub => "Bus C",
-                    DirectRouteParam::DirectOut => "Direct Out",
+                    DirectRouteParam::DirectOut => {
+                        return "Direct -> Direct Out (skips Filters, Inserts & FX Rack)"
+                            .to_owned();
+                    }
                     DirectRouteParam::Off => "Filters",
                 };
                 format!("Direct -> {target} (skips Filters & Inserts)")
