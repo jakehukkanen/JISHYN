@@ -3,7 +3,7 @@ use super::controls::{bold_label, build_flex_knob_cell_mod_dim, build_knob_cell}
 use super::mod_bar::{ModUiState, bottom_tab_tag};
 use super::noise_panel::noise_is_enabled;
 use super::osc_panel::osc_enabled_fn;
-use super::widgets::LedToggleSwitch;
+use super::widgets::{LedToggleSwitch, LedToggleSwitchExt};
 use super::{BottomTab, UiData, tokens};
 use crate::JishynPluginParams;
 use jishyn_dsp::mod_matrix::ModDestination;
@@ -58,6 +58,7 @@ pub(super) fn build_voice_tab(
                         enabled,
                     );
                     let dim = p.clone();
+                    let source = p.clone();
                     LedToggleSwitch::new(
                         cx,
                         UiData::params,
@@ -71,6 +72,7 @@ pub(super) fn build_voice_tab(
                         "KEY TRACK",
                         "KEY TRACK",
                     )
+                    .dimmed_when(move || !enabled(&source))
                     .width(Pixels(tokens::VOICE_KT_W))
                     .height(Pixels(tokens::CONTROL_H))
                     .opacity(

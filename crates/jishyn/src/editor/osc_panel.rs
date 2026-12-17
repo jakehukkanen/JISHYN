@@ -763,6 +763,7 @@ fn build_osc_uni_tab(
             )
             .height(Pixels(tokens::CONTROL_H));
 
+            let range_parent = p_rng_dim.clone();
             LedToggleSwitch::new(
                 cx,
                 UiData::params,
@@ -770,6 +771,7 @@ fn build_osc_uni_tab(
                 "1 st",
                 "24 st",
             )
+            .dimmed_when(move || !osc_uni_check(&range_parent))
             .opacity(UiData::mod_ui_rev.map(
                 move |_| {
                     if osc_uni_check(&p_rng_dim) { 1.0 } else { 0.45 }
@@ -778,6 +780,7 @@ fn build_osc_uni_tab(
             .width(Stretch(54.0))
             .height(Pixels(tokens::CONTROL_H));
 
+            let random_parent = p_rnd_dim.clone();
             LedToggleSwitch::new(
                 cx,
                 UiData::params,
@@ -785,6 +788,7 @@ fn build_osc_uni_tab(
                 "RAND",
                 "RAND",
             )
+            .dimmed_when(move || !osc_uni_check(&random_parent))
             .opacity(UiData::mod_ui_rev.map(
                 move |_| {
                     if osc_uni_check(&p_rnd_dim) { 1.0 } else { 0.45 }
