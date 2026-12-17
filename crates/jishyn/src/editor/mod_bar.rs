@@ -588,8 +588,13 @@ impl ModUiState {
     }
 
     #[inline]
+    pub fn is_modseq_bottom_tab_active(&self) -> bool {
+        self.active_bottom_tab.load(Ordering::Relaxed) == bottom_tab_tag(BottomTab::ModSeq)
+    }
+
+    #[inline]
     pub fn is_source_tab_active(&self, src: ModMatrixSource) -> bool {
-        if self.active_bottom_tab.load(Ordering::Relaxed) != bottom_tab_tag(BottomTab::ModSeq) {
+        if !self.is_modseq_bottom_tab_active() {
             return false;
         }
         let code = self.active_modseq_subtab.load(Ordering::Relaxed);

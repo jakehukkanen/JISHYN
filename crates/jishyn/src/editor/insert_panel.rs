@@ -9,7 +9,7 @@ use nih_plug_vizia::vizia::prelude::*;
 
 use super::UiData;
 use super::controls::{
-    EnumDropdownCategory, build_flex_knob_cell_mod_dim, build_sectioned_enum_dropdown,
+    EnumDropdownCategory, build_categorized_enum_dropdown, build_flex_knob_cell_mod_dim,
 };
 use super::mod_bar::ModUiState;
 use super::tokens;
@@ -135,7 +135,7 @@ pub(super) fn build_insert_card(
             .width(Pixels(tokens::DOCK_LED_W))
             .height(Pixels(tokens::HEADER_STRIP_H));
 
-            build_sectioned_enum_dropdown(
+            build_categorized_enum_dropdown(
                 cx,
                 p_hdr,
                 gui_context,

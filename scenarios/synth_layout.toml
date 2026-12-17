@@ -102,8 +102,8 @@ fail_on_warnings = true
 
 [[steps]]
 action = "mouse_move"
-x = 865
-y = 404
+x = 432
+y = 555
 
 [[steps]]
 action = "step"
@@ -131,8 +131,8 @@ expected = 4.0
 
 [[steps]]
 action = "mouse_move"
-x = 495
-y = 668
+x = 498
+y = 663
 
 [[steps]]
 action = "step"

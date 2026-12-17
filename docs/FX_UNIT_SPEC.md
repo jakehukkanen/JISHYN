@@ -39,7 +39,7 @@ Workstations outside the rack use `ExpandedStandaloneHeaderSpec` and `build_expa
 
 ## 4. Equidistant `2×2` Knob Grid (and `2×1` Rows)
 - Use `KNOB_FX_UNIT_2X2 = 46.0 px` knobs (`FX_UNIT_KNOB_ROW_2X2_H = 64.0 px` per row).
-- Add `.class("fx-unit-2x2")` to the knob grid container so `.fx-full-card .fx-unit-2x2 .knob-title` renders at `9.5 pt` inside `height(Pixels(tokens::KNOB_TITLE_H))` (`14.0 px`) with `.row_between(Pixels(tokens::SPACE_XS))` (`2.0 px`).
+- Add `.class("fx-unit-2x2")` to the knob grid container so `.fx-full-card .fx-unit-2x2 .knob-title` renders at `9.5 pt` inside `height(Pixels(tokens::KNOB_TITLE_H))` (`15.0 px`) with `.row_between(Pixels(tokens::SPACE_XS))` (`2.0 px`).
 - On each 2-knob `HStack` row:
   - `.col_between(Pixels(0.0))`
   - `.child_left(Pixels(tokens::FX_UNIT_2X2_INSET_X))` (`27.0 px`)

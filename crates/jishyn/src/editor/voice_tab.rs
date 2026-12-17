@@ -18,8 +18,8 @@ pub(super) fn build_voice_tab(
     mod_ui: Arc<ModUiState>,
 ) {
     let tag = bottom_tab_tag(BottomTab::VoiceEnv);
-    HStack::new(cx, move |cx| {
-        VStack::new(cx, move |cx| {
+    VStack::new(cx, move |cx| {
+        HStack::new(cx, move |cx| {
             for (idx, title) in SOURCES.into_iter().enumerate() {
                 let noise = idx == 4;
                 let enabled = if noise {
@@ -29,10 +29,12 @@ pub(super) fn build_voice_tab(
                 };
                 let p = params.clone();
                 let u = mod_ui.clone();
-                HStack::new(cx, move |cx| {
+                VStack::new(cx, move |cx| {
                     bold_label(cx, title, "module-title")
-                        .width(Pixels(tokens::VOICE_COL_MODE_W))
-                        .height(Pixels(tokens::CONTROL_H))
+                        .width(Stretch(1.))
+                        .height(Pixels(tokens::HEADER_STRIP_H))
+                        .top(Pixels(0.0))
+                        .bottom(Pixels(0.0))
                         .child_space(Stretch(1.));
                     build_flex_knob_cell_mod_dim(
                         cx,
@@ -46,7 +48,7 @@ pub(super) fn build_voice_tab(
                         },
                         "PAN",
                         true,
-                        tokens::KNOB_SOURCE,
+                        tokens::KNOB_PANEL,
                         if noise {
                             ModDestination::NoisePan
                         } else {
@@ -73,7 +75,7 @@ pub(super) fn build_voice_tab(
                         "KEY TRACK",
                     )
                     .dimmed_when(move || !enabled(&source))
-                    .width(Pixels(tokens::VOICE_KT_W))
+                    .width(Stretch(1.))
                     .height(Pixels(tokens::CONTROL_H))
                     .opacity(
                         UiData::mod_ui_rev.map(move |_| if enabled(&dim) { 1.0 } else { 0.45 }),
@@ -85,30 +87,32 @@ pub(super) fn build_voice_tab(
                             |p| &p.noise.stereo,
                             "STEREO",
                             false,
-                            tokens::KNOB_SOURCE,
+                            tokens::KNOB_PANEL,
                             ModDestination::NoiseStereo,
                             u,
                             tag,
                             p,
                             noise_is_enabled,
                         );
-                    } else {
-                        Element::new(cx).width(Stretch(1.));
                     }
                 })
-                .child_top(Stretch(1.))
+                .row_between(Pixels(tokens::SPACE_LG))
+                .child_top(Pixels(tokens::SPACE_MD))
                 .child_bottom(Stretch(1.))
+                .child_left(Pixels(tokens::SPACE_XS))
+                .child_right(Pixels(tokens::SPACE_XS))
                 .width(Stretch(1.))
                 .height(Stretch(1.));
             }
         })
+        .col_between(Pixels(tokens::SPACE_SM))
         .width(Stretch(1.))
         .height(Stretch(1.));
         Element::new(cx)
             .class("route-divider")
-            .width(Pixels(tokens::DIVIDER_H))
-            .height(Stretch(1.));
-        VStack::new(cx, |cx| {
+            .width(Stretch(1.))
+            .height(Pixels(tokens::DIVIDER_H));
+        HStack::new(cx, |cx| {
             for (idx, title) in ["F1 KT", "F2 KT"].into_iter().enumerate() {
                 build_knob_cell(
                     cx,
@@ -117,17 +121,20 @@ pub(super) fn build_voice_tab(
                     title,
                     false,
                     tokens::KNOB_PANEL,
-                    tokens::VOICE_FLT_KT_CELL_W,
+                    tokens::VOICE_FLT_KT_STRIP_CELL_W,
                 );
             }
         })
-        .child_space(Stretch(1.))
-        .row_between(Stretch(1.))
-        .width(Pixels(tokens::VOICE_COL_MODE_W))
-        .height(Stretch(1.));
+        .col_between(Pixels(tokens::VOICE_FLT_KT_GAP))
+        .child_left(Stretch(1.))
+        .child_right(Stretch(1.))
+        .child_top(Pixels(tokens::SPACE_SM))
+        .child_bottom(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.))
+        .height(Auto);
     })
     .class("hardware-module")
-    .col_between(Pixels(tokens::SPACE_MD))
+    .row_between(Pixels(tokens::SPACE_SM))
     .width(Stretch(1.))
     .height(Stretch(1.));
 }

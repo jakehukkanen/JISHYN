@@ -176,7 +176,9 @@ impl View for ModSourcePill {
         let pal = theme::current_palette(cx);
         let (r, g, b) = theme::mod_source_rgb(&pal, self.source);
         let is_dragging = self.mod_ui.dragging_source() == self.source;
-        let is_arc_active = self.mod_ui.active_mod_source() == self.source;
+        let is_mod_tab_pill = Self::subtab_for_source(self.source).is_some();
+        let is_arc_active = self.mod_ui.active_mod_source() == self.source
+            && (!is_mod_tab_pill || self.mod_ui.is_modseq_bottom_tab_active());
         let is_active_tab = self.mod_ui.is_source_tab_active(self.source);
         let is_hovered = self.hovered;
         let level = self

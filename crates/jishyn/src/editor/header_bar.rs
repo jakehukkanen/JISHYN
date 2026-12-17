@@ -194,59 +194,6 @@ pub(super) fn build_header_bar(
 
         Element::new(cx).width(Stretch(1.0));
 
-        let u = mod_ui.clone();
-        HStack::new(cx, move |cx| {
-            controls::build_bool_dropdown(
-                cx,
-                u.params.clone(),
-                gui,
-                |p| &p.mono_legato,
-                "POLY",
-                "MONO",
-            )
-            .width(Pixels(tokens::VOICE_COL_MPE_W))
-            .height(Pixels(tokens::CONTROL_H));
-            bold_label(cx, "GLIDE", "knob-title")
-                .width(Auto)
-                .height(Pixels(tokens::CONTROL_H))
-                .child_space(Stretch(1.));
-            RotaryKnob::new_with_mod(
-                cx,
-                UiData::params,
-                |p| &p.glide_ms,
-                false,
-                ModDestination::GlideMs,
-                u,
-                0,
-            )
-            .width(Pixels(tokens::KNOB_HEADER))
-            .height(Pixels(tokens::KNOB_HEADER));
-            controls::build_flex_pill_cell(
-                cx,
-                UiData::params,
-                |p| &p.pitch_bend_range,
-                "PB RANGE",
-                24,
-            );
-            LedToggleSwitch::new(cx, UiData::params, |p| &p.mpe_enabled, "MPE", "MPE")
-                .width(Pixels(tokens::DOCK_LED_W))
-                .height(Pixels(tokens::CONTROL_H));
-            controls::build_flex_pill_cell(
-                cx,
-                UiData::params,
-                |p| &p.mpe_pitch_bend_range,
-                "MPE PB",
-                96,
-            );
-        })
-        .class("header-voicing")
-        .child_left(Pixels(tokens::SPACE_SM))
-        .child_right(Pixels(tokens::SPACE_SM))
-        .child_top(Stretch(1.))
-        .child_bottom(Stretch(1.))
-        .col_between(Pixels(tokens::SPACE_MD))
-        .width(Pixels(tokens::HEADER_VOICING_W))
-        .height(Pixels(tokens::KNOB_PANEL));
         let scopes = mod_ui.clone();
         Binding::new(cx, UiData::show_header_osc_scopes, move |cx, show| {
             if show.get(cx) {
@@ -279,7 +226,53 @@ pub(super) fn build_header_bar(
                 .col_between(Pixels(tokens::SPACE_XS));
             }
         });
-        Element::new(cx).width(Stretch(1.));
+
+        let u = mod_ui.clone();
+        HStack::new(cx, move |cx| {
+            LedToggleSwitch::new(cx, UiData::params, |p| &p.mpe_enabled, "MPE", "MPE")
+                .width(Pixels(tokens::DOCK_LED_W))
+                .height(Pixels(tokens::CONTROL_H));
+            controls::build_bool_dropdown(
+                cx,
+                u.params.clone(),
+                gui,
+                |p| &p.mono_legato,
+                "POLY",
+                "MONO",
+            )
+            .width(Pixels(tokens::VOICE_COL_MPE_W))
+            .height(Pixels(tokens::CONTROL_H));
+            bold_label(cx, "GLIDE", "knob-title")
+                .width(Auto)
+                .height(Pixels(tokens::CONTROL_H))
+                .child_space(Stretch(1.));
+            RotaryKnob::new_with_mod(
+                cx,
+                UiData::params,
+                |p| &p.glide_ms,
+                false,
+                ModDestination::GlideMs,
+                u,
+                0,
+            )
+            .width(Pixels(tokens::KNOB_HEADER))
+            .height(Pixels(tokens::KNOB_HEADER));
+            controls::build_flex_pill_cell(
+                cx,
+                UiData::params,
+                |p| &p.mpe_pitch_bend_range,
+                "MPE PB",
+                96,
+            );
+        })
+        .class("header-voicing")
+        .child_left(Pixels(tokens::SPACE_SM))
+        .child_right(Pixels(tokens::SPACE_SM))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.))
+        .col_between(Pixels(tokens::SPACE_MD))
+        .width(Pixels(tokens::HEADER_VOICING_W))
+        .height(Pixels(tokens::KNOB_PANEL));
         let mod_ui_hdr = mod_ui.clone();
         HStack::new(cx, move |cx| {
             build_ui_scale_dropdown(cx);
