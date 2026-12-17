@@ -332,3 +332,43 @@ fn phaser_filter_and_fx_polarity_zero_alloc() {
         }
     });
 }
+
+#[test]
+fn henshyn_all_modes_and_resolutions_zero_alloc() {
+    use jishyn_dsp::henshyn::*;
+    let mut engine = HenshynStereo::new(48000.);
+    let telemetry = HenshynTelemetry::default();
+    let mut left = [0.1; HENSHYN_MAX_FFT];
+    let mut right = [-0.1; HENSHYN_MAX_FFT];
+    let mut sc = [0.25; HENSHYN_MAX_FFT];
+    assert_no_alloc(|| {
+        for mode in [
+            HenshynMode::Cepstral,
+            HenshynMode::Geometric,
+            HenshynMode::Weave,
+            HenshynMode::Carve,
+        ] {
+            for resolution in [
+                HenshynResolution::Tight,
+                HenshynResolution::Standard,
+                HenshynResolution::Chord,
+            ] {
+                for sc_listen in [false, true] {
+                    let p = HenshynProcessParams {
+                        mode,
+                        resolution,
+                        sc_listen,
+                        sub_keep_hz: if sc_listen { 0. } else { 120. },
+                        formant_st: 7.,
+                        snap: 0.9,
+                        ..Default::default()
+                    };
+                    left.fill(0.1);
+                    right.fill(-0.2);
+                    engine.process(&mut left, &mut right, &[&mut sc], &p, &telemetry);
+                    assert!(left.iter().chain(&right).all(|x| x.is_finite()));
+                }
+            }
+        }
+    });
+}

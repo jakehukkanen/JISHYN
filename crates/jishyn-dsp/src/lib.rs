@@ -6,6 +6,11 @@ pub mod envelope;
 pub mod filter;
 pub use fx::talk_wah::*;
 pub mod fx;
+pub mod henshyn;
+pub use henshyn::{
+    HENSHYN_MAX_FFT, HENSHYN_SPECTRUM_BINS, HenshynMode, HenshynProcessParams, HenshynResolution,
+    HenshynStereo, HenshynTelemetry, henshyn_sub_keep_hz, henshyn_sub_keep_norm,
+};
 pub mod insert;
 pub mod mod_matrix;
 pub mod modseq;

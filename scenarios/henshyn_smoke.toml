@@ -1,0 +1,291 @@
+name = "henshyn_smoke"
+description = "Exercise the expanded shell, all fusion modes, resolution switches and routing."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/henshyn.clap"
+instance_id = "henshyn"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_window_size"
+width = 700
+height = 440
+
+[[steps]]
+action = "screenshot"
+id = "henshyn_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "henshyn_idle"
+
+[[steps]]
+action = "ui_click"
+selector = "text:CEPSTRAL[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:GEOMETRIC[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:WEAVE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:CARVE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:1024[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:4096[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:2048[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_click"
+x = 683
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SETTINGS[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 683
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECTRUM[0]"
+expect_visible = true
+
+# The two controls map their centers to 50% independent of DPI rounding.
+[[steps]]
+action = "mouse_click"
+x = 154
+y = 185
+button = "left"
+
+[[steps]]
+action = "mouse_click"
+x = 318
+y = 185
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3029410"
+expected = 0.5
+tolerance = 0.02
+
+[[steps]]
+action = "assert_param"
+param_id = "98615419"
+expected = 0.5
+tolerance = 0.02
+
+[[steps]]
+action = "assert_param"
+param_id = "107027353"
+expected = 0.5
+tolerance = 0.02
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -26.0
+
+# body
+
+[[steps]]
+action = "set_param"
+param_id = "3029410"
+normalized = 0.0
+
+# grain
+
+[[steps]]
+action = "set_param"
+param_id = "98615419"
+normalized = 0.0
+
+# pulse
+
+[[steps]]
+action = "set_param"
+param_id = "107027353"
+normalized = 0.0
+
+# snap
+
+[[steps]]
+action = "set_param"
+param_id = "3534794"
+normalized = 0.0
+
+# mix
+
+[[steps]]
+action = "set_param"
+param_id = "108124"
+normalized = 0.5
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+
+# sc_listen
+
+[[steps]]
+action = "set_param"
+param_id = "646660758"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+
+# en
+
+[[steps]]
+action = "set_param"
+param_id = "3241"
+normalized = 0.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

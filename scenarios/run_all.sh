@@ -22,6 +22,7 @@ else
         "scenarios/j_tuberes_smoke.toml"
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_talkwah_smoke.toml"
+        "scenarios/henshyn_smoke.toml"
         "scenarios/j_phaser_smoke.toml"
         "scenarios/j_filter_smoke.toml"
         "scenarios/filter_mix.toml"
