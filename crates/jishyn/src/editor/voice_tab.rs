@@ -121,11 +121,11 @@ pub(super) fn build_voice_tab(
                     title,
                     false,
                     tokens::KNOB_PANEL,
-                    80.0,
+                    tokens::VOICE_FLT_KT_STRIP_CELL_W,
                 );
             }
         })
-        .col_between(Pixels(36.0))
+        .col_between(Pixels(tokens::VOICE_FLT_KT_GAP))
         .child_left(Stretch(1.))
         .child_right(Stretch(1.))
         .child_top(Pixels(tokens::SPACE_SM))
