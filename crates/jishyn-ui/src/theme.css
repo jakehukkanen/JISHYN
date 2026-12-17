@@ -923,13 +923,21 @@ scrollview:checked > scrollbar:active .thumb {
   opacity: 1;
 }
 
+/* Let layout round the inset on each side before painting the children.
+   A fractional stroke under the trailing child can disappear at 133%. */
 .seg-tab-bar {
   opacity: 1;
-  background-color: #1c1814;
+  background-color: #52463d;
+  child-space: 1px;
+  border-width: 0px;
+  border-radius: 3px;
+  col-between: 0px;
+}
+
+.seg-tab-frame {
   border-width: 1px;
   border-color: #52463d;
   border-radius: 3px;
-  col-between: 0px;
 }
 
 .seg-tab-item {
@@ -1370,4 +1378,24 @@ scrollview:checked > scrollbar:active .thumb {
 .header-voicing {
   border-radius: 4px;
   background-color: #28221d;
+}
+
+.directory-action {
+  background-color: #4c4036;
+  border-radius: 3px;
+  border-width: 0px;
+  child-space: 1px;
+}
+
+.directory-action .preset-btn-label {
+  background-color: #29221c;
+  border-radius: 2px;
+}
+
+.directory-action:hover {
+  background-color: #f2cb61;
+}
+
+.directory-action:hover .preset-btn-label {
+  background-color: #48392a;
 }

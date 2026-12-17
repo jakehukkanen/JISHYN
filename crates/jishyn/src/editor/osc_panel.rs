@@ -1,29 +1,27 @@
 //! Oscillator strip (`OSC 1` - `OSC 4`) builder in canonical 3-tier tabbed layout
 //! (`HEADER` / `PITCH STRIP` / `TABBED BODY [MAIN | UNI | optional WT]`).
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::WavetableBank;
+use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_ui::fx_units::format_osc_warp_value;
 use nih_plug::prelude::{FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    build_categorized_enum_dropdown, build_flex_knob_cell_mod_dim,
-    build_flex_knob_cell_mod_dim_fmt, build_inline_pill_cell, build_inline_pill_cell_mod,
-    build_pitch_tuning_group, build_ratio_tuning_row, build_wavetable_dropdown, step_wavetable,
-    ArrowButton, ArrowDir, EnumDropdownCategory,
+    ArrowButton, ArrowDir, EnumDropdownCategory, build_categorized_enum_dropdown,
+    build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt, build_inline_pill_cell,
+    build_inline_pill_cell_mod, build_pitch_tuning_group, build_ratio_tuning_row,
+    build_wavetable_dropdown, step_wavetable,
 };
 use super::mod_bar::ModUiState;
 use super::scope::WavetableScope;
 use super::tokens;
-use super::widgets::LedToggleSwitch;
+use super::widgets::{LedToggleSwitch, LedToggleSwitchExt};
 use super::{OscCardTab, UiData, UiEvent};
-use crate::{
-    JishynPluginParams, OscPluginParams, PitchModeParam, UnisonStackParam, WarpModeParam,
-};
+use crate::{JishynPluginParams, OscPluginParams, PitchModeParam, UnisonStackParam, WarpModeParam};
 
 fn osc0_enabled(p: &JishynPluginParams) -> bool {
     p.oscs[0].enabled.value()
@@ -496,9 +494,8 @@ fn build_osc_main_tab(
                         osc_check,
                         Arc::new(move |norm, _off| {
                             let mode = p_w1_fmt.oscs[osc_idx].warp1_mode.value().into();
-                            let use_db = flag_w1
-                                .as_ref()
-                                .is_some_and(|f| f.load(Ordering::Relaxed));
+                            let use_db =
+                                flag_w1.as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
                             format_osc_warp_value(mode, norm, use_db)
                         }),
                     );
@@ -526,9 +523,8 @@ fn build_osc_main_tab(
                         osc_check,
                         Arc::new(move |norm, _off| {
                             let mode = p_w2_fmt.oscs[osc_idx].warp2_mode.value().into();
-                            let use_db = flag_w2
-                                .as_ref()
-                                .is_some_and(|f| f.load(Ordering::Relaxed));
+                            let use_db =
+                                flag_w2.as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
                             format_osc_warp_value(mode, norm, use_db)
                         }),
                     );
@@ -558,6 +554,7 @@ fn build_osc_main_tab(
             .height(Pixels(tokens::SPACE_SM))
             .hoverable(false);
 
+        let retrig_parent = params.clone();
         // Bottom row (20 px): [RETRIG] | [WARP1 dd] | [WARP2 dd] | [PHS]
         HStack::new(cx, move |cx| {
             LedToggleSwitch::new(
@@ -567,6 +564,7 @@ fn build_osc_main_tab(
                 "RETRIG",
                 "RETRIG",
             )
+            .dimmed_when(move || !osc_check(&retrig_parent))
             .width(Stretch(1.0))
             .height(Pixels(tokens::CONTROL_H));
 
@@ -772,13 +770,11 @@ fn build_osc_uni_tab(
                 "1 st",
                 "24 st",
             )
-            .opacity(UiData::mod_ui_rev.map(move |_| {
-                if osc_uni_check(&p_rng_dim) {
-                    1.0
-                } else {
-                    0.45
-                }
-            }))
+            .opacity(UiData::mod_ui_rev.map(
+                move |_| {
+                    if osc_uni_check(&p_rng_dim) { 1.0 } else { 0.45 }
+                },
+            ))
             .width(Stretch(54.0))
             .height(Pixels(tokens::CONTROL_H));
 
@@ -789,13 +785,11 @@ fn build_osc_uni_tab(
                 "RAND",
                 "RAND",
             )
-            .opacity(UiData::mod_ui_rev.map(move |_| {
-                if osc_uni_check(&p_rnd_dim) {
-                    1.0
-                } else {
-                    0.45
-                }
-            }))
+            .opacity(UiData::mod_ui_rev.map(
+                move |_| {
+                    if osc_uni_check(&p_rnd_dim) { 1.0 } else { 0.45 }
+                },
+            ))
             .width(Stretch(46.0))
             .height(Pixels(tokens::CONTROL_H));
         })
@@ -819,8 +813,7 @@ mod tests {
         use nih_plug::prelude::Enum;
 
         let mut flat: Vec<WarpModeParam> = WARP_ITEMS.iter().map(|&(_, v)| v).collect();
-        let mut categorized: Vec<WarpModeParam> =
-            WARP_ROOT_ITEMS.iter().map(|&(_, v)| v).collect();
+        let mut categorized: Vec<WarpModeParam> = WARP_ROOT_ITEMS.iter().map(|&(_, v)| v).collect();
         for cat in WARP_CATEGORIES {
             categorized.extend(cat.items.iter().map(|&(_, v)| v));
         }
