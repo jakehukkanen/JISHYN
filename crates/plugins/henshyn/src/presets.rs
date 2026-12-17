@@ -381,7 +381,12 @@ pub(super) fn overlay(cx: &mut Context) {
                             |cx| bold_label(cx, "Cancel", "mini-label").hoverable(false),
                         )
                         .class("fx-mb-side-btn")
-                        .width(Pixels(76.));
+                        .width(Pixels(76.))
+                        .on_build(move |cx| {
+                            if !editing {
+                                cx.focus();
+                            }
+                        });
                         if editing {
                             Button::new(
                                 cx,

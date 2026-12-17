@@ -744,28 +744,40 @@ impl Edge {
         }
     }
     fn position(self, p: &HenshynParams) -> f32 {
-        let hz = self.hz(p);
+        self.position_for_hz(self.hz(p))
+    }
+    fn position_for_hz(self, hz: f32) -> f32 {
         if hz == 0. {
             if self == Self::Lo { 0. } else { 1. }
         } else {
             (hz / 25.).ln() / 800_f32.ln()
         }
     }
-    fn norm(self, pos: f32, p: &HenshynParams) -> f32 {
+    fn drag_value(self, pos: f32, p: &HenshynParams) -> (f32, f32) {
         let hz = 25. * 800_f32.powf(pos);
-        match self {
+        let (value, effective_hz) = match self {
             Self::Lo => {
                 let hi = Self::Hi.hz(p);
-                henshyn_lo_split_norm(if hi > 0. { hz.min(hi) } else { hz })
+                let v = henshyn_lo_split_norm(if hi > 0. { hz.min(hi) } else { hz });
+                (v, henshyn_lo_split_hz(v))
             }
             Self::Hi => {
-                if pos >= 1. {
+                let v = if pos >= 1. {
                     1.
                 } else {
                     henshyn_hi_split_norm(hz.max(henshyn_lo_split_hz(p.lo_split.value())))
-                }
+                };
+                (v, henshyn_hi_split_hz(v))
             }
-        }
+        };
+        // Anchor the next delta at the limit even if the host applies edits later.
+        // Keep sub-threshold movement so small drags can leave LO's OFF range.
+        let anchor = if effective_hz == 0. {
+            pos
+        } else {
+            self.position_for_hz(effective_hz)
+        };
+        (value, anchor)
     }
 }
 struct HenshynSpectrumScope {
@@ -861,8 +873,8 @@ impl View for HenshynSpectrumScope {
                             + (*x - last) * sensitivity
                                 / (cx.bounds().w - 14. * cx.scale_factor()).max(1.))
                         .clamp(0., 1.);
-                        let v = edge.norm(pos, &self.panel.params);
-                        self.drag = Some((edge, *x, pos));
+                        let (v, anchor) = edge.drag_value(pos, &self.panel.params);
+                        self.drag = Some((edge, *x, anchor));
                         ParamSetter::new(self.panel.gui.as_ref())
                             .set_parameter(edge.param(&self.panel.params), v);
                         self.tooltip(cx, edge, v);
@@ -1061,5 +1073,32 @@ impl View for HenshynMetersView {
                 &p.text_primary,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_drag_reverses_immediately_after_overshoot() {
+        let p = HenshynParams::default();
+        let (lo, anchor) = Edge::Lo.drag_value(0.95, &p);
+        assert_eq!(lo, 1.);
+        assert!(Edge::Lo.drag_value(anchor - 0.001, &p).0 < lo);
+
+        let (hi, anchor) = Edge::Hi.drag_value(0.05, &p);
+        assert_eq!(hi, 0.);
+        assert!(Edge::Hi.drag_value(anchor + 0.001, &p).0 > hi);
+    }
+
+    #[test]
+    fn low_split_can_leave_off_in_fine_steps() {
+        let p = HenshynParams::default();
+        let mut anchor = 0.;
+        for _ in 0..10 {
+            anchor = Edge::Lo.drag_value(anchor + 0.01, &p).1;
+        }
+        assert!(Edge::Lo.drag_value(anchor, &p).0 > 0.);
     }
 }

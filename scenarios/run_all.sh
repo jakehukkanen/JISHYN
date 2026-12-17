@@ -144,6 +144,11 @@ for fmt in clap vst3; do
             scenario_home="${TMP_ROOT}/$(basename "${scen}")-${fmt}"
             mkdir -p "${scenario_home}"
         fi
+        if [[ "${scen}" == *"henshyn_smoke.toml" ]]; then
+            bank="${scenario_home}/Documents/JISHYN/Presets/HENSHYN"
+            mkdir -p "${bank}"
+            printf '{}\n' > "${bank}/invalid.json"
+        fi
         HOME="${scenario_home}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"
         if [[ "${scen}" == *"settings_view.toml" ]]; then
             python3 - "${scenario_home}" <<'PYTHON'

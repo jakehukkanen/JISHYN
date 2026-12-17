@@ -269,11 +269,47 @@ action = "assert_ui_node"
 selector = "text:SPECTRUM[0]"
 expect_visible = true
 
-# Reset to Init before checking that the out-of-window drag changes the preset.
+# Previous from Init selects the invalid preset fixture. Dismiss without clicking the modal.
 [[steps]]
 action = "mouse_click"
 x = 246
 y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PRESET ERROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "key_press"
+key = "escape"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# Reset to Init before checking that the out-of-window drag changes the preset.
+[[steps]]
+action = "mouse_click"
+x = 300
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Init[1]"
 button = "left"
 
 [[steps]]

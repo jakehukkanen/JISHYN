@@ -72,7 +72,7 @@ fn low_off_norm(hz: f32, min: f32, max: f32) -> f32 {
     if hz < min {
         0.
     } else {
-        0.01 + 0.99 * (hz.min(max) / min).ln() / (max / min).ln()
+        0.01 + 0.99 * ((hz.min(max) / min).ln() / (max / min).ln())
     }
 }
 pub fn henshyn_sc_flt_hz(norm: f32) -> f32 {
