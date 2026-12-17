@@ -138,6 +138,16 @@ button = "left"
 
 [[steps]]
 action = "step"
+ms = 150.0
+realtime_pacing = true
+
+# Transport Space must leave the focused gear's Settings view open.
+[[steps]]
+action = "key_press"
+key = "space"
+
+[[steps]]
+action = "step"
 ms = 350.0
 realtime_pacing = true
 
@@ -257,33 +267,57 @@ expect_finite = true
 expect_silent = false
 min_rms_db = -65.0
 
-# sc_listen
+[[steps]]
+action = "ui_click"
+selector = "text:SC LISTEN[0]"
+button = "left"
 
 [[steps]]
-action = "set_param"
-param_id = "646660758"
-normalized = 1.0
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "space"
 
 [[steps]]
 action = "step"
 ms = 350.0
 realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "646660758" # sc_listen
+expected = 1.0
 
 [[steps]]
 action = "assert_audio"
 expect_finite = true
 
-# en
+[[steps]]
+action = "ui_click"
+selector = "text:BYPASS[0]"
+button = "left"
 
 [[steps]]
-action = "set_param"
-param_id = "3241"
-normalized = 0.0
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "space"
 
 [[steps]]
 action = "step"
 ms = 350.0
 realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3241" # en
+expected = 0.0
 
 [[steps]]
 action = "assert_audio"

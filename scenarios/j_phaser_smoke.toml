@@ -39,6 +39,26 @@ selector = "text:INV[0]"
 button = "left"
 
 [[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+# Transport Space must not toggle the focused polarity button again.
+[[steps]]
+action = "key_press"
+key = "space"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "104433"
+expected = 1.0
+
+[[steps]]
 action = "ui_click"
 selector = "text:MOD[0]"
 button = "left"

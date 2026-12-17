@@ -191,6 +191,20 @@ fn build_settings_card_body(cx: &mut Context) {
     .height(Stretch(1.0));
 }
 
+// Match the synth's transport guard. Vizia also synthesizes button presses from
+// keyboard events, so filtering the Space key alone can still activate a button.
+fn install_transport_guard(cx: &mut Context) {
+    cx.add_listener(|_view: &mut VStack, _cx, event| {
+        event.map(|window_event, meta| match window_event {
+            WindowEvent::KeyDown(Code::Space, _)
+            | WindowEvent::KeyUp(Code::Space, _)
+            | WindowEvent::Press { mouse: false }
+            | WindowEvent::PressDown { mouse: false } => meta.consume(),
+            _ => {}
+        });
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
     cx: &mut Context,
@@ -237,6 +251,8 @@ pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
     let body_fn = Arc::new(build_body);
 
     VStack::new(cx, move |cx| {
+        install_transport_guard(cx);
+
         // Defer shared UI scale sync to the first event pass so `vizia_baseview`'s
         // `ApplicationRunner::new` captures the initial window scale first and triggers
         // `window.resize(...)` cleanly when another standalone FX changed `standalone-fx.json`.
@@ -513,6 +529,8 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
     }
     .build(cx);
     VStack::new(cx, move |cx| {
+        install_transport_guard(cx);
+
         let scale = initial_scale_pct as f64 / 100.0;
         if (cx.user_scale_factor() - scale).abs() > 0.005 {
             cx.emit(StandaloneShellEvent::SyncInitialScale(scale));
