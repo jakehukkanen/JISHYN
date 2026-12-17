@@ -1379,3 +1379,52 @@ fn normalized_filter_modes_keep_their_legacy_step_counts() {
         assert_eq!(rec.written_label(&params, "fx_flt_m_1"), last);
     }
 }
+
+#[test]
+fn v13_defaults_and_legacy_gate_and_routing_recall() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    use jishyn_ui::fx_units::assert_all_params_text_roundtrip;
+    assert_all_params_text_roundtrip(&params.noise);
+    assert_all_params_text_roundtrip(&params.modseqs[0]);
+    assert_all_params_text_roundtrip(&params.routing);
+    let init = JishynPatch::capture("Init", &params);
+    for i in 1..=8 {
+        assert_eq!(init.enum_names[&format!("ms_play_{i}")], "Gate Loop");
+        assert_eq!(init.enum_names[&format!("ms_sync_{i}")], "Step Ratio");
+        assert_eq!(init.enum_names[&format!("ms_sden_{i}")], "8");
+        assert_eq!(init.params[&format!("ms_smooth_{i}")], 0.);
+    }
+    assert_eq!(init.params["noise_stereo"], 0.);
+    for version in [1, 12] {
+        let mut patch = init.clone();
+        patch.version = version;
+        patch.params.clear();
+        patch.enum_names.clear();
+        patch.plain_params.clear();
+        patch.params.insert("ms_play_1".into(), 1.);
+        patch.params.insert("osc1_direct".into(), 1.);
+        if version == 12 {
+            patch.enum_names.insert("ms_play_2".into(), "1-Shot".into());
+            patch.plain_params.insert("noise_direct".into(), 2.);
+        }
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui: Arc<dyn GuiContext> = rec.clone();
+        patch.apply(&params, &gui, &bank);
+        for (id, label) in [
+            ("ms_play_1", "PingPong"),
+            ("osc1_direct", "Bus C"),
+            ("ms_play_8", "Loop"),
+            ("ms_sync_8", "Straight"),
+            ("ms_sden_8", "16"),
+        ] {
+            assert_eq!(rec.written_label(&params, id), label, "{id}");
+        }
+        if version == 12 {
+            assert_eq!(rec.written_label(&params, "ms_play_2"), "1-Shot");
+            assert_eq!(rec.written_label(&params, "noise_direct"), "Bus B");
+        }
+        assert_eq!(rec.written_norm(&params, "ms_smooth_8"), 0.05);
+        assert_eq!(rec.written_norm(&params, "noise_stereo"), 0.5);
+    }
+}

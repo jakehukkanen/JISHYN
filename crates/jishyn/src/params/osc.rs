@@ -371,6 +371,10 @@ pub struct NoisePluginParams {
     #[id = "noise_stereo"]
     pub stereo: FloatParam,
 
+    #[id = "noise_pan"]
+    pub pan: FloatParam,
+    #[id = "noise_kt"]
+    pub keytrack: BoolParam,
     #[id = "noise_level"]
     pub level: FloatParam,
 }
@@ -381,7 +385,9 @@ impl Default for NoisePluginParams {
             enabled: BoolParam::new("Noise Enabled", false),
             noise_type: EnumParam::new("Noise Type", NoiseTypeParam::White),
             color: bipolar_percentage_param("Noise Color", 0.0),
-            stereo: percentage_param("Noise Stereo", 0.5),
+            pan: bipolar_percentage_param("Noise Pan", 0.0),
+            keytrack: BoolParam::new("Noise Keytrack", false),
+            stereo: percentage_param("Noise Stereo", 0.0),
             level: percentage_param("Noise Level", 0.5),
         }
     }
@@ -392,6 +398,8 @@ impl NoisePluginParams {
         NoiseParams {
             enabled: self.enabled.value(),
             noise_type: self.noise_type.value().into(),
+            pan: self.pan.value(),
+            keytrack: self.keytrack.value(),
             color: self.color.value(),
             stereo: self.stereo.value(),
             level: self.level.value(),
@@ -524,6 +532,8 @@ pub enum DirectRouteParam {
     BusB,
     #[name = "Bus C"]
     Sub,
+    #[name = "Direct Out"]
+    DirectOut,
 }
 
 impl From<DirectRouteParam> for DirectDest {
@@ -533,6 +543,7 @@ impl From<DirectRouteParam> for DirectDest {
             DirectRouteParam::BusA => Self::BusA,
             DirectRouteParam::BusB => Self::BusB,
             DirectRouteParam::Sub => Self::Sub,
+            DirectRouteParam::DirectOut => Self::DirectOut,
         }
     }
 }
@@ -1008,7 +1019,8 @@ mod tests {
     fn mod_destination_voice_index_and_serde_roundtrip() {
         use jishyn_dsp::{ModDestination, NUM_VOICE_MOD_DESTS};
 
-        assert_eq!(NUM_VOICE_MOD_DESTS, 110);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 111);
+        assert_eq!(ModDestination::NoisePan.index(), 110);
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");
             assert_eq!(dest.index(), idx);

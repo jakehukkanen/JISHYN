@@ -21,6 +21,8 @@ pub struct VoiceBusOutput {
     pub bus_a_r: f32,
     pub bus_b_l: f32,
     pub bus_b_r: f32,
+    pub direct_l: f32,
+    pub direct_r: f32,
     pub sub_l: f32,
     pub sub_r: f32,
 }
@@ -33,6 +35,8 @@ impl VoiceBusOutput {
             bus_a_r: self.bus_a_r * gain,
             bus_b_l: self.bus_b_l * gain,
             bus_b_r: self.bus_b_r * gain,
+            direct_l: self.direct_l * gain,
+            direct_r: self.direct_r * gain,
             sub_l: self.sub_l * gain,
             sub_r: self.sub_r * gain,
         }

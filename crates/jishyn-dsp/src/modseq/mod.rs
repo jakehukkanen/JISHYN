@@ -264,6 +264,7 @@ pub enum ModSeqPlayMode {
     Loop = 0,
     OneShot = 1,
     PingPong = 2,
+    GateLoop = 3,
 }
 
 impl ModSeqPlayMode {
@@ -271,6 +272,7 @@ impl ModSeqPlayMode {
         match idx {
             1 => Self::OneShot,
             2 => Self::PingPong,
+            3 => Self::GateLoop,
             _ => Self::Loop,
         }
     }
@@ -315,19 +317,19 @@ impl Default for ModSeqParams {
     fn default() -> Self {
         Self {
             mode: ModSeqMode::Performer,
-            sync_mode: ModSeqSyncMode::Straight,
+            sync_mode: ModSeqSyncMode::StepRatio,
             rate_norm: 0.35, // 1 Bar in Straight mode
-            play_mode: ModSeqPlayMode::Loop,
+            play_mode: ModSeqPlayMode::GateLoop,
             retrig: ModSeqRetrig::PolyVoice,
             num_steps: 8,
-            smooth: 0.05,
+            smooth: 0.0,
             rate_mod: 0.0,
             groove_swing: false,
             start_row: ModSeqRowStart::Row1,
             row_mode: ModSeqRowMode::Continue,
             row_mod: 0.0,
             step_ratio_num: 1,
-            step_ratio_den: 16,
+            step_ratio_den: 8,
         }
     }
 }
@@ -438,6 +440,7 @@ pub struct ModSeqState {
     pub direction: f32,
     pub completed: bool,
     pub smoothed_out: f32,
+    release: Option<(f32, f64)>,
 }
 
 impl Default for ModSeqState {
@@ -454,11 +457,13 @@ impl ModSeqState {
             direction: 1.0,
             completed: false,
             smoothed_out: 0.0,
+            release: None,
         }
     }
 
     #[inline]
     pub fn trigger(&mut self) {
+        self.release = None;
         self.phase = 0.0;
         self.display_phase = 0.0;
         self.direction = 1.0;
@@ -467,11 +472,23 @@ impl ModSeqState {
 
     #[inline]
     pub fn reset(&mut self) {
+        self.release = None;
         self.phase = 0.0;
         self.display_phase = 0.0;
         self.direction = 1.0;
         self.completed = false;
         self.smoothed_out = 0.0;
+    }
+
+    /// Capture the last output once, even when the gate stays low for many ticks.
+    pub fn set_gate(&mut self, held: bool) {
+        if held {
+            if self.release.is_some() {
+                self.trigger();
+            }
+        } else {
+            self.release.get_or_insert((self.smoothed_out, 0.0));
+        }
     }
 
     /// Advances phase by `dt_seconds` and returns the slew-smoothed Performer or MSEG value in `[0.0, 1.0]`.
@@ -484,6 +501,15 @@ impl ModSeqState {
         steps: &[ModSeqStep; MAX_MODSEQ_STEPS],
         mseg: &MsegCurve,
     ) -> f32 {
+        if params.play_mode == ModSeqPlayMode::GateLoop {
+            if let Some((start, elapsed)) = &mut self.release {
+                *elapsed = (*elapsed + f64::from(dt_seconds.max(0.0)) / 0.004).min(1.0);
+                self.smoothed_out = *start * (1.0 - *elapsed as f32);
+                return self.smoothed_out;
+            }
+        } else {
+            self.release = None;
+        }
         let eff_norm = (params.rate_norm + params.rate_mod).clamp(0.0, 1.0);
         let n = params.num_steps.clamp(2, MAX_MODSEQ_STEPS);
         let freq_hz = match params.mode {
@@ -506,8 +532,8 @@ impl ModSeqState {
                         ((1000.0 / step_ms) / active_len as f32).clamp(0.001, 500.0)
                     }
                     _ => {
-                        let cycle_hz =
-                            modseq_rate_hz(params.sync_mode, eff_norm, tempo_bpm).clamp(0.01, 100.0);
+                        let cycle_hz = modseq_rate_hz(params.sync_mode, eff_norm, tempo_bpm)
+                            .clamp(0.01, 100.0);
                         cycle_hz * (n as f32 / active_len as f32)
                     }
                 }
@@ -519,7 +545,7 @@ impl ModSeqState {
         let d_phase = freq_hz * dt_seconds.max(0.0);
 
         match params.play_mode {
-            ModSeqPlayMode::Loop => {
+            ModSeqPlayMode::Loop | ModSeqPlayMode::GateLoop => {
                 self.completed = false;
                 self.direction = 1.0;
                 self.phase = (self.phase + d_phase).rem_euclid(1.0);

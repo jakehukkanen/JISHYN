@@ -2,13 +2,13 @@ use std::f32::consts::TAU;
 
 use crate::filter::fast_tanh;
 use crate::fx::freq_shifter::{
-    freq_shift_coarse_hz, freq_shift_keytrack_scale, SsbShifterStereo, FREQ_SHIFT_KEYTRACK_REF_HZ,
+    FREQ_SHIFT_KEYTRACK_REF_HZ, SsbShifterStereo, freq_shift_coarse_hz, freq_shift_keytrack_scale,
 };
 use crate::oscillator::EngineMode;
 use crate::oversample::{Biquad, BiquadCoeffs, Oversampler4x};
 use crate::waveshaper::{
-    distortion_drive_db, mech_clip, shape_parabolic, shape_sample, shape_sine, shape_soft_clip,
-    tube_saturate, DistortionMode,
+    DistortionMode, distortion_drive_db, mech_clip, shape_parabolic, shape_sample, shape_sine,
+    shape_soft_clip, tube_saturate,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,11 +132,13 @@ pub enum DirectDest {
     BusA = 1,
     BusB = 2,
     Sub = 3,
+    DirectOut = 4,
 }
 
 impl DirectDest {
     pub const fn from_index(idx: usize) -> Self {
         match idx {
+            4 => Self::DirectOut,
             1 => Self::BusA,
             2 => Self::BusB,
             3 => Self::Sub,
@@ -179,9 +181,9 @@ pub struct RoutingParams {
     pub noise_direct: DirectDest,
     pub filter_routing: FilterRouting,
     pub filter_out_bus: [FilterBusDest; 2],
-    pub filter_mix: f32,              // -1.0 (F1) to +1.0 (F2), default 0.0
+    pub filter_mix: f32, // -1.0 (F1) to +1.0 (F2), default 0.0
     pub inserts: [InsertParams; 2],
-    pub feedback_amount: f32,         // 0.0 to 1.0
+    pub feedback_amount: f32, // 0.0 to 1.0
 }
 
 impl Default for RoutingParams {
@@ -447,10 +449,7 @@ impl InsertShaperState {
             }
         };
 
-        (
-            in_l + (wet_l - in_l) * mix,
-            in_r + (wet_r - in_r) * mix,
-        )
+        (in_l + (wet_l - in_l) * mix, in_r + (wet_r - in_r) * mix)
     }
 }
 
@@ -542,7 +541,10 @@ mod tests {
             assert!((mode.drive_gain_db(0.25).unwrap() - 9.0).abs() < 1e-5);
             assert!((mode.drive_gain_db(1.0).unwrap() - 36.0).abs() < 1e-5);
             let y = evaluate_insert_curve(mode, 0.5, 1.0);
-            assert!(y.is_finite() && y.abs() <= 2.0, "{mode:?} out of bounds: {y}");
+            assert!(
+                y.is_finite() && y.abs() <= 2.0,
+                "{mode:?} out of bounds: {y}"
+            );
         }
     }
 }
