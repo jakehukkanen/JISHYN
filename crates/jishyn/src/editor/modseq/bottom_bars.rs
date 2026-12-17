@@ -28,12 +28,12 @@ const MODE_ITEMS: &[(&str, ModSeqModeParam)] = &[
 ];
 
 const SYNC_ITEMS: &[(&str, ModSeqSyncParam)] = &[
-    ("Free", ModSeqSyncParam::Free),
+    ("Step Ratio", ModSeqSyncParam::StepRatio),
+    ("Step ms", ModSeqSyncParam::StepMs),
     ("Straight", ModSeqSyncParam::Straight),
     ("Triplet", ModSeqSyncParam::Triplet),
     ("Dotted", ModSeqSyncParam::Dotted),
-    ("Step Ratio", ModSeqSyncParam::StepRatio),
-    ("Step ms", ModSeqSyncParam::StepMs),
+    ("Free", ModSeqSyncParam::Free),
 ];
 
 const LFO_SYNC_ITEMS: &[(&str, ModSeqSyncParam)] = &[
@@ -44,6 +44,7 @@ const LFO_SYNC_ITEMS: &[(&str, ModSeqSyncParam)] = &[
 ];
 
 const PLAY_ITEMS: &[(&str, ModSeqPlayParam)] = &[
+    ("Gate Loop", ModSeqPlayParam::GateLoop),
     ("Loop", ModSeqPlayParam::Loop),
     ("1-Shot", ModSeqPlayParam::OneShot),
     ("PingPong", ModSeqPlayParam::PingPong),

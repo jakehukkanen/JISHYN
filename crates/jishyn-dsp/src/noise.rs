@@ -23,7 +23,9 @@ impl NoiseType {
 pub struct NoiseParams {
     pub enabled: bool,
     pub noise_type: NoiseType,
-    pub color: f32,  // -1.0 to +1.0 (-100% dark to +100% bright)
+    pub color: f32, // -1.0 to +1.0 (-100% dark to +100% bright)
+    pub pan: f32,
+    pub keytrack: bool,
     pub stereo: f32, // 0.0 (mono) to 1.0 (decorrelated L/R)
     pub level: f32,  // 0.0 to 1.0 (default 0.5)
 }
@@ -34,7 +36,9 @@ impl Default for NoiseParams {
             enabled: false,
             noise_type: NoiseType::White,
             color: 0.0,
-            stereo: 0.5,
+            pan: 0.0,
+            keytrack: false,
+            stereo: 0.0,
             level: 0.5,
         }
     }
@@ -93,6 +97,7 @@ impl NoiseState {
         noise_type: NoiseType,
         color: f32,
         sample_rate: f32,
+        tracking: Option<f32>,
     ) -> f32 {
         let base = match noise_type {
             NoiseType::White => white * 0.65,
@@ -120,12 +125,14 @@ impl NoiseState {
         let sr = sample_rate.max(1000.0);
         if color < -1e-4 {
             let fc = 200.0 * (80.0_f32).powf(1.0 + color);
+            let fc = tracking.map_or(fc, |ratio| (fc * ratio).clamp(20.0, 0.45 * sr));
             let a = (1.0 - (-TAU * fc / sr).exp()).clamp(0.001, 1.0);
             self.lp_z[ch] += (base - self.lp_z[ch]) * a;
             self.hp_z[ch] += (base - self.hp_z[ch]) * 0.005;
             self.lp_z[ch]
         } else if color > 1e-4 {
             let fc = 40.0 * (120.0_f32).powf(color);
+            let fc = tracking.map_or(fc, |ratio| (fc * ratio).clamp(20.0, 0.45 * sr));
             let a = (1.0 - (-TAU * fc / sr).exp()).clamp(0.001, 1.0);
             self.lp_z[ch] += (base - self.lp_z[ch]) * 0.5;
             self.hp_z[ch] += (base - self.hp_z[ch]) * a;
@@ -139,6 +146,14 @@ impl NoiseState {
 
     #[inline]
     pub fn process_sample(&mut self, params: &NoiseParams, sample_rate: f32) -> (f32, f32) {
+        self.process_stereo(params, sample_rate, 60.0)
+    }
+    pub fn process_stereo(
+        &mut self,
+        params: &NoiseParams,
+        sample_rate: f32,
+        midi_note: f32,
+    ) -> (f32, f32) {
         if !params.enabled || params.level <= 1e-6 {
             return (0.0, 0.0);
         }
@@ -147,14 +162,21 @@ impl NoiseState {
         let w_r = xorshift32_next(&mut self.rng_r) * 2.0 - 1.0;
         let color = params.color.clamp(-1.0, 1.0);
 
-        let out_l = self.process_channel(0, w_l, params.noise_type, color, sample_rate);
-        let out_r = self.process_channel(1, w_r, params.noise_type, color, sample_rate);
+        let tracking =
+            (params.keytrack && color.abs() > 1e-4).then(|| ((midi_note - 60.0) / 12.0).exp2());
+        let out_l = self.process_channel(0, w_l, params.noise_type, color, sample_rate, tracking);
+        let out_r = self.process_channel(1, w_r, params.noise_type, color, sample_rate, tracking);
 
         let st = params.stereo.clamp(0.0, 1.0);
         let norm = ((1.0 - st).powi(2) + st.powi(2)).sqrt().max(0.707);
         let r_mixed = (out_l * (1.0 - st) + out_r * st) / norm;
 
         let level = params.level.clamp(0.0, 1.0);
-        (out_l * level, r_mixed * level)
+        // Equal-power balance normalized to preserve legacy center gain.
+        let pan = params.pan.clamp(-1.0, 1.0);
+        (
+            out_l * level * (1.0 - pan).sqrt(),
+            r_mixed * level * (1.0 + pan).sqrt(),
+        )
     }
 }

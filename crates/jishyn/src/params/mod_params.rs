@@ -45,11 +45,14 @@ pub enum ModSeqPlayParam {
     OneShot,
     #[name = "PingPong"]
     PingPong,
+    #[name = "Gate Loop"]
+    GateLoop,
 }
 
 impl From<ModSeqPlayParam> for ModSeqPlayMode {
     fn from(val: ModSeqPlayParam) -> Self {
         match val {
+            ModSeqPlayParam::GateLoop => Self::GateLoop,
             ModSeqPlayParam::Loop => ModSeqPlayMode::Loop,
             ModSeqPlayParam::OneShot => ModSeqPlayMode::OneShot,
             ModSeqPlayParam::PingPong => ModSeqPlayMode::PingPong,
@@ -252,12 +255,12 @@ impl Default for ModSeqPluginParams {
     fn default() -> Self {
         Self {
             mode: EnumParam::new("Mode", ModSeqModeParam::Performer),
-            sync_mode: EnumParam::new("Sync", ModSeqSyncParam::Straight),
+            sync_mode: EnumParam::new("Sync", ModSeqSyncParam::StepRatio),
             rate: percentage_param("Rate", 0.35),
-            play_mode: EnumParam::new("Play Mode", ModSeqPlayParam::Loop),
+            play_mode: EnumParam::new("Play Mode", ModSeqPlayParam::GateLoop),
             retrig: EnumParam::new("Retrig", ModSeqRetrigParam::PolyVoice),
             num_steps: IntParam::new("Steps", 8, IntRange::Linear { min: 2, max: 32 }),
-            smooth: percentage_param("Smooth", 0.05),
+            smooth: percentage_param("Smooth", 0.0),
             start_row: EnumParam::new("Start Row", ModSeqRowStartParam::Row1),
             row_mode: EnumParam::new("Row Mode", ModSeqRowModeParam::Continue),
             step_ratio_num: IntParam::new(
@@ -265,7 +268,7 @@ impl Default for ModSeqPluginParams {
                 1,
                 IntRange::Linear { min: 1, max: 16 },
             ),
-            step_ratio_den: EnumParam::new("Step Ratio Den", ModSeqStepDenParam::D16),
+            step_ratio_den: EnumParam::new("Step Ratio Den", ModSeqStepDenParam::D8),
         }
     }
 }

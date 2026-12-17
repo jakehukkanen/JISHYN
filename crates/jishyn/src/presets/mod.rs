@@ -24,7 +24,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 12;
+pub const CURRENT_PATCH_VERSION: u32 = 13;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -413,9 +413,30 @@ impl JishynPatch {
         preloaded_wts: Option<[Option<(PathBuf, Arc<Wavetable>)>; 4]>,
     ) -> [String; 8] {
         let mut active_masks = [0u32; NUM_FX_BUSES];
+        // Sparse patches omit entire slots. Avoid probing every historical effect
+        // migration for each absent knob, but still reset changed host parameters.
+        let mut present = [0u32; NUM_FX_BUSES];
+        for id in self
+            .params
+            .keys()
+            .chain(self.plain_params.keys())
+            .chain(self.enum_names.keys())
+        {
+            if let Some((bus, slot)) = parse_fx_slot_param_coords(id) {
+                present[bus] |= 1 << slot;
+            }
+        }
         for (id, ptr) in param_index {
             let ptr = *ptr;
-            let norm = resolve_patch_param_norm(self, id, ptr);
+            let norm = if matches!(ptr, ParamPtr::FloatParam(_))
+                && parse_fx_slot_param_coords(id)
+                    .is_some_and(|(bus, slot)| present[bus] & (1 << slot) == 0)
+            {
+                // SAFETY: The index was built from the live plugin parameters.
+                unsafe { ptr.default_normalized_value() }
+            } else {
+                resolve_patch_param_norm(self, id, ptr)
+            };
             if let Some((bus, slot)) = parse_fx_type_param_coords(id) {
                 if norm > 1e-4 {
                     active_masks[bus] |= 1u32 << (slot as u32);

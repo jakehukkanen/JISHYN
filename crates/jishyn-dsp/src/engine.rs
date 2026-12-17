@@ -706,6 +706,7 @@ impl SynthEngine {
         }
 
         let any_voices = self.voices.iter().any(|v| v.active);
+        let gate = self.voices.iter().any(|v| v.active && !v.releasing);
         let any_tail = self.tail_voices.iter().any(|tv| tv.active);
 
         if params.engine_mode == EngineMode::Hq {
@@ -716,6 +717,7 @@ impl SynthEngine {
                 let mut ms_p = params.modseqs[i];
                 ms_p.rate_mod = rate_mods[i];
                 ms_p.row_mod = row_mods[i];
+                self.global_modseqs[i].set_gate(gate);
                 self.global_modseq_vals[i] = self.global_modseqs[i].advance_with_mseg(
                     dt_sample,
                     params.tempo_bpm,
@@ -756,6 +758,7 @@ impl SynthEngine {
                 let mut ms_p = params.modseqs[i];
                 ms_p.rate_mod = rate_mods[i];
                 ms_p.row_mod = row_mods[i];
+                self.global_modseqs[i].set_gate(gate);
                 self.global_modseq_vals[i] = self.global_modseqs[i].advance_with_mseg(
                     dt_tick,
                     params.tempo_bpm,
@@ -794,6 +797,8 @@ impl SynthEngine {
         let mut sum_a_r = 0.0_f32;
         let mut sum_b_l = 0.0_f32;
         let mut sum_b_r = 0.0_f32;
+        let mut sum_direct_l = 0.0;
+        let mut sum_direct_r = 0.0;
         let mut sum_sub_l = 0.0_f32;
         let mut sum_sub_r = 0.0_f32;
 
@@ -813,6 +818,8 @@ impl SynthEngine {
                 sum_a_r += o.bus_a_r;
                 sum_b_l += o.bus_b_l;
                 sum_b_r += o.bus_b_r;
+                sum_direct_l += o.direct_l;
+                sum_direct_r += o.direct_r;
                 sum_sub_l += o.sub_l;
                 sum_sub_r += o.sub_r;
             };
@@ -869,8 +876,8 @@ impl SynthEngine {
             Some(&self.telemetry),
         );
         let (mut out_l, mut out_r) = (
-            fx_l * self.smoothed_master_gain,
-            fx_r * self.smoothed_master_gain,
+            (fx_l + sum_direct_l * HEADROOM) * self.smoothed_master_gain,
+            (fx_r + sum_direct_r * HEADROOM) * self.smoothed_master_gain,
         );
         if params.dc_blocker {
             (out_l, out_r) = self.dc_blocker.process(out_l, out_r);

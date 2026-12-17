@@ -160,6 +160,7 @@ fn apply_noise_modulation(
     let mut out = *noise;
     out.color =
         (out.color + mod_offsets[ModDestination::NoiseColor.index()] * 2.0).clamp(-1.0, 1.0);
+    out.pan = (out.pan + 2.0 * mod_offsets[ModDestination::NoisePan.index()]).clamp(-1.0, 1.0);
     out.stereo = (out.stereo + mod_offsets[ModDestination::NoiseStereo.index()]).clamp(0.0, 1.0);
     out.level = (out.level + mod_offsets[ModDestination::NoiseLevel.index()]).clamp(0.0, 1.0);
     out
@@ -240,6 +241,10 @@ fn route_direct_to_bus(out: &mut VoiceBusOutput, dest: DirectDest, l: f32, r: f3
         DirectDest::BusB => {
             out.bus_b_l += l;
             out.bus_b_r += r;
+        }
+        DirectDest::DirectOut => {
+            out.direct_l += l;
+            out.direct_r += r;
         }
         DirectDest::Sub => {
             out.sub_l += l;
@@ -403,7 +408,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
 
     // Noise Generator
     let mod_noise = apply_noise_modulation(&params.noise, mod_offsets);
-    let (nl, nr) = noise.process_sample(&mod_noise, sample_rate);
+    let (nl, nr) = noise.process_stereo(&mod_noise, sample_rate, effective_note);
     if mod_routing.noise_direct != DirectDest::Off {
         route_direct_to_bus(&mut bus_out, mod_routing.noise_direct, nl, nr);
     } else {
@@ -636,7 +641,7 @@ mod tests {
 
     #[test]
     fn apply_osc_modulation_routes_unison_spread_and_blend_destinations() {
-        assert_eq!(NUM_VOICE_MOD_DESTS, 110);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 111);
         let params = SynthParams::default();
         let overrides = VoiceControlOverrides::from_params(&params);
         let osc_p = OscParams {
@@ -655,7 +660,7 @@ mod tests {
         assert!((modulated.unison_wt_spread - 0.7).abs() < 1e-5);
         assert!((modulated.unison_warp_spread - 0.7).abs() < 1e-5);
 
-        // Verify index roundtrip for all 110 voice mod destinations.
+        // Verify index roundtrip for all voice mod destinations.
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");
             assert_eq!(dest.index(), idx);

@@ -8,10 +8,10 @@ use nih_plug::prelude::{EnumParam, FloatParam, GuiContext};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    bold_label, build_enum_dropdown, build_flex_knob_cell_mod, build_flex_knob_cell_mod_dim_tooltip,
-    build_module_header,
+    bold_label, build_enum_dropdown, build_flex_knob_cell_mod,
+    build_flex_knob_cell_mod_dim_tooltip, build_module_header,
 };
-use super::mod_bar::{bottom_tab_tag, ModUiState};
+use super::mod_bar::{ModUiState, bottom_tab_tag};
 use super::tokens;
 use super::{BottomTab, UiData};
 use crate::{DirectRouteParam, FilterBusParam, FilterRoutingParam, JishynPluginParams};
@@ -26,6 +26,7 @@ pub(super) const DIRECT_ROUTE_ITEMS: &[(&str, DirectRouteParam)] = &[
     ("Bus A", DirectRouteParam::BusA),
     ("Bus B", DirectRouteParam::BusB),
     ("Bus C", DirectRouteParam::Sub),
+    ("Direct Out", DirectRouteParam::DirectOut),
 ];
 
 pub(super) const FILTER_BUS_ITEMS: &[(&str, FilterBusParam)] = &[
@@ -71,11 +72,12 @@ fn build_source_send_column<FB, FD>(
                     DirectRouteParam::BusA => "Bus A",
                     DirectRouteParam::BusB => "Bus B",
                     DirectRouteParam::Sub => "Bus C",
+                    DirectRouteParam::DirectOut => "Direct Out",
                     DirectRouteParam::Off => "Filters",
                 };
                 format!("Direct -> {target} (skips Filters & Inserts)")
             },
-        ) ;
+        );
 
         build_enum_dropdown(
             cx,

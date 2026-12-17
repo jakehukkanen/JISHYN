@@ -497,6 +497,37 @@ pub(super) fn migrate_mod_matrix_for_patch(patch: &JishynPatch) -> ModMatrixStat
 pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: ParamPtr) -> f32 {
     // SAFETY: Caller passes valid `ParamPtr` from a live `JishynPluginParams`.
     unsafe {
+        if patch.version < 13 {
+            let old_steps = if id.starts_with("ms_play_") {
+                Some(2.0)
+            } else if id.ends_with("_direct") {
+                Some(3.0)
+            } else {
+                None
+            };
+            if (old_steps.is_some() || id.starts_with("ms_") || id == "noise_stereo")
+                && !patch.plain_params.contains_key(id)
+                && !patch.enum_names.contains_key(id)
+            {
+                if let Some(&norm) = patch.params.get(id) {
+                    if let Some(steps) = old_steps {
+                        if norm.is_finite() {
+                            return ptr.preview_normalized((norm.clamp(0.0, 1.0) * steps).round());
+                        }
+                    }
+                } else if id == "noise_stereo" {
+                    return 0.5;
+                } else if id.starts_with("ms_smooth_") {
+                    return 0.05;
+                } else if id.starts_with("ms_sync_") {
+                    return ptr.preview_normalized(1.0);
+                } else if id.starts_with("ms_play_") {
+                    return 0.0;
+                } else if id.starts_with("ms_sden_") {
+                    return ptr.preview_normalized(7.0);
+                }
+            }
+        }
         if patch.version < 4 {
             if let Some((prefix, osc_num)) = parse_osc_suffix(id) {
                 let st = legacy_osc_warp_state(patch, osc_num);

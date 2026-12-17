@@ -1,0 +1,56 @@
+name = "gate_and_routing"
+description = "Verify Gate Loop defaults and Direct Out playback."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1000.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "838402719" # ms_play_1
+expected = 3.0
+
+[[steps]]
+action = "set_param"
+param_id = "1456041910" # osc1_direct
+normalized = 1.0
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1456041910"
+expected = 4.0
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

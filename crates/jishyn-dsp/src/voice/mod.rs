@@ -212,6 +212,7 @@ impl Voice {
             ms_p.rate_mod = self.mod_offsets[ModDestination::modseq_rate(i).index()];
             ms_p.row_mod = self.mod_offsets[ModDestination::modseq_row(i).index()];
             sources[src_idx] = if ms_p.retrig == ModSeqRetrig::PolyVoice {
+                self.modseqs[i].set_gate(!self.releasing);
                 self.modseqs[i].advance_with_mseg(
                     dt_seconds,
                     params.tempo_bpm,
