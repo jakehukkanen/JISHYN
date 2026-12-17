@@ -8,22 +8,53 @@ use nih_plug::prelude::*;
 use nih_plug_vizia::ViziaState;
 use std::sync::Arc;
 mod editor;
+mod presets;
+use serde::{Deserialize, Serialize};
 
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HenshynModeParam {
     Cepstral,
     Geometric,
     Weave,
     Carve,
 }
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HenshynResParam {
-    #[name = "1024"]
+    #[name = "256"]
+    #[serde(rename = "256")]
+    UltraTight,
+    #[name = "512"]
+    #[serde(rename = "512")]
     Tight,
-    #[name = "2048"]
+    #[name = "1024"]
+    #[serde(rename = "1024")]
     Standard,
+    #[name = "2048"]
+    #[serde(rename = "2048")]
+    High,
     #[name = "4096"]
+    #[serde(rename = "4096")]
     Chord,
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HenshynScFilterTypeParam {
+    #[name = "HP"]
+    Hp,
+    #[name = "BP"]
+    Bp,
+    #[name = "LP"]
+    Lp,
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HenshynScFilterSlopeParam {
+    #[name = "12 dB"]
+    Db12,
+    #[name = "24 dB"]
+    Db24,
+    #[name = "36 dB"]
+    Db36,
+    #[name = "48 dB"]
+    Db48,
 }
 #[derive(Params)]
 pub struct HenshynParams {
@@ -47,8 +78,18 @@ pub struct HenshynParams {
     pub detail: FloatParam,
     #[id = "snap"]
     pub snap: FloatParam,
-    #[id = "sub_keep"]
-    pub sub_keep: FloatParam,
+    #[id = "formant_snap"]
+    pub formant_snap: BoolParam,
+    #[id = "lo_split"]
+    pub lo_split: FloatParam,
+    #[id = "hi_split"]
+    pub hi_split: FloatParam,
+    #[id = "sc_flt_type"]
+    pub sc_flt_type: EnumParam<HenshynScFilterTypeParam>,
+    #[id = "sc_flt_slope"]
+    pub sc_flt_slope: EnumParam<HenshynScFilterSlopeParam>,
+    #[id = "sc_flt_freq"]
+    pub sc_flt_freq: FloatParam,
     #[id = "a_gain"]
     pub a_gain: FloatParam,
     #[id = "sc_gain"]
@@ -60,7 +101,7 @@ pub struct HenshynParams {
     #[id = "out_gain"]
     pub out_gain: FloatParam,
 }
-fn parse_sub(text: &str) -> Option<f32> {
+fn parse_frequency(text: &str) -> Option<f32> {
     let text = text.trim().to_ascii_lowercase();
     if text == "off" {
         return Some(0.);
@@ -68,7 +109,15 @@ fn parse_sub(text: &str) -> Option<f32> {
     let value = text.trim_end_matches("hz").trim();
     let (number, scale) = value.strip_suffix('k').map_or((value, 1.), |v| (v, 1000.));
     let hz = number.trim().parse::<f32>().ok()? * scale;
-    hz.is_finite().then(|| henshyn_sub_keep_norm(hz))
+    (hz.is_finite() && hz >= 0.).then_some(hz)
+}
+fn frequency(name: &'static str, hz: fn(f32) -> f32, norm: fn(f32) -> f32) -> FloatParam {
+    FloatParam::new(name, norm(0.), FloatRange::Linear { min: 0., max: 1. })
+        .with_value_to_string(Arc::new(move |v| match hz(v) {
+            0. => "OFF".into(),
+            value => format_hz(value),
+        }))
+        .with_string_to_value(Arc::new(move |text| parse_frequency(text).map(norm)))
 }
 impl Default for HenshynParams {
     fn default() -> Self {
@@ -111,15 +160,16 @@ impl Default for HenshynParams {
             formant: signed("Formant", " st"),
             detail: percent("Detail", defaults.detail),
             snap: percent("Snap", defaults.snap),
-            sub_keep: FloatParam::new("Sub Keep", 0., unit)
-                .with_value_to_string(Arc::new(|x| {
-                    if x < 0.01 {
-                        "OFF".into()
-                    } else {
-                        format_hz(henshyn_sub_keep_hz(x))
-                    }
-                }))
-                .with_string_to_value(Arc::new(parse_sub)),
+            formant_snap: BoolParam::new("Formant Snap", false),
+            lo_split: frequency("Low Split", henshyn_lo_split_hz, henshyn_lo_split_norm),
+            hi_split: frequency("High Split", henshyn_hi_split_hz, henshyn_hi_split_norm),
+            sc_flt_freq: frequency(
+                "SC Filter Frequency",
+                henshyn_sc_flt_hz,
+                henshyn_sc_flt_norm,
+            ),
+            sc_flt_type: EnumParam::new("SC Filter Type", HenshynScFilterTypeParam::Hp),
+            sc_flt_slope: EnumParam::new("SC Filter Slope", HenshynScFilterSlopeParam::Db48),
             a_gain: signed("A Gain", " dB"),
             sc_gain: signed("SC Gain", " dB"),
             sc_listen: BoolParam::new("SC Listen", false),
@@ -139,6 +189,8 @@ impl HenshynParams {
                 HenshynModeParam::Carve => HenshynMode::Carve,
             },
             resolution: match self.resolution.value() {
+                HenshynResParam::UltraTight => HenshynResolution::UltraTight,
+                HenshynResParam::High => HenshynResolution::High,
                 HenshynResParam::Tight => HenshynResolution::Tight,
                 HenshynResParam::Standard => HenshynResolution::Standard,
                 HenshynResParam::Chord => HenshynResolution::Chord,
@@ -149,7 +201,21 @@ impl HenshynParams {
             formant_st: self.formant.value(),
             detail: self.detail.value(),
             snap: self.snap.value(),
-            sub_keep_hz: henshyn_sub_keep_hz(self.sub_keep.value()),
+            formant_snap: self.formant_snap.value(),
+            lo_split_hz: henshyn_lo_split_hz(self.lo_split.value()),
+            hi_split_hz: henshyn_hi_split_hz(self.hi_split.value()),
+            sc_flt_freq_hz: henshyn_sc_flt_hz(self.sc_flt_freq.value()),
+            sc_flt_type: match self.sc_flt_type.value() {
+                HenshynScFilterTypeParam::Hp => HenshynScFilterType::Hp,
+                HenshynScFilterTypeParam::Bp => HenshynScFilterType::Bp,
+                HenshynScFilterTypeParam::Lp => HenshynScFilterType::Lp,
+            },
+            sc_flt_slope: match self.sc_flt_slope.value() {
+                HenshynScFilterSlopeParam::Db12 => HenshynScFilterSlope::Db12,
+                HenshynScFilterSlopeParam::Db24 => HenshynScFilterSlope::Db24,
+                HenshynScFilterSlopeParam::Db36 => HenshynScFilterSlope::Db36,
+                HenshynScFilterSlopeParam::Db48 => HenshynScFilterSlope::Db48,
+            },
             a_gain: util::db_to_gain(self.a_gain.value()),
             sc_gain: util::db_to_gain(self.sc_gain.value()),
             sc_listen: self.sc_listen.value(),
@@ -203,6 +269,25 @@ impl Plugin for HenshynPlugin {
     }
     fn editor(&mut self, _: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         editor::create(self.params.clone(), self.telemetry.clone())
+    }
+    fn filter_state(state: &mut PluginState) {
+        use nih_plug::wrapper::state::ParamValue;
+        // Only v1 host states contain sub_keep. The old resolution indices
+        // represent 1024, 2048 and 4096 respectively.
+        if let Some(ParamValue::F32(sub)) = state.params.remove("sub_keep") {
+            let hz = if sub < 0.01 {
+                0.
+            } else {
+                40. * 6.25_f32.powf((sub - 0.01) / 0.99)
+            };
+            state.params.insert(
+                "lo_split".into(),
+                ParamValue::F32(henshyn_lo_split_norm(hz)),
+            );
+            if let Some(ParamValue::I32(index)) = state.params.get_mut("res") {
+                *index = (*index).clamp(0, 2) + 2;
+            }
+        }
     }
     fn initialize(
         &mut self,
@@ -269,17 +354,17 @@ mod tests {
     fn all_plugin_parameter_ids_are_unique() {
         let p = HenshynParams::default();
         let ids = p.param_map();
-        assert_eq!(ids.len(), 15);
+        assert_eq!(ids.len(), 20);
         assert_eq!(
             ids.iter()
                 .map(|x| &x.0)
                 .collect::<std::collections::HashSet<_>>()
                 .len(),
-            15
+            20
         );
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&p);
-        assert_eq!(parse_sub("0.12 kHz"), parse_sub("120 Hz"));
-        assert_eq!(parse_sub("OFF"), Some(0.));
+        assert_eq!(parse_frequency("0.12 kHz"), parse_frequency("120 Hz"));
+        assert_eq!(parse_frequency("OFF"), Some(0.));
     }
     #[test]
     fn signed_controls_reject_non_finite_text() {
@@ -295,11 +380,11 @@ mod tests {
     fn henshyn_pdc_debouncer_transitions() {
         let mut plugin = HenshynPlugin::default();
         let mut p = plugin.params.snapshot();
-        assert_eq!(p.latency_samples(), 2048);
-        plugin.pdc.reset_reported(48000., 2048);
+        assert_eq!(p.latency_samples(), 1024);
+        plugin.pdc.reset_reported(48000., 1024);
         for (res, target) in [
+            (HenshynResolution::UltraTight, 256),
             (HenshynResolution::Chord, 4096),
-            (HenshynResolution::Tight, 1024),
             (HenshynResolution::Tight, 0),
         ] {
             p.enabled = target != 0;
@@ -308,6 +393,27 @@ mod tests {
             assert_eq!(
                 plugin.pdc.update_block(p.latency_samples(), 1),
                 Some(target)
+            );
+        }
+    }
+    #[test]
+    fn migrate_v1_host_state_once() {
+        use nih_plug::wrapper::state::ParamValue;
+        for index in 0..3 {
+            let mut state = PluginState {
+                version: String::new(),
+                params: [
+                    ("res".into(), ParamValue::I32(index)),
+                    ("sub_keep".into(), ParamValue::F32(1.)),
+                ]
+                .into(),
+                fields: Default::default(),
+            };
+            HenshynPlugin::filter_state(&mut state);
+            HenshynPlugin::filter_state(&mut state);
+            assert!(matches!(state.params["res"],ParamValue::I32(i) if i==index+2));
+            assert!(
+                matches!(state.params["lo_split"],ParamValue::F32(v) if (henshyn_lo_split_hz(v)-250.).abs()<0.01)
             );
         }
     }

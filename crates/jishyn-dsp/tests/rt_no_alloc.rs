@@ -349,8 +349,10 @@ fn henshyn_all_modes_and_resolutions_zero_alloc() {
             HenshynMode::Carve,
         ] {
             for resolution in [
+                HenshynResolution::UltraTight,
                 HenshynResolution::Tight,
                 HenshynResolution::Standard,
+                HenshynResolution::High,
                 HenshynResolution::Chord,
             ] {
                 for sc_listen in [false, true] {
@@ -358,7 +360,11 @@ fn henshyn_all_modes_and_resolutions_zero_alloc() {
                         mode,
                         resolution,
                         sc_listen,
-                        sub_keep_hz: if sc_listen { 0. } else { 120. },
+                        hi_split_hz: 4500.,
+                        sc_flt_freq_hz: 900.,
+                        sc_flt_type: HenshynScFilterType::Bp,
+                        formant_snap: true,
+                        lo_split_hz: if sc_listen { 0. } else { 120. },
                         formant_st: 7.,
                         snap: 0.9,
                         ..Default::default()

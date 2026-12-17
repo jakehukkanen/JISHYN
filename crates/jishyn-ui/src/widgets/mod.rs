@@ -164,12 +164,14 @@ pub fn capture_parameter_drag<V: View>(
             WindowEvent::FocusOut if meta.target == cx.current() || meta.origin == Entity::root() => {
                 cancel(view, cx);
             }
-            WindowEvent::MouseMove(..) if cx.mouse().left.state != MouseButtonState::Pressed => {
-                cancel(view, cx);
-            }
-            #[cfg(target_os = "macos")]
-            WindowEvent::MouseEnter if cx.is_focused() && !macos_left_button_down() => {
-                cancel(view, cx);
+            WindowEvent::MouseMove(..) | WindowEvent::MouseEnter => {
+                let released = cx.mouse().left.state != MouseButtonState::Pressed;
+                #[cfg(all(target_os = "macos", not(test)))]
+                let released = released
+                    || (cx.is_focused() && cx.is_cursor_icon_locked() && !macos_left_button_down());
+                if released {
+                    cancel(view, cx);
+                }
             }
             _ => {}
         });
@@ -181,7 +183,7 @@ pub fn capture_parameter_drag<V: View>(
 }
 
 // Vizia updates its cached button state only when it receives the corresponding event.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 #[allow(unexpected_cfgs)]
 fn macos_left_button_down() -> bool {
     use objc::{class, msg_send, sel, sel_impl};

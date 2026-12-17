@@ -9,7 +9,9 @@ pub mod fx;
 pub mod henshyn;
 pub use henshyn::{
     HENSHYN_MAX_FFT, HENSHYN_SPECTRUM_BINS, HenshynMode, HenshynProcessParams, HenshynResolution,
-    HenshynStereo, HenshynTelemetry, henshyn_sub_keep_hz, henshyn_sub_keep_norm,
+    HenshynStereo, HenshynTelemetry, HenshynScFilterType, HenshynScFilterSlope,
+    henshyn_lo_split_hz, henshyn_lo_split_norm, henshyn_hi_split_hz, henshyn_hi_split_norm,
+    henshyn_sc_flt_hz, henshyn_sc_flt_norm,
 };
 pub mod insert;
 pub mod mod_matrix;

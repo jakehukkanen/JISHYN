@@ -1,5 +1,11 @@
 //! Dual-input stereo spectral fusion. All FFT storage is provisioned at construction.
-use crate::fx::{dynamics::Lr4BandFilter, flush_denormal};
+use crate::{
+    fx::{
+        butterworth_allpass_coeffs, butterworth_hp_coeffs, butterworth_lp_coeffs,
+        dynamics::Lr4BandFilter, flush_denormal,
+    },
+    oversample::{Biquad, BiquadCoeffs},
+};
 use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 use std::{
     f32::consts::{PI, TAU},
@@ -24,13 +30,15 @@ pub enum HenshynMode {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HenshynResolution {
+    UltraTight,
     Tight,
     Standard,
+    High,
     Chord,
 }
 impl HenshynResolution {
     pub fn fft_size(self) -> usize {
-        1024 << self as usize
+        256 << self as usize
     }
     pub fn hop_size(self) -> usize {
         self.fft_size() / HENSHYN_OVERLAP
@@ -39,18 +47,58 @@ impl HenshynResolution {
         self.fft_size() as u32
     }
 }
-pub fn henshyn_sub_keep_hz(norm: f32) -> f32 {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HenshynScFilterType {
+    Hp,
+    Bp,
+    Lp,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HenshynScFilterSlope {
+    Db12,
+    Db24,
+    Db36,
+    Db48,
+}
+
+fn low_off_hz(norm: f32, min: f32, max: f32) -> f32 {
     if norm < 0.01 {
         0.
     } else {
-        40. * 6.25_f32.powf((norm.min(1.) - 0.01) / 0.99)
+        min * (max / min).powf((norm.min(1.) - 0.01) / 0.99)
     }
 }
-pub fn henshyn_sub_keep_norm(hz: f32) -> f32 {
-    if hz < 40. {
+fn low_off_norm(hz: f32, min: f32, max: f32) -> f32 {
+    if hz < min {
         0.
     } else {
-        0.01 + 0.99 * (hz.min(250.) / 40.).ln() / 6.25_f32.ln()
+        0.01 + 0.99 * (hz.min(max) / min).ln() / (max / min).ln()
+    }
+}
+pub fn henshyn_sc_flt_hz(norm: f32) -> f32 {
+    low_off_hz(norm, 20., 16000.)
+}
+pub fn henshyn_sc_flt_norm(hz: f32) -> f32 {
+    low_off_norm(hz, 20., 16000.)
+}
+pub fn henshyn_lo_split_hz(norm: f32) -> f32 {
+    low_off_hz(norm, 40., 4000.)
+}
+pub fn henshyn_lo_split_norm(hz: f32) -> f32 {
+    low_off_norm(hz, 40., 4000.)
+}
+pub fn henshyn_hi_split_hz(norm: f32) -> f32 {
+    if norm > 0.99 {
+        0.
+    } else {
+        500. * 40_f32.powf(norm.max(0.) / 0.99)
+    }
+}
+pub fn henshyn_hi_split_norm(hz: f32) -> f32 {
+    if hz <= 0. {
+        1.
+    } else {
+        (0.99 * (hz.clamp(500., 20000.) / 500.).ln() / 40_f32.ln()).min(0.99)
     }
 }
 
@@ -65,7 +113,12 @@ pub struct HenshynProcessParams {
     pub detail: f32,
     pub formant_st: f32,
     pub snap: f32,
-    pub sub_keep_hz: f32,
+    pub formant_snap: bool,
+    pub lo_split_hz: f32,
+    pub hi_split_hz: f32,
+    pub sc_flt_type: HenshynScFilterType,
+    pub sc_flt_slope: HenshynScFilterSlope,
+    pub sc_flt_freq_hz: f32,
     /// Linear amplitude multipliers.
     pub a_gain: f32,
     pub sc_gain: f32,
@@ -94,7 +147,12 @@ impl Default for HenshynProcessParams {
             detail: 0.75,
             formant_st: 0.,
             snap: 0.35,
-            sub_keep_hz: 0.,
+            formant_snap: false,
+            lo_split_hz: 0.,
+            hi_split_hz: 0.,
+            sc_flt_type: HenshynScFilterType::Hp,
+            sc_flt_slope: HenshynScFilterSlope::Db48,
+            sc_flt_freq_hz: 0.,
             a_gain: 1.,
             sc_gain: 1.,
             sc_listen: false,
@@ -243,12 +301,103 @@ impl Source {
     }
 }
 
+#[derive(Default)]
+struct SidechainFilter {
+    settings: Option<(HenshynScFilterType, HenshynScFilterSlope, f32)>,
+    stages: [Biquad; 4],
+    count: usize,
+}
+impl SidechainFilter {
+    fn configure(&mut self, sr: f32, p: &HenshynProcessParams) {
+        let freq = p.sc_flt_freq_hz.min(sr * 0.449);
+        let settings = (p.sc_flt_type, p.sc_flt_slope, freq);
+        if self.settings == Some(settings) {
+            return;
+        }
+        let count = if freq >= 20. {
+            p.sc_flt_slope as usize + 1
+        } else {
+            0
+        };
+        if self.count != count || self.settings.is_some_and(|s| s.0 != p.sc_flt_type) {
+            self.stages.fill(Biquad::default());
+        }
+        self.count = count;
+        self.settings = Some(settings);
+        if count == 0 {
+            return;
+        }
+        let sr = sr as f64;
+        let freq = freq as f64;
+        let coeffs = match p.sc_flt_type {
+            HenshynScFilterType::Hp => butterworth_hp_coeffs(sr, freq),
+            HenshynScFilterType::Lp => butterworth_lp_coeffs(sr, freq),
+            HenshynScFilterType::Bp => {
+                // Constant peak gain band-pass with Butterworth Q.
+                let omega = std::f64::consts::TAU * freq / sr;
+                let alpha = omega.sin() * std::f64::consts::FRAC_1_SQRT_2;
+                let inv = (1. + alpha).recip();
+                BiquadCoeffs {
+                    b0: alpha * inv,
+                    b1: 0.,
+                    b2: -alpha * inv,
+                    a1: -2. * omega.cos() * inv,
+                    a2: (1. - alpha) * inv,
+                }
+            }
+        };
+        for stage in &mut self.stages[..count] {
+            stage.set_coeffs(coeffs);
+        }
+    }
+    fn process(&mut self, mut x: f32) -> f32 {
+        for stage in &mut self.stages[..self.count] {
+            x = clean(stage.process(x));
+        }
+        x
+    }
+}
+
+#[derive(Default)]
+struct Split {
+    freq: f32,
+    band: Lr4BandFilter,
+    phase: Biquad,
+}
+impl Split {
+    fn configure(&mut self, sr: f32, freq: f32) {
+        let freq = freq.min(sr * 0.449);
+        if self.freq == freq {
+            return;
+        }
+        self.freq = freq;
+        if freq <= 0. {
+            self.band.reset();
+            self.phase.reset();
+            return;
+        }
+        self.band.set_freq(sr as f64, freq as f64);
+        self.phase
+            .set_coeffs(butterworth_allpass_coeffs(sr as f64, freq as f64));
+    }
+    // The sum of the LR4 branches is a second-order all-pass. Apply that
+    // phase to A and add only the selected band of the wet-minus-dry signal.
+    fn process(&mut self, dry: &mut f32, delta: &mut f32, high_pass: bool) {
+        if self.freq > 0. {
+            *dry = clean(self.phase.process(*dry));
+            let (lo, hi) = self.band.split(*delta);
+            *delta = clean(if high_pass { hi } else { lo });
+        }
+    }
+}
+
 struct Channel {
     a: Source,
     b: Source,
     ola: Vec<f32>,
-    dry_filter: Lr4BandFilter,
-    wet_filter: Lr4BandFilter,
+    lo: Split,
+    hi: Split,
+    sc: SidechainFilter,
 }
 impl Channel {
     fn new() -> Self {
@@ -256,8 +405,9 @@ impl Channel {
             a: Source::new(),
             b: Source::new(),
             ola: vec![0.; HENSHYN_MAX_FFT],
-            dry_filter: Default::default(),
-            wet_filter: Default::default(),
+            lo: Split::default(),
+            hi: Split::default(),
+            sc: SidechainFilter::default(),
         }
     }
     fn reset(&mut self) {
@@ -266,8 +416,9 @@ impl Channel {
             source.previous.fill(0.);
         }
         self.ola.fill(0.);
-        self.dry_filter.reset();
-        self.wet_filter.reset();
+        self.lo = Split::default();
+        self.hi = Split::default();
+        self.sc = SidechainFilter::default();
     }
 }
 
@@ -285,7 +436,12 @@ impl Frame {
         let g = p.grain;
         let d = p.detail;
         let out = &mut self.magnitude[..count];
-        let ratio = 2_f32.powf(p.formant_st / 12.);
+        let shift = if p.formant_snap {
+            p.formant_st.round()
+        } else {
+            p.formant_st
+        };
+        let ratio = 2_f32.powf(shift / 12.);
         let src = |k: usize| (k as f32 / ratio).min((count - 1) as f32);
         for (k, v) in self.warped[..count].iter_mut().enumerate() {
             *v = interpolate(&b.mag[..count], src(k));
@@ -445,12 +601,11 @@ impl Frame {
 
 pub struct HenshynStereo {
     sr: f32,
-    plans: [Plan; 3],
+    plans: [Plan; 5],
     frame: Frame,
     channels: [Channel; 2],
     cursor: usize,
     latency: u32,
-    cutoff: f32,
     hold: usize,
     levels: Option<[f32; 4]>,
     slew: f32,
@@ -458,7 +613,7 @@ pub struct HenshynStereo {
 impl HenshynStereo {
     pub fn new(sample_rate: f32) -> Self {
         let mut planner = FftPlanner::new();
-        let plans = std::array::from_fn(|i| Plan::new(&mut planner, 1024 << i, sample_rate));
+        let plans = std::array::from_fn(|i| Plan::new(&mut planner, 256 << i, sample_rate));
         let len = plans
             .iter()
             .flat_map(|p| {
@@ -482,7 +637,6 @@ impl HenshynStereo {
             channels: std::array::from_fn(|_| Channel::new()),
             cursor: 0,
             latency: 0,
-            cutoff: 0.,
             hold: 0,
             levels: None,
             slew: 1. - (-1. / (sample_rate * 0.005)).exp(),
@@ -510,17 +664,16 @@ impl HenshynStereo {
             self.reset();
             self.latency = p.latency_samples();
         }
-        if self.cutoff != p.sub_keep_hz {
-            self.cutoff = p.sub_keep_hz;
-            for ch in &mut self.channels {
-                for filter in [&mut ch.dry_filter, &mut ch.wet_filter] {
-                    if self.cutoff >= 40. {
-                        filter.set_freq(self.sr as f64, self.cutoff as f64);
-                    } else {
-                        filter.reset();
-                    }
-                }
-            }
+        let hi = p.hi_split_hz;
+        let lo = if hi > 0. {
+            p.lo_split_hz.min(hi)
+        } else {
+            p.lo_split_hz
+        };
+        for ch in &mut self.channels {
+            ch.sc.configure(self.sr, p);
+            ch.lo.configure(self.sr, lo);
+            ch.hi.configure(self.sr, hi);
         }
         let n = p.resolution.fft_size();
         let mut peaks = [0_f32; 3];
@@ -542,19 +695,23 @@ impl HenshynStereo {
                         .unwrap_or_default()
                         * sc_gain,
                 );
+                let ch = &mut self.channels[c];
+                let b = ch.sc.process(b);
                 if p.enabled {
-                    let ch = &mut self.channels[c];
-                    let mut wet = std::mem::take(&mut ch.ola[self.cursor]);
+                    let wet = std::mem::take(&mut ch.ola[self.cursor]);
                     // Reading before overwriting makes the analysis rings exact N-sample delays.
                     let dry = std::mem::replace(&mut ch.a.ring[self.cursor], a);
                     let listen = std::mem::replace(&mut ch.b.ring[self.cursor], b);
-                    if self.cutoff >= 40. {
-                        wet = ch.dry_filter.split(dry).0 + ch.wet_filter.split(wet).1;
-                    }
+                    let mut phase_dry = dry;
+                    let mut delta = wet - dry;
+                    ch.lo.process(&mut phase_dry, &mut delta, true);
+                    ch.hi.process(&mut phase_dry, &mut delta, false);
                     let result = if p.sc_listen {
                         listen
-                    } else {
+                    } else if lo <= 0. && hi <= 0. {
                         mix(dry, wet, blend)
+                    } else {
+                        phase_dry + blend * delta
                     };
                     *sample = clean(result * out_gain).clamp(-16., 16.);
                 } else if !sample.is_finite() {
@@ -633,7 +790,7 @@ mod tests {
     #[test]
     fn impulse_cola() {
         for mode in [Cepstral, Geometric, Weave, Carve] {
-            for resolution in [Tight, Standard, Chord] {
+            for resolution in [UltraTight, Tight, Standard, High, Chord] {
                 let p = HenshynProcessParams {
                     resolution,
                     body: 0.,
@@ -729,13 +886,13 @@ mod tests {
     }
 
     #[test]
-    fn sub_keep() {
+    fn lo_split() {
         for mode in [Weave, Carve] {
             let y = render(
                 HenshynProcessParams {
                     grain: 1.,
                     pulse: 1.,
-                    sub_keep_hz: 120.,
+                    lo_split_hz: 120.,
                     ..params(mode)
                 },
                 |i| sine(55., i),
@@ -751,8 +908,8 @@ mod tests {
         assert!(render(p, chord, |_| 0.).iter().all(|x| *x == 0.));
         p.sc_listen = true;
         let y = render(p, chord, noise);
-        assert_eq!(y[2048], noise(0));
-        assert_eq!(y[3048], noise(1000));
+        assert_eq!(y[1024], noise(0));
+        assert_eq!(y[2024], noise(1000));
         p.enabled = false;
         assert_eq!(render(p, chord, noise)[123], chord(123));
         let mut dsp = HenshynStereo::new(SR);
@@ -765,7 +922,7 @@ mod tests {
             &params(Carve),
             &HenshynTelemetry::default(),
         );
-        assert!(left[2048..].iter().all(|x| (x - 0.1).abs() < 1e-4));
+        assert!(left[1024..].iter().all(|x| (x - 0.1).abs() < 1e-4));
     }
     #[test]
     fn stereo_listen_hold_and_reenable() {
@@ -773,7 +930,7 @@ mod tests {
         let telemetry = HenshynTelemetry::default();
         let mut p = HenshynProcessParams {
             sc_listen: true,
-            resolution: Tight,
+            resolution: Standard,
             ..params(Carve)
         };
         let mut l = [0.; 1024];
@@ -798,11 +955,122 @@ mod tests {
     }
 
     #[test]
-    fn sub_keep_roundtrip() {
-        assert_eq!(henshyn_sub_keep_hz(0.009), 0.);
+    fn lo_split_roundtrip() {
+        assert_eq!(henshyn_lo_split_hz(0.009), 0.);
         for i in 1..=100 {
             let x = i as f32 / 100.;
-            assert!((henshyn_sub_keep_norm(henshyn_sub_keep_hz(x)) - x).abs() < 1e-5);
+            assert!((henshyn_lo_split_norm(henshyn_lo_split_hz(x)) - x).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn filter_responses_and_audition() {
+        use HenshynScFilterSlope::*;
+        use HenshynScFilterType::*;
+        for kind in [Hp, Bp, Lp] {
+            let mut last = 1.;
+            for slope in [Db12, Db24, Db36, Db48] {
+                let p = HenshynProcessParams {
+                    sc_flt_type: kind,
+                    sc_flt_slope: slope,
+                    sc_flt_freq_hz: 1000.,
+                    sc_listen: true,
+                    ..params(Weave)
+                };
+                let b = |i| sine(240., i) + sine(1000., i) + sine(4000., i);
+                let y = render(p, |_| 0., b);
+                let pass = match kind {
+                    Hp => 4000.,
+                    Bp => 1000.,
+                    Lp => 240.,
+                };
+                let stop = if kind == Lp { 4000. } else { 240. };
+                let level = tone(&y[4384..], stop);
+                assert!(level < last * 0.5 && tone(&y[4384..], pass) > 0.9);
+                if kind == Bp {
+                    assert!(tone(&y[4384..], 4000.) < 0.4);
+                }
+                last = level;
+                let wet = render(
+                    HenshynProcessParams {
+                        sc_listen: false,
+                        grain: 1.,
+                        pulse: 1.,
+                        ..p
+                    },
+                    |_| 0.,
+                    b,
+                );
+                assert!(wet.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-4));
+            }
+        }
+    }
+    #[test]
+    fn splits_keep_dry_edges_and_wet_middle() {
+        let p = HenshynProcessParams {
+            lo_split_hz: 250.,
+            hi_split_hz: 4000.,
+            grain: 1.,
+            pulse: 1.,
+            ..params(Weave)
+        };
+        let a = |i| sine(50., i) + sine(12000., i) + sine(1500., i);
+        let y = render(p, a, |i| sine(1000., i));
+        for hz in [50., 1000., 12000.] {
+            assert!(tone(&y[4384..], hz) > 0.95);
+        }
+        assert!(tone(&y[4384..], 1500.) < 0.04);
+        let same = render(p, a, a);
+        for hz in [50., 1500., 12000.] {
+            assert!((tone(&same[4384..], hz) - 1.).abs() < 0.01);
+        }
+        let crossed = render(
+            HenshynProcessParams {
+                lo_split_hz: 4000.,
+                hi_split_hz: 500.,
+                ..p
+            },
+            a,
+            noise,
+        );
+        assert_eq!(
+            crossed,
+            render(
+                HenshynProcessParams {
+                    lo_split_hz: 500.,
+                    hi_split_hz: 500.,
+                    ..p
+                },
+                a,
+                noise
+            )
+        );
+    }
+    #[test]
+    fn formant_snap_rounds_automation() {
+        let shifted = |formant_st, formant_snap| {
+            render(
+                HenshynProcessParams {
+                    formant_st,
+                    formant_snap,
+                    ..params(Cepstral)
+                },
+                noise,
+                chord,
+            )
+        };
+        assert_eq!(shifted(-4.6, true), shifted(-5., false));
+        assert_ne!(shifted(-4.6, false), shifted(-5., false));
+    }
+    #[test]
+    fn frequency_ranges() {
+        assert_eq!(henshyn_hi_split_hz(1.), 0.);
+        assert_eq!(henshyn_hi_split_norm(0.), 1.);
+        assert_eq!(henshyn_sc_flt_hz(0.), 0.);
+        for i in 0..=99 {
+            let x = i as f32 / 100.;
+            assert!((henshyn_hi_split_norm(henshyn_hi_split_hz(x)) - x).abs() < 1e-5);
+            assert!((henshyn_sc_flt_norm(henshyn_sc_flt_hz(x)) - x).abs() < 1e-5);
         }
     }
 }

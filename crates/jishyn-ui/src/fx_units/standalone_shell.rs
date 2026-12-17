@@ -194,11 +194,15 @@ fn build_settings_card_body(cx: &mut Context) {
 // Match the synth's transport guard. Vizia also synthesizes button presses from
 // keyboard events, so filtering the Space key alone can still activate a button.
 fn install_transport_guard(cx: &mut Context) {
-    cx.add_listener(|_view: &mut VStack, _cx, event| {
+    cx.add_listener(|_view: &mut VStack, cx, event| {
         event.map(|window_event, meta| match window_event {
             WindowEvent::KeyDown(Code::Space, _)
             | WindowEvent::KeyUp(Code::Space, _)
-            | WindowEvent::Press { mouse: false }
+                if cx.resolve_entity_identifier("standalone-text-input") != Some(cx.focused()) =>
+            {
+                meta.consume();
+            }
+            WindowEvent::Press { mouse: false }
             | WindowEvent::PressDown { mouse: false } => meta.consume(),
             _ => {}
         });

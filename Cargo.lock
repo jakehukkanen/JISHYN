@@ -1888,6 +1888,8 @@ dependencies = [
  "jishyn-ui",
  "nih_plug",
  "nih_plug_vizia",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

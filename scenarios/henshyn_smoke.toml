@@ -1,5 +1,5 @@
 name = "henshyn_smoke"
-description = "Exercise the expanded shell, all fusion modes, resolution switches and routing."
+description = "Exercise HENSHYN fusion, FFT sizes, splits, filtering, presets, routing and UI scaling."
 
 [[steps]]
 action = "load_plugin"
@@ -21,8 +21,8 @@ fail_on_warnings = true
 
 [[steps]]
 action = "assert_window_size"
-width = 700
-height = 440
+width = 720
+height = 452
 
 [[steps]]
 action = "screenshot"
@@ -88,33 +88,69 @@ realtime_pacing = true
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
 
+# Change FFT size through the header menu.
 [[steps]]
-action = "ui_click"
-selector = "text:1024[0]"
+action = "mouse_click"
+x = 563
+y = 17
 button = "left"
 
 [[steps]]
 action = "step"
-ms = 350.0
+ms = 180.0
 realtime_pacing = true
 
 [[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
-
-[[steps]]
 action = "ui_click"
-selector = "text:4096[0]"
+selector = "text:256[0]"
 button = "left"
 
 [[steps]]
 action = "step"
-ms = 350.0
+ms = 180.0
 realtime_pacing = true
 
 [[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
+action = "assert_ui_node"
+selector = "text:256[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 563
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:512[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:512[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 563
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
@@ -123,16 +159,69 @@ button = "left"
 
 [[steps]]
 action = "step"
-ms = 350.0
+ms = 180.0
 realtime_pacing = true
 
 [[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
+action = "assert_ui_node"
+selector = "text:2048[0]"
+expect_visible = true
 
 [[steps]]
 action = "mouse_click"
-x = 683
+x = 563
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:4096[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:4096[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 563
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:1024[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:1024[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 703
 y = 17
 button = "left"
 
@@ -162,7 +251,7 @@ expect_visible = true
 
 [[steps]]
 action = "mouse_click"
-x = 683
+x = 703
 y = 17
 button = "left"
 
@@ -180,13 +269,25 @@ action = "assert_ui_node"
 selector = "text:SPECTRUM[0]"
 expect_visible = true
 
+# Reset to Init before checking that the out-of-window drag changes the preset.
+[[steps]]
+action = "mouse_click"
+x = 246
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
 # Drag SC GAIN below the window, release, then click a different control.
 [[steps]]
 action = "mouse_drag"
-x1 = 476
-y1 = 388
-x2 = 476
-y2 = 490
+x1 = 557
+y1 = 406
+x2 = 557
+y2 = 510
 steps = 12
 button = "left"
 
@@ -197,19 +298,19 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:-24.0 dB[0]"
+selector = "text:Init *[0]"
 expect_visible = true
 
 # The two controls map their centers to 50% independent of DPI rounding.
 [[steps]]
 action = "mouse_click"
-x = 154
+x = 159
 y = 185
 button = "left"
 
 [[steps]]
 action = "mouse_click"
-x = 318
+x = 328
 y = 185
 button = "left"
 
@@ -235,6 +336,493 @@ action = "assert_param"
 param_id = "107027353"
 expected = 0.5
 tolerance = 0.02
+
+# Scrub BODY, GRAIN and PULSE vertically.
+[[steps]]
+action = "mouse_drag"
+x1 = 90
+y1 = 306
+x2 = 90
+y2 = 276
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# body
+[[steps]]
+action = "assert_param"
+param_id = "3029410"
+expected = 0.7
+tolerance = 0.03
+
+[[steps]]
+action = "mouse_drag"
+x1 = 196
+y1 = 306
+x2 = 196
+y2 = 276
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# grain
+[[steps]]
+action = "assert_param"
+param_id = "98615419"
+expected = 0.7
+tolerance = 0.03
+
+[[steps]]
+action = "mouse_drag"
+x1 = 312
+y1 = 306
+x2 = 312
+y2 = 276
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# pulse
+[[steps]]
+action = "assert_param"
+param_id = "107027353"
+expected = 0.7
+tolerance = 0.03
+
+# Toggle the three traces and check each pill changes independently.
+[[steps]]
+action = "screenshot"
+id = "visible"
+
+[[steps]]
+action = "mouse_click"
+x = 598
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 639
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 682
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "hidden"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "visible"
+after_id = "hidden"
+region = { x = 580, y = 53, width = 36, height = 18 }
+min_changed_pixels = 10
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "visible"
+after_id = "hidden"
+region = { x = 622, y = 53, width = 36, height = 18 }
+min_changed_pixels = 10
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "visible"
+after_id = "hidden"
+region = { x = 664, y = 53, width = 36, height = 18 }
+min_changed_pixels = 10
+
+[[steps]]
+action = "mouse_click"
+x = 598
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 639
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 682
+y = 62
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# Drag the LO and HI tabs from OFF into the spectrum.
+[[steps]]
+action = "mouse_drag"
+x1 = 384
+y1 = 89
+x2 = 480
+y2 = 90
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_drag"
+x1 = 688
+y1 = 198
+x2 = 613
+y2 = 198
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# lo_split
+[[steps]]
+action = "assert_param"
+param_id = "1803033950"
+expected = 0.35
+tolerance = 0.04
+
+# hi_split
+[[steps]]
+action = "assert_param"
+param_id = "244188764"
+expected = 0.57
+tolerance = 0.04
+
+# Use the visible slope row because the inspector reports its position before popup translation.
+# Select bandpass, change slope and raise cutoff. Enable semitone snap.
+[[steps]]
+action = "ui_click"
+selector = "text:HP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:BP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:48 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 358
+y = 397
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_drag"
+x1 = 427
+y1 = 405
+x2 = 427
+y2 = 360
+button = "left"
+steps = 12
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 175
+y = 345
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:BP[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:24 dB[0]"
+expect_visible = true
+
+# sc_flt_freq
+[[steps]]
+action = "assert_param"
+param_id = "1623069880"
+expected = 0.3
+tolerance = 0.03
+
+# formant_snap
+[[steps]]
+action = "assert_param"
+param_id = "1818972134"
+expected = 1.0
+tolerance = 0.03
+
+# Save a name containing a space. Recall Init, reload the saved values and cancel a save.
+[[steps]]
+action = "mouse_click"
+x = 477
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "a"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "space"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "b"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "enter"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:a b[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 246
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Init[0]"
+expect_visible = true
+
+# formant_snap
+[[steps]]
+action = "assert_param"
+param_id = "1818972134"
+expected = 0.0
+tolerance = 0.03
+
+[[steps]]
+action = "mouse_click"
+x = 440
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:a b[0]"
+expect_visible = true
+
+# formant_snap
+[[steps]]
+action = "assert_param"
+param_id = "1818972134"
+expected = 1.0
+tolerance = 0.03
+
+# hi_split
+[[steps]]
+action = "assert_param"
+param_id = "244188764"
+expected = 0.57
+tolerance = 0.04
+
+[[steps]]
+action = "mouse_click"
+x = 477
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "escape"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 246
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 300
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:a b[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# formant_snap
+[[steps]]
+action = "assert_param"
+param_id = "1818972134"
+expected = 1.0
+tolerance = 0.03
+
+[[steps]]
+action = "mouse_click"
+x = 246
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Init[0]"
+expect_visible = true
+
+# formant_snap
+[[steps]]
+action = "assert_param"
+param_id = "1818972134"
+expected = 0.0
+tolerance = 0.03
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
 
 [[steps]]
 action = "set_input_signal"
@@ -343,3 +931,61 @@ expected = 0.0
 action = "assert_audio"
 expect_finite = true
 expect_silent = false
+
+# Resize the running editor via Settings and check the main panel again.
+[[steps]]
+action = "mouse_click"
+x = 703
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 364
+y = 268
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:150%[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 1054
+y = 26
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECTRUM[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1080
+height = 678
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

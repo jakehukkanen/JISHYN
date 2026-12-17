@@ -1,24 +1,33 @@
 //! Expanded standalone spectral workstation.
-use crate::{HenshynModeParam, HenshynParams, HenshynResParam};
-use jishyn_dsp::{HenshynTelemetry, henshyn_sub_keep_hz};
+use crate::{
+    HenshynModeParam, HenshynParams, HenshynResParam, HenshynScFilterSlopeParam,
+    HenshynScFilterTypeParam, presets,
+};
+use jishyn_dsp::{
+    HenshynTelemetry, henshyn_hi_split_hz, henshyn_hi_split_norm, henshyn_lo_split_hz,
+    henshyn_lo_split_norm,
+};
 use jishyn_ui::{
-    controls::{bold_label, build_param_readout_box, build_segmented_tab_bar},
+    controls::{bold_label, build_enum_dropdown, build_param_readout_box, build_segmented_tab_bar},
     fx_units::{
         ExpandedStandaloneHeaderSpec, StandaloneFxUiData, build_expanded_standalone_shell,
         create_standalone_fx_editor,
     },
     scopes::ScopeFrame,
-    shell::{UiKitEvent, ensure_canvas_bold_font},
+    shell::{TooltipState, UiKitEvent, UiShellState, ensure_canvas_bold_font},
     theme::{self, vg_color},
     tokens::*,
-    widgets::{RotaryKnob, capture_parameter_drag, pointer_inside_control},
+    widgets::{KnobDimExt, RotaryKnob, capture_parameter_drag, pointer_inside_control},
 };
 use nih_plug::prelude::{Editor, FloatParam, GuiContext, Param, ParamSetter};
 use nih_plug_vizia::vizia::{prelude::*, vg};
 use nih_plug_vizia::widgets::util::ModifiersExt;
 use std::{
     cell::Cell,
-    sync::{Arc, atomic::Ordering::Relaxed},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 
 type DataModel = StandaloneFxUiData<HenshynParams>;
@@ -26,6 +35,7 @@ type Picker = fn(&Arc<HenshynParams>) -> &FloatParam;
 type Font = Cell<Option<vg::FontId>>;
 #[derive(Clone)]
 struct Panel {
+    traces: Arc<[AtomicBool; 3]>,
     params: Arc<HenshynParams>,
     gui: Arc<dyn GuiContext>,
     meters: Arc<HenshynTelemetry>,
@@ -44,7 +54,9 @@ pub fn create(
     meters: Arc<HenshynTelemetry>,
 ) -> Option<Box<dyn Editor>> {
     create_standalone_fx_editor(params.editor_state.clone(), move |cx, gui, theme, scale| {
+        presets::install(cx, params.clone(), gui.clone());
         let panel = Panel {
+            traces: Arc::new(std::array::from_fn(|_| AtomicBool::new(true))),
             params: params.clone(),
             gui,
             meters: meters.clone(),
@@ -62,24 +74,30 @@ pub fn create(
             scale,
             move |cx| {
                 use HenshynResParam::*;
+                presets::header(cx, header.params.clone());
                 bold_label(cx, "RES", "mini-label")
                     .width(Auto)
                     .height(Pixels(PILL_H))
                     .top(Stretch(1.))
                     .bottom(Stretch(1.));
                 let meters = header.meters.clone();
-                build_segmented_tab_bar(
+                build_enum_dropdown(
                     cx,
-                    &[Tight, Standard, Chord],
-                    DataModel::params.map(|p| p.resolution.value()),
-                    |r| match r {
-                        Tight => "1024",
-                        Standard => "2048",
-                        Chord => "4096",
-                    },
-                    move |cx, v| header.set(cx, &header.params.resolution, v),
+                    DataModel::params,
+                    header.params,
+                    header.gui,
+                    |p| &p.resolution,
+                    &[
+                        ("256", UltraTight),
+                        ("512", Tight),
+                        ("1024", Standard),
+                        ("2048", High),
+                        ("4096", Chord),
+                    ],
                 )
-                .width(Pixels(132.))
+                .id("henshyn-res")
+                .width(Pixels(64.))
+                .height(Pixels(CONTROL_H))
                 .top(Stretch(1.))
                 .bottom(Stretch(1.));
                 SidechainBadgeView {
@@ -94,6 +112,7 @@ pub fn create(
             },
             move |cx| build_body(cx, &panel),
         );
+        presets::overlay(cx);
     })
 }
 fn build_body(cx: &mut Context, panel: &Panel) {
@@ -104,7 +123,7 @@ fn build_body(cx: &mut Context, panel: &Panel) {
                 VStack::new(cx, |cx| build(cx, panel))
                     .class("hardware-module")
                     .toggle_class("module-disabled", disabled.clone())
-                    .width(Pixels(334.))
+                    .width(Pixels(344.))
                     .height(Stretch(1.))
                     .child_space(Pixels(CARD_PAD))
                     .row_between(Pixels(SPACE_MD));
@@ -115,24 +134,39 @@ fn build_body(cx: &mut Context, panel: &Panel) {
         HStack::new(cx, |cx| {
             bank(
                 cx,
+                panel,
                 "SCULPT",
-                [
-                    ("FORMANT", |p| &p.formant, true),
+                &[
+                    ("FRMNT", |p| &p.formant, true),
                     ("DETAIL", |p| &p.detail, false),
                     ("SNAP", |p| &p.snap, false),
-                    ("SUB KEEP", |p| &p.sub_keep, false),
                 ],
             );
-            Element::new(cx)
-                .class("seg-tab-sep")
-                .width(Pixels(1.))
-                .height(Stretch(1.));
+            divider(cx);
             bank(
                 cx,
+                panel,
+                "BANDS",
+                &[
+                    ("LO SPL", |p| &p.lo_split, false),
+                    ("HI SPL", |p| &p.hi_split, false),
+                ],
+            );
+            divider(cx);
+            bank(
+                cx,
+                panel,
+                "SC FILTER",
+                &[("FREQ", |p| &p.sc_flt_freq, false)],
+            );
+            divider(cx);
+            bank(
+                cx,
+                panel,
                 "I/O & MIX",
-                [
-                    ("A GAIN", |p| &p.a_gain, true),
-                    ("SC GAIN", |p| &p.sc_gain, true),
+                &[
+                    ("A GN", |p| &p.a_gain, true),
+                    ("SC GN", |p| &p.sc_gain, true),
                     ("MIX", |p| &p.mix, false),
                     ("OUT", |p| &p.out_gain, true),
                 ],
@@ -140,39 +174,124 @@ fn build_body(cx: &mut Context, panel: &Panel) {
         })
         .class("hardware-module")
         .toggle_class("module-disabled", disabled)
-        .height(Pixels(98.))
+        .height(Pixels(110.))
         .child_space(Pixels(CARD_PAD))
-        .col_between(Pixels(SPACE_LG));
+        .col_between(Pixels(SPACE_MD));
     })
     .row_between(Pixels(SPACE_LG));
 }
-fn bank(cx: &mut Context, title: &'static str, items: [(&'static str, Picker, bool); 4]) {
+fn divider(cx: &mut Context) {
+    Element::new(cx)
+        .class("seg-tab-sep")
+        .width(Pixels(1.))
+        .height(Stretch(1.));
+}
+fn bank(
+    cx: &mut Context,
+    panel: &Panel,
+    title: &'static str,
+    items: &[(&'static str, Picker, bool)],
+) {
+    let filter = title == "SC FILTER";
     VStack::new(cx, |cx| {
-        bold_label(cx, title, "mini-label").height(Pixels(14.));
         HStack::new(cx, |cx| {
-            for (name, pick, bipolar) in items {
+            bold_label(cx, title, "mini-label")
+                .height(Stretch(1.))
+                .width(Stretch(1.))
+                .child_top(Stretch(1.))
+                .child_bottom(Stretch(1.));
+            if title == "SCULPT" {
+                let host = panel.clone();
+                Button::new(
+                    cx,
+                    move |cx| {
+                        host.set(
+                            cx,
+                            &host.params.formant_snap,
+                            !host.params.formant_snap.value(),
+                        )
+                    },
+                    |cx| bold_label(cx, "ST", "fx-subtab-lbl").hoverable(false),
+                )
+                .class("fx-mb-side-btn")
+                .toggle_class(
+                    "fx-subtab-active",
+                    DataModel::params.map(|p| p.formant_snap.value()),
+                )
+                .width(Pixels(32.))
+                .height(Pixels(PILL_H));
+            }
+        })
+        .height(Pixels(PILL_H));
+        HStack::new(cx, |cx| {
+            if filter {
+                use HenshynScFilterSlopeParam::*;
+                use HenshynScFilterTypeParam::*;
+                VStack::new(cx, |cx| {
+                    build_enum_dropdown(
+                        cx,
+                        DataModel::params,
+                        panel.params.clone(),
+                        panel.gui.clone(),
+                        |p| &p.sc_flt_type,
+                        &[("HP", Hp), ("BP", Bp), ("LP", Lp)],
+                    )
+                    .id("henshyn-filter-type")
+                    .width(Stretch(1.))
+                    .height(Pixels(CONTROL_H));
+                    build_enum_dropdown(
+                        cx,
+                        DataModel::params,
+                        panel.params.clone(),
+                        panel.gui.clone(),
+                        |p| &p.sc_flt_slope,
+                        &[
+                            ("12 dB", Db12),
+                            ("24 dB", Db24),
+                            ("36 dB", Db36),
+                            ("48 dB", Db48),
+                        ],
+                    )
+                    .id("henshyn-filter-slope")
+                    .width(Stretch(1.))
+                    .height(Pixels(CONTROL_H));
+                })
+                .width(Pixels(64.))
+                .row_between(Pixels(SPACE_LG))
+                .child_top(Stretch(1.))
+                .child_bottom(Stretch(1.));
+            }
+            for &(name, pick, bipolar) in items {
                 VStack::new(cx, |cx| {
                     bold_label(cx, name, "knob-title")
                         .height(Pixels(KNOB_TITLE_H))
                         .width(Stretch(1.))
                         .child_space(Stretch(1.));
-                    RotaryKnob::new(cx, DataModel::params, pick, bipolar)
-                        .width(Pixels(KNOB_STD))
-                        .height(Pixels(KNOB_STD))
+                    let knob = RotaryKnob::new(cx, DataModel::params, pick, bipolar)
+                        .width(Pixels(HENSHYN_KNOB))
+                        .height(Pixels(HENSHYN_KNOB))
                         .left(Stretch(1.))
                         .right(Stretch(1.));
-                    build_param_readout_box(cx, DataModel::params, pick)
-                        .height(Pixels(READOUT_H))
-                        .width(Stretch(1.));
+                    if name == "FRMNT" {
+                        knob.bind(
+                            DataModel::params.map(|p| p.formant_snap.value()),
+                            |knob, snap| {
+                                let enabled = snap.get(&knob);
+                                knob.snap_steps(if enabled { 48 } else { 0 });
+                            },
+                        );
+                    }
                 })
                 .width(Stretch(1.))
-                .row_between(Pixels(SPACE_XS))
-                .child_top(Stretch(1.));
+                .row_between(Pixels(SPACE_MD))
+                .child_top(Stretch(1.))
+                .child_bottom(Stretch(1.));
             }
         })
-        .col_between(Pixels(SPACE_SM));
+        .height(Stretch(1.));
     })
-    .width(Stretch(1.));
+    .width(Stretch(items.len() as f32 + if filter { 1.15 } else { 0. }))
+    .row_between(Pixels(SPACE_SM));
 }
 fn dna(cx: &mut Context, panel: &Panel) {
     use HenshynModeParam::*;
@@ -213,9 +332,20 @@ fn dna(cx: &mut Context, panel: &Panel) {
                     .width(Auto)
                     .height(Stretch(1.))
                     .child_space(Stretch(1.));
-                build_param_readout_box(cx, DataModel::params, pick)
-                    .width(Stretch(1.))
-                    .height(Pixels(READOUT_H));
+                Scrub {
+                    panel: panel.clone(),
+                    pick,
+                    drag: None,
+                }
+                .build(cx, move |cx| {
+                    build_param_readout_box(cx, DataModel::params, pick)
+                        .width(Stretch(1.))
+                        .height(Stretch(1.))
+                        .hoverable(false);
+                })
+                .cursor(CursorIcon::NsResize)
+                .width(Stretch(1.))
+                .height(Pixels(READOUT_H));
             })
             .col_between(Pixels(SPACE_SM))
             .width(Stretch(1.));
@@ -224,21 +354,96 @@ fn dna(cx: &mut Context, panel: &Panel) {
     .height(Pixels(PILL_H))
     .col_between(Pixels(SPACE_MD));
 }
+struct Scrub {
+    panel: Panel,
+    pick: Picker,
+    drag: Option<(f32, f32)>,
+}
+impl Scrub {
+    fn cancel(&mut self, cx: &mut EventContext) {
+        if self.drag.take().is_some() {
+            ParamSetter::new(self.panel.gui.as_ref())
+                .end_set_parameter((self.pick)(&self.panel.params));
+            release(cx);
+        }
+    }
+}
+fn release(cx: &mut EventContext) {
+    cx.release();
+    cx.unlock_cursor_icon();
+    cx.set_active(false);
+    cx.emit(UiKitEvent::HideTooltip);
+    cx.needs_redraw();
+}
+impl View for Scrub {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|e, meta| {
+            let param = (self.pick)(&self.panel.params);
+            match e {
+                WindowEvent::MouseDown(MouseButton::Left) if pointer_inside_control(cx) => {
+                    self.drag = Some((cx.mouse().cursory, param.unmodulated_plain_value()));
+                    ParamSetter::new(self.panel.gui.as_ref()).begin_set_parameter(param);
+                    capture_parameter_drag(cx, Self::cancel);
+                }
+                WindowEvent::MouseDoubleClick(MouseButton::Left) if pointer_inside_control(cx) => {
+                    self.panel.set(cx, param, param.default_plain_value())
+                }
+                WindowEvent::MouseMove(_, y) if self.drag.is_some() => {
+                    let (last, value) = self.drag.unwrap();
+                    let sensitivity = if cx.modifiers().shift() { 0.12 } else { 1. };
+                    let v = (value + (last - *y) * sensitivity / (150. * cx.scale_factor()))
+                        .clamp(0., 1.);
+                    self.drag = Some((*y, v));
+                    ParamSetter::new(self.panel.gui.as_ref()).set_parameter(param, v);
+                    cx.emit(UiKitEvent::ModValChanged);
+                }
+                WindowEvent::MouseUp(MouseButton::Left) if self.drag.is_some() => self.cancel(cx),
+                _ => return,
+            }
+            meta.consume();
+        });
+    }
+}
 fn routing(cx: &mut Context, panel: &Panel) {
     HStack::new(cx, |cx| {
-        bold_label(cx, "SPECTRUM", "module-title")
+        bold_label(cx, "SPECTRUM", "mini-label")
             .width(Stretch(1.))
             .height(Stretch(1.))
             .child_top(Stretch(1.))
             .child_bottom(Stretch(1.));
-        Legend {
-            bold_font: Font::default(),
+        let theme = &cx.data::<UiShellState>().unwrap().active_theme;
+        let (a, b, out) = theme.dual_spectrum_colors();
+        let colors = [a, b, out].map(theme::hex_to_rgb);
+        for (i, label) in ["A", "SC", "OUT"].into_iter().enumerate() {
+            let traces = panel.traces.clone();
+            let active = traces.clone();
+            Button::new(
+                cx,
+                move |cx| {
+                    traces[i].fetch_xor(true, Relaxed);
+                    cx.emit(UiKitEvent::ModValChanged);
+                    cx.needs_redraw();
+                },
+                move |cx| {
+                    bold_label(cx, label, "mini-label")
+                        .color(Color::rgb(colors[i].0, colors[i].1, colors[i].2))
+                        .hoverable(false)
+                },
+            )
+            .id(["trace-a", "trace-sc", "trace-out"][i])
+            .class("fx-mb-side-btn")
+            .opacity(
+                DataModel::val_rev.map(move |_| if active[i].load(Relaxed) { 1.0 } else { 0.38 }),
+            )
+            .left(Pixels(SPACE_SM))
+            .width(Pixels(38.))
+            .height(Pixels(PILL_H));
         }
-        .build(cx, |_| {})
-        .width(Pixels(110.));
     })
     .height(Pixels(PILL_H));
     HenshynSpectrumScope {
+        drag: None,
+        hover: false,
         panel: panel.clone(),
         bold_font: Font::default(),
     }
@@ -437,6 +642,7 @@ impl<const PAD: bool> View for Gesture<PAD> {
         let x = f.ix + f.iw * horizontal.map_or(0.5, |h| h.value());
         let y = f.bottom - f.ih * v.value();
         let mid = b.x + b.w / 2.;
+        let (source_a, source_b, _) = p.dual_spectrum_colors();
         if PAD {
             for i in 0..=8 {
                 let dx = f.ix + i as f32 * f.iw / 8.;
@@ -448,13 +654,8 @@ impl<const PAD: bool> View for Gesture<PAD> {
             line(canvas, x, f.iy, x, f.bottom, &p.accent_primary, 130, d);
             line(canvas, f.ix, y, f.ix + f.iw, y, &p.accent_primary, 130, d);
             for (s, a, b, c) in [
-                ("A", f.ix + 8. * d, f.bottom - 9. * d, &p.mod_seq),
-                (
-                    "B",
-                    f.ix + f.iw - 8. * d,
-                    f.iy + 9. * d,
-                    &p.accent_secondary,
-                ),
+                ("A", f.ix + 8. * d, f.bottom - 9. * d, source_a),
+                ("B", f.ix + f.iw - 8. * d, f.iy + 9. * d, source_b),
                 ("BODY", mid, f.bottom - 9. * d, &p.text_muted),
                 (
                     "GRAIN",
@@ -469,8 +670,8 @@ impl<const PAD: bool> View for Gesture<PAD> {
             line(canvas, x, f.iy, x, f.bottom, &p.border_light, 210, 4. * d);
             line(canvas, x, y, x, f.bottom, &p.accent_primary, 215, 3. * d);
             for (s, dy, c) in [
-                ("B", 14., &p.accent_secondary),
-                ("A", b.h / d - 19., &p.mod_seq),
+                ("B", 14., source_b),
+                ("A", b.h / d - 19., source_a),
                 ("PULSE", b.h / d - 7., &p.text_primary),
             ] {
                 text(canvas, &self.bold_font, x, b.y + dy * d, s, 9. * d, c);
@@ -514,36 +715,175 @@ impl View for SidechainBadgeView {
         );
     }
 }
-struct Legend {
-    bold_font: Font,
+#[derive(Clone, Copy, PartialEq)]
+enum Edge {
+    Lo,
+    Hi,
 }
-impl View for Legend {
-    fn draw(&self, cx: &mut DrawContext, canvas: &mut Canvas) {
-        let p = theme::current_palette(cx);
-        let b = cx.bounds();
-        let d = cx.scale_factor();
-        for (offset, label, color) in [
-            (12., "A", &p.mod_seq),
-            (47., "SC", &p.accent_secondary),
-            (89., "OUT", &p.accent_primary),
-        ] {
-            text(
-                canvas,
-                &self.bold_font,
-                b.x + offset * d,
-                b.y + b.h / 2.,
-                label,
-                10. * d,
-                color,
-            );
+impl Edge {
+    fn param(self, p: &HenshynParams) -> &FloatParam {
+        match self {
+            Self::Lo => &p.lo_split,
+            Self::Hi => &p.hi_split,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Self::Lo => "LO",
+            Self::Hi => "HI",
+        }
+    }
+    fn hz(self, p: &HenshynParams) -> f32 {
+        let hi = henshyn_hi_split_hz(p.hi_split.value());
+        match self {
+            Self::Lo => {
+                let lo = henshyn_lo_split_hz(p.lo_split.value());
+                if hi > 0. { lo.min(hi) } else { lo }
+            }
+            Self::Hi => hi,
+        }
+    }
+    fn position(self, p: &HenshynParams) -> f32 {
+        let hz = self.hz(p);
+        if hz == 0. {
+            if self == Self::Lo { 0. } else { 1. }
+        } else {
+            (hz / 25.).ln() / 800_f32.ln()
+        }
+    }
+    fn norm(self, pos: f32, p: &HenshynParams) -> f32 {
+        let hz = 25. * 800_f32.powf(pos);
+        match self {
+            Self::Lo => {
+                let hi = Self::Hi.hz(p);
+                henshyn_lo_split_norm(if hi > 0. { hz.min(hi) } else { hz })
+            }
+            Self::Hi => {
+                if pos >= 1. {
+                    1.
+                } else {
+                    henshyn_hi_split_norm(hz.max(henshyn_lo_split_hz(p.lo_split.value())))
+                }
+            }
         }
     }
 }
 struct HenshynSpectrumScope {
+    drag: Option<(Edge, f32, f32)>,
+    hover: bool,
     panel: Panel,
     bold_font: Font,
 }
+impl HenshynSpectrumScope {
+    fn hit(&self, cx: &EventContext) -> Option<Edge> {
+        let b = cx.bounds();
+        let d = cx.scale_factor();
+        let offset = cx.mouse().cursorx - b.x - 7. * d;
+        let distance =
+            |edge: Edge| (offset - edge.position(&self.panel.params) * (b.w - 14. * d)).abs();
+        let lo = distance(Edge::Lo);
+        let hi = distance(Edge::Hi);
+        if lo.min(hi) > 12. * d {
+            return None;
+        }
+        let top = cx.mouse().cursory < b.y + b.h * 0.5;
+        Some(if (lo - hi).abs() < 2. * d {
+            if top { Edge::Lo } else { Edge::Hi }
+        } else if lo < hi {
+            Edge::Lo
+        } else {
+            Edge::Hi
+        })
+    }
+    fn cursor(&mut self, cx: &mut EventContext, on: bool) {
+        if self.hover != on {
+            self.hover = on;
+            cx.emit(WindowEvent::SetCursor(if on {
+                CursorIcon::EwResize
+            } else {
+                CursorIcon::Default
+            }));
+        }
+    }
+    fn cancel(&mut self, cx: &mut EventContext) {
+        if let Some((edge, ..)) = self.drag.take() {
+            ParamSetter::new(self.panel.gui.as_ref())
+                .end_set_parameter(edge.param(&self.panel.params));
+            release(cx);
+            self.cursor(cx, false);
+        }
+    }
+    fn tooltip(&self, cx: &mut EventContext, edge: Edge, value: f32) {
+        let b = cx.bounds();
+        let d = cx.scale_factor();
+        let param = edge.param(&self.panel.params);
+        cx.emit(UiKitEvent::ShowTooltip(TooltipState {
+            visible: true,
+            text: format!(
+                "{}  {}",
+                edge.name(),
+                param.normalized_value_to_string(value, true)
+            ),
+            center_x: cx.mouse().cursorx / d,
+            anchor_top: b.y / d,
+            anchor_bottom: b.bottom() / d,
+        }));
+    }
+}
 impl View for HenshynSpectrumScope {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|e, meta| {
+            match e {
+                WindowEvent::MouseDown(MouseButton::Left)
+                | WindowEvent::MouseDoubleClick(MouseButton::Left)
+                    if pointer_inside_control(cx) =>
+                {
+                    let Some(edge) = self.hit(cx) else {
+                        return;
+                    };
+                    let param = edge.param(&self.panel.params);
+                    if matches!(e, WindowEvent::MouseDoubleClick(_)) {
+                        self.panel.set(cx, param, param.default_plain_value());
+                        self.cursor(cx, false);
+                    } else {
+                        ParamSetter::new(self.panel.gui.as_ref()).begin_set_parameter(param);
+                        self.drag =
+                            Some((edge, cx.mouse().cursorx, edge.position(&self.panel.params)));
+                        self.tooltip(cx, edge, param.value());
+                        self.cursor(cx, true);
+                        capture_parameter_drag(cx, Self::cancel);
+                    }
+                }
+                WindowEvent::MouseMove(x, _) => {
+                    if let Some((edge, last, pos)) = self.drag {
+                        let sensitivity = if cx.modifiers().shift() { 0.1 } else { 1. };
+                        let pos = (pos
+                            + (*x - last) * sensitivity
+                                / (cx.bounds().w - 14. * cx.scale_factor()).max(1.))
+                        .clamp(0., 1.);
+                        let v = edge.norm(pos, &self.panel.params);
+                        self.drag = Some((edge, *x, pos));
+                        ParamSetter::new(self.panel.gui.as_ref())
+                            .set_parameter(edge.param(&self.panel.params), v);
+                        self.tooltip(cx, edge, v);
+                        cx.emit(UiKitEvent::ModValChanged);
+                        cx.needs_redraw();
+                    } else {
+                        let on = self.hit(cx).is_some();
+                        self.cursor(cx, on);
+                        return;
+                    }
+                }
+                WindowEvent::MouseOut if self.drag.is_none() => {
+                    self.cursor(cx, false);
+                    return;
+                }
+                WindowEvent::MouseUp(MouseButton::Left) if self.drag.is_some() => self.cancel(cx),
+                _ => return,
+            }
+            meta.consume();
+        });
+    }
     fn draw(&self, cx: &mut DrawContext, canvas: &mut Canvas) {
         let p = theme::current_palette(cx);
         let d = cx.scale_factor();
@@ -581,11 +921,18 @@ impl View for HenshynSpectrumScope {
             line(canvas, f.ix, y, f.ix + f.iw, y, &p.text_dim, 55, d);
         }
         let meters = &self.panel.meters;
-        for (values, color) in [
-            (&meters.spec_a, &p.mod_seq),
-            (&meters.spec_b, &p.accent_secondary),
-            (&meters.spec_out, &p.accent_primary),
-        ] {
+        let (source_a, source_b, output) = p.dual_spectrum_colors();
+        for (i, (values, color)) in [
+            (&meters.spec_a, source_a),
+            (&meters.spec_b, source_b),
+            (&meters.spec_out, output),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if !self.panel.traces[i].load(Relaxed) {
+                continue;
+            }
             let mut path = vg::Path::new();
             for (i, v) in values.iter().enumerate() {
                 let x = f.ix + f.iw * i as f32 / (values.len() - 1) as f32;
@@ -600,22 +947,49 @@ impl View for HenshynSpectrumScope {
             paint.set_line_width(1.5 * d);
             canvas.stroke_path(&path, &paint);
         }
-        let hz = henshyn_sub_keep_hz(self.panel.params.sub_keep.value());
-        if hz >= 40. {
-            let mut y = f.iy;
-            while y < bottom {
-                line(
-                    canvas,
-                    x(hz),
-                    y,
-                    x(hz),
-                    (y + 4. * d).min(bottom),
-                    &p.text_bright,
-                    200,
-                    d,
-                );
-                y += 7. * d;
+        for edge in [Edge::Lo, Edge::Hi] {
+            let low = edge == Edge::Lo;
+            let active = edge.hz(&self.panel.params) > 0.;
+            let center = f.ix + edge.position(&self.panel.params) * f.iw;
+            let color = if active { &p.text_bright } else { &p.text_dim };
+            if active {
+                let mut zone = vg::Path::new();
+                let (left, right) = if low {
+                    (f.ix, center)
+                } else {
+                    (center, f.ix + f.iw)
+                };
+                zone.rect(left, f.iy, right - left, bottom - f.iy);
+                canvas.fill_path(&zone, &vg::Paint::color(vg_color(&p.surface_mid, 135)));
+                let mut y = f.iy;
+                while y < bottom {
+                    line(
+                        canvas,
+                        center,
+                        y,
+                        center,
+                        (y + 4. * d).min(bottom),
+                        color,
+                        200,
+                        d,
+                    );
+                    y += 7. * d;
+                }
             }
+            let tab_x = center.clamp(f.ix + 6. * d, (f.ix + f.iw - 6. * d).max(f.ix + 6. * d));
+            let tab_y = if low { f.iy + 6. * d } else { bottom - 6. * d };
+            let mut tab = vg::Path::new();
+            tab.rounded_rect(tab_x - 11. * d, tab_y - 6. * d, 22. * d, 12. * d, 2. * d);
+            canvas.fill_path(&tab, &vg::Paint::color(vg_color(&p.surface_hover, 245)));
+            text(
+                canvas,
+                &self.bold_font,
+                tab_x,
+                tab_y,
+                edge.name(),
+                9. * d,
+                color,
+            );
         }
         f.end(canvas, &p);
     }
@@ -630,10 +1004,11 @@ impl View for HenshynMetersView {
         let p = theme::current_palette(cx);
         let d = cx.scale_factor();
         let m = &self.meters;
+        let (source_a, source_b, output) = p.dual_spectrum_colors();
         for (i, (label, peak, color)) in [
-            ("IN A", &m.peak_a, &p.mod_seq),
-            ("SC B", &m.peak_b, &p.accent_secondary),
-            ("OUT", &m.peak_out, &p.accent_primary),
+            ("IN A", &m.peak_a, source_a),
+            ("SC B", &m.peak_b, source_b),
+            ("OUT", &m.peak_out, output),
         ]
         .iter()
         .enumerate()

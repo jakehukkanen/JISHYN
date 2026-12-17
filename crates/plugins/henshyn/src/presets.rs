@@ -1,0 +1,436 @@
+//! The workstation bank is local to this editor. No filesystem access on the audio thread.
+use crate::{
+    HenshynModeParam, HenshynParams, HenshynResParam, HenshynScFilterSlopeParam,
+    HenshynScFilterTypeParam,
+};
+use jishyn_ui::{
+    controls::{ArrowButton, ArrowDir, bold_label, build_dropdown_trigger_labels},
+    tokens::*,
+};
+use nih_plug::prelude::{GuiContext, Param, ParamSetter};
+use nih_plug_vizia::vizia::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+// Keep capture, Init and automation gestures on the same list of typed, plain values.
+macro_rules! preset_fields {
+    ($($field:ident: $ty:ty),+ $(,)?) => {
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Preset {
+            $($field: $ty,)+
+        }
+
+        impl Preset {
+            fn capture(p: &HenshynParams) -> Self {
+                Self { $($field: p.$field.unmodulated_plain_value(),)+ }
+            }
+
+            fn init(p: &HenshynParams) -> Self {
+                Self { $($field: p.$field.default_plain_value(),)+ }
+            }
+
+            fn apply(&self, p: &HenshynParams, gui: &dyn GuiContext) {
+                let setter = ParamSetter::new(gui);
+                $(
+                    if p.$field.unmodulated_plain_value() != self.$field {
+                        setter.begin_set_parameter(&p.$field);
+                        setter.set_parameter(&p.$field, self.$field);
+                        setter.end_set_parameter(&p.$field);
+                    }
+                )+
+            }
+        }
+    };
+}
+
+preset_fields! {
+    enabled: bool,
+    mode: HenshynModeParam,
+    resolution: HenshynResParam,
+    body: f32,
+    grain: f32,
+    pulse: f32,
+    formant: f32,
+    formant_snap: bool,
+    detail: f32,
+    snap: f32,
+    lo_split: f32,
+    hi_split: f32,
+    sc_flt_type: HenshynScFilterTypeParam,
+    sc_flt_slope: HenshynScFilterSlopeParam,
+    sc_flt_freq: f32,
+    a_gain: f32,
+    sc_gain: f32,
+    sc_listen: bool,
+    mix: f32,
+    out_gain: f32,
+}
+
+fn folder() -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|p| !p.is_empty())
+        .ok_or("Home folder unavailable")?;
+    let dir = PathBuf::from(home).join("Documents/JISHYN/Presets/HENSHYN");
+    fs::create_dir_all(&dir).map_err(|_| "Cannot create preset folder")?;
+    Ok(dir)
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.eq_ignore_ascii_case("Init")
+        && name.chars().count() <= 48
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
+}
+
+fn scan(dir: &Path) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    for file in fs::read_dir(dir)
+        .map_err(|_| "Cannot read preset folder")?
+        .flatten()
+    {
+        let path = file.path();
+        if path.extension().is_some_and(|s| s == "json")
+            && file.file_type().is_ok_and(|t| t.is_file())
+            && let Some(name) = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| valid_name(s))
+        {
+            files.push(name.to_owned());
+        }
+    }
+    files.sort_unstable();
+    files.insert(0, "Init".into());
+    Ok(files)
+}
+
+fn save(dir: &Path, name: &str, preset: &Preset) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err("Use a valid name (1–48 characters) other than Init".into());
+    }
+    let json = serde_json::to_string_pretty(preset).map_err(|_| "Cannot encode preset")?;
+    let path = dir.join(format!("{name}.json"));
+    let tmp = path.with_extension("tmp");
+    use std::io::Write;
+    let mut file = fs::File::create_new(&tmp).map_err(|_| "Cannot create preset file")?;
+    let result = file
+        .write_all(json.as_bytes())
+        .and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result.map_err(|_| "Cannot save preset".into())
+}
+
+fn load(dir: &Path, name: &str) -> Result<Preset, String> {
+    if !valid_name(name) {
+        return Err("Invalid preset name".into());
+    }
+    let data = fs::read(dir.join(format!("{name}.json"))).map_err(|_| "Cannot open preset")?;
+    let p: Preset = serde_json::from_slice(&data).map_err(|_| "Invalid HENSHYN preset")?;
+    if ![
+        p.body,
+        p.grain,
+        p.pulse,
+        p.detail,
+        p.snap,
+        p.lo_split,
+        p.hi_split,
+        p.sc_flt_freq,
+        p.mix,
+    ]
+    .iter()
+    .all(|v| (0.0..=1.).contains(v))
+        || ![p.formant, p.a_gain, p.sc_gain, p.out_gain]
+            .iter()
+            .all(|v| (-24.0..=24.).contains(v))
+    {
+        return Err("Preset value out of range".into());
+    }
+    Ok(p)
+}
+
+#[derive(Lens)]
+struct Browser {
+    params: Arc<HenshynParams>,
+    gui: Arc<dyn GuiContext>,
+    names: Vec<String>,
+    loaded: Arc<(String, Preset)>,
+    editing: bool,
+    draft: String,
+    error: String,
+}
+
+enum Action {
+    Load(String),
+    Step(isize),
+    Open,
+    Edit(String),
+    Save,
+    Cancel,
+}
+
+impl Browser {
+    fn select(&mut self, name: String) -> Result<(), String> {
+        let preset = if name == "Init" {
+            Preset::init(&self.params)
+        } else {
+            load(&folder()?, &name)?
+        };
+        preset.apply(&self.params, self.gui.as_ref());
+        self.loaded = Arc::new((name, preset));
+        Ok(())
+    }
+    fn save(&mut self) -> Result<(), String> {
+        let dir = folder()?;
+        let name = self.draft.trim().to_owned();
+        let preset = Preset::capture(&self.params);
+        save(&dir, &name, &preset)?;
+        self.names = scan(&dir)?;
+        self.loaded = Arc::new((name, preset));
+        self.editing = false;
+        Ok(())
+    }
+}
+
+impl Model for Browser {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|action, meta| {
+            self.error.clear();
+            let result = match action {
+                Action::Load(name) => self.select(name.clone()),
+                Action::Step(delta) => {
+                    let index = self
+                        .names
+                        .iter()
+                        .position(|s| s == &self.loaded.0)
+                        .unwrap_or(0);
+                    let next =
+                        (index as isize + delta).rem_euclid(self.names.len() as isize) as usize;
+                    self.select(self.names[next].clone())
+                }
+                Action::Open => {
+                    self.draft = if self.loaded.0 == "Init" {
+                        String::new()
+                    } else {
+                        self.loaded.0.clone()
+                    };
+                    self.editing = true;
+                    Ok(())
+                }
+                Action::Edit(name) => {
+                    self.draft = name.clone();
+                    Ok(())
+                }
+                Action::Save => self.save(),
+                Action::Cancel => {
+                    self.editing = false;
+                    Ok(())
+                }
+            };
+            if let Err(message) = result {
+                self.error = message;
+            }
+            cx.needs_redraw();
+            meta.consume();
+        });
+    }
+}
+
+pub(super) fn install(cx: &mut Context, params: Arc<HenshynParams>, gui: Arc<dyn GuiContext>) {
+    let names = folder()
+        .and_then(|d| scan(&d))
+        .unwrap_or_else(|_| vec!["Init".into()]);
+    let loaded = Arc::new(("Init".into(), Preset::init(&params)));
+    Browser {
+        params,
+        gui,
+        names,
+        loaded,
+        editing: false,
+        draft: String::new(),
+        error: String::new(),
+    }
+    .build(cx);
+}
+
+fn step(cx: &mut Context, dir: ArrowDir, delta: isize) {
+    ArrowButton::new(cx, move |cx| cx.emit(Action::Step(delta)), dir)
+        .class("fx-mb-side-btn")
+        .width(Pixels(CONTROL_H))
+        .height(Pixels(CONTROL_H));
+}
+
+pub(super) fn header(cx: &mut Context, params: Arc<HenshynParams>) {
+    HStack::new(cx, move |cx| {
+        step(cx, ArrowDir::Left, -1);
+        Dropdown::new(
+            cx,
+            move |cx| {
+                let params = params.clone();
+                let display = Browser::loaded.map(move |loaded| {
+                    let star = if loaded.1 != Preset::capture(&params) {
+                        " *"
+                    } else {
+                        ""
+                    };
+                    let name = &loaded.0;
+                    let short = if name.chars().count() > 17 {
+                        format!("{}…", name.chars().take(16).collect::<String>())
+                    } else {
+                        name.clone()
+                    };
+                    format!("{short}{star}")
+                });
+                HStack::new(cx, |cx| build_dropdown_trigger_labels(cx, display))
+                    .overflow(Overflow::Hidden)
+            },
+            |cx| {
+                let names = Browser::names.get(cx);
+                ScrollView::new(cx, 0., 0., false, true, move |cx| {
+                    VStack::new(cx, move |cx| {
+                        for name in names {
+                            bold_label(cx, name.as_str(), "dropdown-item").on_press(move |cx| {
+                                cx.emit(Action::Load(name.clone()));
+                                cx.emit(PopupEvent::Close);
+                            });
+                        }
+                    })
+                    .class("dropdown-scroll-content");
+                })
+                .class("dropdown-scroll-compact");
+            },
+        )
+        .id("henshyn-presets")
+        .width(Pixels(166.))
+        .height(Pixels(CONTROL_H));
+        step(cx, ArrowDir::Right, 1);
+        Button::new(
+            cx,
+            |cx| cx.emit(Action::Open),
+            |cx| bold_label(cx, "SAVE", "mini-label").hoverable(false),
+        )
+        .class("fx-mb-side-btn")
+        .width(Pixels(46.))
+        .height(Pixels(CONTROL_H));
+    })
+    .width(Auto)
+    .height(Pixels(CONTROL_H))
+    .col_between(Pixels(SPACE_SM))
+    .top(Stretch(1.))
+    .bottom(Stretch(1.))
+    .right(Pixels(SPACE_LG));
+}
+
+pub(super) fn overlay(cx: &mut Context) {
+    Binding::new(
+        cx,
+        Browser::editing.or(Browser::error.map(|e| !e.is_empty())),
+        |cx, show| {
+            if !show.get(cx) {
+                return;
+            }
+            let editing = Browser::editing.get(cx);
+            VStack::new(cx, move |cx| {
+                cx.add_listener(|_: &mut VStack, cx, event| {
+                    event.map(|e, meta| {
+                        if let WindowEvent::KeyDown(Code::Escape, _) = e {
+                            cx.emit(Action::Cancel);
+                            meta.consume();
+                        }
+                    });
+                });
+                VStack::new(cx, move |cx| {
+                    bold_label(
+                        cx,
+                        if editing {
+                            "SAVE PRESET"
+                        } else {
+                            "PRESET ERROR"
+                        },
+                        "module-title",
+                    )
+                    .height(Pixels(CONTROL_H));
+                    if editing {
+                        Textbox::new(cx, Browser::draft)
+                            .id("standalone-text-input")
+                            .on_edit(|cx, value| cx.emit(Action::Edit(value)))
+                            .on_submit(|cx, value, enter| {
+                                if enter {
+                                    cx.emit(Action::Edit(value));
+                                    cx.emit(Action::Save);
+                                }
+                            })
+                            .class("macro-name-input")
+                            .width(Stretch(1.))
+                            .height(Pixels(26.))
+                            .on_build(|cx| cx.focus());
+                    }
+                    bold_label(cx, Browser::error, "mini-label").height(Pixels(PILL_H));
+                    HStack::new(cx, move |cx| {
+                        Button::new(
+                            cx,
+                            |cx| cx.emit(Action::Cancel),
+                            |cx| bold_label(cx, "Cancel", "mini-label").hoverable(false),
+                        )
+                        .class("fx-mb-side-btn")
+                        .width(Pixels(76.));
+                        if editing {
+                            Button::new(
+                                cx,
+                                |cx| cx.emit(Action::Save),
+                                |cx| bold_label(cx, "Save", "mini-label").hoverable(false),
+                            )
+                            .class("fx-mb-side-btn")
+                            .width(Pixels(76.));
+                        }
+                    })
+                    .height(Pixels(24.))
+                    .child_left(Stretch(1.))
+                    .col_between(Pixels(SPACE_MD));
+                })
+                .class("hardware-module")
+                .width(Pixels(320.))
+                .height(Auto)
+                .child_space(Pixels(12.))
+                .row_between(Pixels(SPACE_MD));
+            })
+            .position_type(PositionType::SelfDirected)
+            .size(Percentage(100.))
+            .child_space(Stretch(1.))
+            .background_color(Color::rgba(0, 0, 0, 128));
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preset_json_roundtrip() {
+        let params = HenshynParams::default();
+        let mut p = Preset::init(&params);
+        assert_eq!(p, Preset::capture(&params));
+        p.resolution = HenshynResParam::UltraTight;
+        p.formant_snap = true;
+        p.lo_split = 0.37;
+        p.sc_flt_type = HenshynScFilterTypeParam::Bp;
+        let dir = std::env::temp_dir().join(format!("henshyn-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        for bad in ["", "Init", "../escape", "a/b", "a\\b"] {
+            assert!(save(&dir, bad, &p).is_err());
+        }
+        save(&dir, "Glass Choir", &p).unwrap();
+        assert_eq!(scan(&dir).unwrap(), ["Init", "Glass Choir"]);
+        assert_eq!(load(&dir, "Glass Choir").unwrap(), p);
+        fs::remove_file(dir.join("Glass Choir.json")).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+}
