@@ -91,7 +91,12 @@ impl Default for HenshynParams {
             .with_unit(unit)
             .with_value_to_string(Arc::new(|v| format!("{v:+.1}")))
             .with_string_to_value(Arc::new(move |s| {
-                s.trim().trim_end_matches(unit.trim()).trim().parse().ok()
+                s.trim()
+                    .trim_end_matches(unit.trim())
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
             }))
         };
         let defaults = HenshynProcessParams::default();
@@ -276,6 +281,16 @@ mod tests {
         assert_eq!(parse_sub("0.12 kHz"), parse_sub("120 Hz"));
         assert_eq!(parse_sub("OFF"), Some(0.));
     }
+    #[test]
+    fn signed_controls_reject_non_finite_text() {
+        let p = HenshynParams::default();
+        for param in [&p.formant, &p.a_gain, &p.sc_gain, &p.out_gain] {
+            for value in ["NaN", "inf", "-inf", "1e100"] {
+                assert!(param.string_to_normalized_value(value).is_none());
+            }
+        }
+    }
+
     #[test]
     fn henshyn_pdc_debouncer_transitions() {
         let mut plugin = HenshynPlugin::default();

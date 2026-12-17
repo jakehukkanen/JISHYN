@@ -359,11 +359,8 @@ impl Frame {
         } else {
             (target / current).min(6.)
         };
-        gain *= if g == 0. {
-            mix(1., scale, p.pulse)
-        } else {
-            scale
-        };
+        // Bring in contour matching continuously as the pad leaves the A texture edge.
+        gain *= mix(1., scale, p.pulse.max(g));
         let flux = mix(a.flux, b.flux, p.pulse);
         // Avoid reintroducing A on attacks when a fully masked Weave has no carrier.
         let transient_gate = if p.mode == HenshynMode::Weave {
@@ -715,6 +712,22 @@ mod tests {
             last = v;
         }
     }
+    #[test]
+    fn carve_gain_is_continuous_at_zero_grain() {
+        let tone = |i| sine(750., i);
+        let mut p = params(Carve);
+        let level = |p| rms(&render(p, tone, tone)[8192..]);
+        let mut previous = level(p);
+        // Equal inputs at full BODY lose roughly half their amplitude to CARVE.
+        assert!((0.3..0.36).contains(&previous));
+        for step in 1..=10 {
+            p.grain = step as f32 * 0.001;
+            let current = level(p);
+            assert!((current - previous).abs() < 0.002, "grain = {}", p.grain);
+            previous = current;
+        }
+    }
+
     #[test]
     fn sub_keep() {
         for mode in [Weave, Carve] {

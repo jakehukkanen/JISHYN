@@ -342,8 +342,8 @@ impl<const PAD: bool> Gesture<PAD> {
         let d = cx.scale_factor();
         let pad = if PAD { 12. } else { 28. } * d;
         (
-            (cx.mouse().cursorx - b.x - 12. * d) / (b.w - 24. * d),
-            1. - (cx.mouse().cursory - b.y - pad) / (b.h - 2. * pad),
+            (cx.mouse().cursorx - b.x - 12. * d) / (b.w - 24. * d).max(1.),
+            1. - (cx.mouse().cursory - b.y - pad) / (b.h - 2. * pad).max(1.),
         )
     }
     fn update(&mut self, cx: &mut EventContext, reset: bool) {
@@ -353,7 +353,12 @@ impl<const PAD: bool> Gesture<PAD> {
         let (horizontal, vertical) = self.axes();
         let set = |param: &FloatParam, v: f32, old: f32| {
             let value = if reset {
-                if PAD { 0.5 } else { 0.25 }
+                // Double-click centers both pad axes for an even blend. PULSE restores its default.
+                if PAD {
+                    0.5
+                } else {
+                    param.default_plain_value()
+                }
             } else if cx.modifiers().shift() {
                 param.value() + (v - old) * 0.1
             } else {
