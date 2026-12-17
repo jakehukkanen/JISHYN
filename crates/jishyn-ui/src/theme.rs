@@ -53,6 +53,10 @@ impl Default for ThemePalette {
 }
 
 impl ThemePalette {
+    pub fn dual_spectrum_colors(&self) -> (&str, &str, &str) {
+        (&self.mod_seq, &self.mod_midi, &self.mod_macro)
+    }
+
     pub fn studio_amber() -> Self {
         Self {
             name: "Studio Amber".to_string(),

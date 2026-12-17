@@ -92,6 +92,10 @@ pub const FX_UNIT_2X2_TOP_PAD: f32 = 10.0;
 pub const FX_UNIT_2X2_BOTTOM_PAD: f32 = 6.0;
 
 // Standalone single-FX plugin shell metrics (built around FX_UNIT_W)
+pub const HENSHYN_WINDOW_W: u32 = 720;
+pub const HENSHYN_WINDOW_H: u32 = 452;
+pub const HENSHYN_KNOB: f32 = 38.0;
+pub const EXPANDED_SETTINGS_CARD_W: f32 = 260.0;
 pub const STANDALONE_FX_PAD: f32 = 12.0;
 pub const STANDALONE_FX_HEADER_H: f32 = 34.0;
 

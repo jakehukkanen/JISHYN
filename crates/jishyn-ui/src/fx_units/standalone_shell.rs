@@ -191,6 +191,24 @@ fn build_settings_card_body(cx: &mut Context) {
     .height(Stretch(1.0));
 }
 
+// Match the synth's transport guard. Vizia also synthesizes button presses from
+// keyboard events, so filtering the Space key alone can still activate a button.
+fn install_transport_guard(cx: &mut Context) {
+    cx.add_listener(|_view: &mut VStack, cx, event| {
+        event.map(|window_event, meta| match window_event {
+            WindowEvent::KeyDown(Code::Space, _)
+            | WindowEvent::KeyUp(Code::Space, _)
+                if cx.resolve_entity_identifier("standalone-text-input") != Some(cx.focused()) =>
+            {
+                meta.consume();
+            }
+            WindowEvent::Press { mouse: false }
+            | WindowEvent::PressDown { mouse: false } => meta.consume(),
+            _ => {}
+        });
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
     cx: &mut Context,
@@ -237,6 +255,8 @@ pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
     let body_fn = Arc::new(build_body);
 
     VStack::new(cx, move |cx| {
+        install_transport_guard(cx);
+
         // Defer shared UI scale sync to the first event pass so `vizia_baseview`'s
         // `ApplicationRunner::new` captures the initial window scale first and triggers
         // `window.resize(...)` cleanly when another standalone FX changed `standalone-fx.json`.
@@ -469,4 +489,128 @@ where
     let editor = crate::editor_window::wrap_editor(editor, parent_window_id);
 
     editor
+}
+
+#[derive(Clone, Copy)]
+pub struct ExpandedStandaloneHeaderSpec {
+    pub header_title: &'static str,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn expanded_standalone_default_state(w: u32, h: u32) -> Arc<ViziaState> {
+    let scale = StandaloneFxConfig::load().ui_scale.clamp(85, 200) as f64 / 100.0;
+    ViziaState::new_with_default_scale_factor(move || (w, h), scale)
+}
+
+/// Workstations own their header controls and body independently of the rack.
+pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
+    cx: &mut Context,
+    spec: ExpandedStandaloneHeaderSpec,
+    params: Arc<Params>,
+    initial_theme: ThemePalette,
+    initial_scale_pct: u32,
+    build_header_extra: impl FnOnce(&mut Context),
+    build_body: impl Fn(&mut Context) + 'static,
+) {
+    UiShellState::new(initial_theme, initial_scale_pct)
+        .with_theme_callback(|name| {
+            let mut cfg = StandaloneFxConfig::load();
+            cfg.theme = name.to_string();
+            let _ = cfg.save();
+        })
+        .with_scale_callback(|pct| {
+            let mut cfg = StandaloneFxConfig::load();
+            cfg.ui_scale = pct;
+            let _ = cfg.save();
+        })
+        .install(cx);
+    StandaloneFxUiData {
+        params,
+        ui_rev: 0,
+        val_rev: 0,
+        show_settings: false,
+    }
+    .build(cx);
+    VStack::new(cx, move |cx| {
+        install_transport_guard(cx);
+
+        let scale = initial_scale_pct as f64 / 100.0;
+        if (cx.user_scale_factor() - scale).abs() > 0.005 {
+            cx.emit(StandaloneShellEvent::SyncInitialScale(scale));
+        }
+        HStack::new(cx, move |cx| {
+            HStack::new(cx, |cx| {
+                Element::new(cx)
+                    .class("brand-pill")
+                    .top(Stretch(1.0))
+                    .bottom(Stretch(1.0));
+                bold_label(cx, spec.header_title, "header-title")
+                    .font_size(12.0)
+                    .width(Auto)
+                    .height(Auto)
+                    .top(Stretch(1.0))
+                    .bottom(Stretch(1.0));
+            })
+            .col_between(Pixels(tokens::SPACE_SM))
+            .width(Auto)
+            .height(Stretch(1.0));
+
+            Element::new(cx).width(Stretch(1.0));
+
+            build_header_extra(cx);
+            Button::new(
+                cx,
+                |cx| cx.emit(StandaloneShellEvent::ToggleSettings),
+                |cx| {
+                    GearIcon::new(cx)
+                        .width(Pixels(14.0))
+                        .height(Pixels(14.0))
+                        .child_space(Stretch(1.0))
+                },
+            )
+            .class("fx-mb-side-btn")
+            .toggle_class(
+                "fx-subtab-active",
+                StandaloneFxUiData::<Params>::show_settings,
+            )
+            .width(Pixels(22.0))
+            .height(Pixels(22.0))
+            .top(Stretch(1.0))
+            .bottom(Stretch(1.0));
+        })
+        .class("header-bar")
+        .col_between(Pixels(tokens::SPACE_SM))
+        .child_left(Pixels(tokens::SPACE_MD))
+        .child_right(Pixels(tokens::SPACE_MD))
+        .height(Pixels(tokens::STANDALONE_FX_HEADER_H))
+        .width(Stretch(1.0));
+
+        VStack::new(cx, move |cx| {
+            Binding::new(
+                cx,
+                StandaloneFxUiData::<Params>::show_settings,
+                move |cx, settings| {
+                    if settings.get(cx) {
+                        VStack::new(cx, build_settings_card_body)
+                            .class("hardware-module")
+                            .class("fx-full-card")
+                            .width(Pixels(tokens::EXPANDED_SETTINGS_CARD_W))
+                            .height(Pixels(148.0))
+                            .space(Stretch(1.0));
+                    } else {
+                        build_body(cx);
+                    }
+                },
+            );
+        })
+        .class("main-chassis")
+        .child_space(Pixels(tokens::STANDALONE_FX_PAD))
+        .width(Stretch(1.0))
+        .height(Stretch(1.0));
+        build_tooltip_overlay(cx, spec.width as f32, spec.height as f32);
+    })
+    .class("plugin-root")
+    .width(Stretch(1.0))
+    .height(Stretch(1.0));
 }

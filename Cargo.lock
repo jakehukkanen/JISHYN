@@ -1881,6 +1881,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "henshyn"
+version = "0.4.1"
+dependencies = [
+ "jishyn-dsp",
+ "jishyn-ui",
+ "nih_plug",
+ "nih_plug_vizia",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.1.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

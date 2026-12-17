@@ -20,6 +20,10 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 
 ---
 
+### Expanded Standalone
+
+Workstations outside the rack use `ExpandedStandaloneHeaderSpec` and `build_expanded_standalone_shell` to supply a title, logical window size, extra header controls and a custom body. HENSHYN uses 720 × 452 px with a 34 px header and 12 px chassis padding. The gear opens a centered 260 px Settings card. Initialize with `expanded_standalone_default_state(width, height)` and use `create_standalone_fx_editor` for inspector support and theme and scale synchronization through `standalone-fx.json` on reopen. Compact FX Units continue to use the 224 px shell.
+
 ## 2. Scope Overlays & `ScrollView` Clipping
 - **Never place visible controls/pills on top of scopes:** Only transparent direct-manipulation overlays (such as `MultibandXoverDragOverlay`) may sit in a `ZStack` over `FxSlotVisualizer`. Place all toggle buttons, enable/solo pills, and mode selectors in dedicated `CONTROL_H` (`20.0 px`) strips below the scope or tab bar.
 - Place `FxSlotVisualizer` first inside any `ZStack` with `.hoverable(false)`, and declare transparent drag overlays **after** the visualizer with `.position_type(PositionType::SelfDirected)`.

@@ -58,6 +58,7 @@ pub use simple_units::{
     build_distortion_fx_unit_body, build_four_knob_fx_unit_body, build_tabbed_fx_unit_body,
 };
 pub use standalone_shell::{
+    ExpandedStandaloneHeaderSpec, build_expanded_standalone_shell, expanded_standalone_default_state,
     StandaloneFxConfig, StandaloneFxHeaderSpec, StandaloneFxUiData, StandaloneShellEvent,
     build_standalone_fx_shell, create_standalone_fx_editor, standalone_default_state,
 };
