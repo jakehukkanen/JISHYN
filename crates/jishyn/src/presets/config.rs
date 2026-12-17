@@ -32,6 +32,8 @@ pub struct JishynConfig {
     pub folders_initialized: bool,
     #[serde(default)]
     pub show_osc_wt_tab: bool,
+    #[serde(default)]
+    pub show_header_osc_scopes: bool,
     #[serde(default = "default_true")]
     pub filter_drive_db: bool,
     #[serde(default)]
@@ -48,6 +50,7 @@ impl Default for JishynConfig {
             ui_scale: default_ui_scale(),
             folders_initialized: false,
             show_osc_wt_tab: false,
+            show_header_osc_scopes: false,
             filter_drive_db: true,
             osc_warp_drive_db: false,
         }
@@ -347,6 +350,7 @@ mod tests {
         let legacy_json = r#"{"theme":"Studio Amber","ui_scale":100,"gear_radius":0.32}"#;
         let cfg: JishynConfig = serde_json::from_str(legacy_json).expect("valid legacy config");
         assert!(!cfg.show_osc_wt_tab);
+        assert!(!cfg.show_header_osc_scopes);
         assert!(cfg.filter_drive_db);
         assert!(!cfg.osc_warp_drive_db);
     }

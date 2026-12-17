@@ -1,209 +1,131 @@
-//! `VOICE` Center Stage tab: side-by-side per-oscillator Pan / Keytrack columns,
-//! stacked global Voicing (`MODE`/`PB RANGE`, `MPE`/`MPE PB`), `GLIDE`, and Filter Keytracking.
-
+//! Per-source pan, pitch tracking and noise width.
+use super::controls::{bold_label, build_flex_knob_cell_mod_dim, build_knob_cell};
+use super::mod_bar::{ModUiState, bottom_tab_tag};
+use super::noise_panel::noise_is_enabled;
+use super::osc_panel::osc_enabled_fn;
+use super::widgets::LedToggleSwitch;
+use super::{BottomTab, UiData, tokens};
+use crate::JishynPluginParams;
+use jishyn_dsp::mod_matrix::ModDestination;
+use nih_plug_vizia::vizia::prelude::*;
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::ModDestination;
-use nih_plug::prelude::GuiContext;
-use nih_plug_vizia::vizia::prelude::*;
-
-use super::controls::{
-    bold_label, build_bool_dropdown, build_flex_knob_cell_mod, build_flex_knob_cell_mod_dim,
-    build_flex_pill_cell, build_knob_cell, build_module_header,
-};
-use super::mod_bar::{ModUiState, bottom_tab_tag};
-use super::osc_panel::osc_enabled_fn;
-use super::tokens;
-use super::widgets::LedToggleSwitch;
-use super::{BottomTab, UiData};
-use crate::JishynPluginParams;
+pub(super) const SOURCES: [&str; 5] = ["OSC 1", "OSC 2", "OSC 3", "OSC 4", "NOISE"];
 
 pub(super) fn build_voice_tab(
     cx: &mut Context,
     params: Arc<JishynPluginParams>,
-    gui_context: Arc<dyn GuiContext>,
     mod_ui: Arc<ModUiState>,
 ) {
-    let tab_tag = bottom_tab_tag(BottomTab::VoiceEnv);
-
-    VStack::new(cx, move |cx| {
-        // Top Card: Per-oscillator Pan & Keytrack arranged side-by-side
-        let p_osc = params.clone();
-        let m_osc = mod_ui.clone();
+    let tag = bottom_tab_tag(BottomTab::VoiceEnv);
+    HStack::new(cx, move |cx| {
         VStack::new(cx, move |cx| {
-            build_module_header(cx, "OSCILLATOR PAN & KEYTRACK", 18.0);
-
-            const OSC_LABELS: [&str; 4] = ["OSC 1", "OSC 2", "OSC 3", "OSC 4"];
-
-            HStack::new(cx, move |cx| {
-                for idx in 0..4 {
-                    let p_col = p_osc.clone();
-                    let m_col = m_osc.clone();
-                    VStack::new(cx, move |cx| {
-                        bold_label(cx, OSC_LABELS[idx], "module-title")
-                            .width(Stretch(1.0))
-                            .height(Pixels(16.0))
-                            .child_space(Stretch(1.0));
-
+            for (idx, title) in SOURCES.into_iter().enumerate() {
+                let noise = idx == 4;
+                let enabled = if noise {
+                    noise_is_enabled
+                } else {
+                    osc_enabled_fn(idx)
+                };
+                let p = params.clone();
+                let u = mod_ui.clone();
+                HStack::new(cx, move |cx| {
+                    bold_label(cx, title, "module-title")
+                        .width(Pixels(tokens::VOICE_COL_MODE_W))
+                        .height(Pixels(tokens::CONTROL_H))
+                        .child_space(Stretch(1.));
+                    build_flex_knob_cell_mod_dim(
+                        cx,
+                        UiData::params,
+                        move |p| {
+                            if noise {
+                                &p.noise.pan
+                            } else {
+                                &p.oscs[idx].pan
+                            }
+                        },
+                        "PAN",
+                        true,
+                        tokens::KNOB_SOURCE,
+                        if noise {
+                            ModDestination::NoisePan
+                        } else {
+                            ModDestination::osc_pan(idx)
+                        },
+                        u.clone(),
+                        tag,
+                        p.clone(),
+                        enabled,
+                    );
+                    let dim = p.clone();
+                    LedToggleSwitch::new(
+                        cx,
+                        UiData::params,
+                        move |p| {
+                            if noise {
+                                &p.noise.keytrack
+                            } else {
+                                &p.oscs[idx].keytrack
+                            }
+                        },
+                        "KEY TRACK",
+                        "KEY TRACK",
+                    )
+                    .width(Pixels(tokens::VOICE_KT_W))
+                    .height(Pixels(tokens::CONTROL_H))
+                    .opacity(
+                        UiData::mod_ui_rev.map(move |_| if enabled(&dim) { 1.0 } else { 0.45 }),
+                    );
+                    if noise {
                         build_flex_knob_cell_mod_dim(
                             cx,
                             UiData::params,
-                            move |p| &p.oscs[idx].pan,
-                            "PAN",
-                            true,
-                            tokens::KNOB_STD,
-                            ModDestination::osc_pan(idx),
-                            m_col,
-                            tab_tag,
-                            p_col,
-                            osc_enabled_fn(idx),
+                            |p| &p.noise.stereo,
+                            "STEREO",
+                            false,
+                            tokens::KNOB_SOURCE,
+                            ModDestination::NoiseStereo,
+                            u,
+                            tag,
+                            p,
+                            noise_is_enabled,
                         );
-
-                        LedToggleSwitch::new(
-                            cx,
-                            UiData::params,
-                            move |p| &p.oscs[idx].keytrack,
-                            "KT",
-                            "KT",
-                        )
-                        .width(Pixels(tokens::VOICE_KT_W))
-                        .height(Pixels(tokens::CONTROL_H))
-                        .left(Stretch(1.0))
-                        .right(Stretch(1.0));
-                    })
-                    .class("knob-cell")
-                    .row_between(Pixels(tokens::SPACE_SM))
-                    .child_top(Stretch(1.0))
-                    .child_bottom(Stretch(1.0))
-                    .width(Stretch(1.0))
-                    .height(Stretch(1.0));
-                }
-            })
-            .col_between(Pixels(tokens::SPACE_MD))
-            .width(Stretch(1.0))
-            .height(Stretch(1.0));
+                    } else {
+                        Element::new(cx).width(Stretch(1.));
+                    }
+                })
+                .child_top(Stretch(1.))
+                .child_bottom(Stretch(1.))
+                .width(Stretch(1.))
+                .height(Stretch(1.));
+            }
         })
-        .class("hardware-module")
-        .class("drawer-module")
-        .row_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Stretch(1.0));
-
-        // Bottom Card: Global Voicing (stacked vertically), MPE, Glide & Filter Keytracking
-        VStack::new(cx, move |cx| {
-            build_module_header(cx, "VOICING, MPE & FILTER KEYTRACKING", tokens::PILL_H);
-            HStack::new(cx, move |cx| {
-                // Stacked Voicing column: MODE over PB RANGE
-                VStack::new(cx, move |cx| {
-                    VStack::new(cx, move |cx| {
-                        bold_label(cx, "MODE", "mini-label")
-                            .width(Stretch(1.0))
-                            .height(Pixels(tokens::KNOB_TITLE_COMPACT_H))
-                            .child_space(Stretch(1.0));
-                        build_bool_dropdown(
-                            cx,
-                            params.clone(),
-                            gui_context.clone(),
-                            |p| &p.mono_legato,
-                            "Poly",
-                            "Mono",
-                        )
-                        .width(Stretch(1.0))
-                        .height(Pixels(tokens::CONTROL_H));
-                    })
-                    .row_between(Pixels(tokens::SPACE_XS))
-                    .width(Stretch(1.0))
-                    .height(Auto);
-
-                    build_flex_pill_cell(
-                        cx,
-                        UiData::params,
-                        |p| &p.pitch_bend_range,
-                        "PB RANGE",
-                        24,
-                    );
-                })
-                .row_between(Pixels(tokens::SPACE_SM))
-                .child_top(Stretch(1.0))
-                .child_bottom(Stretch(1.0))
-                .width(Pixels(tokens::VOICE_COL_MODE_W))
-                .height(Stretch(1.0));
-
-                // Stacked MPE column: MPE toggle over MPE PB (with 12 px spacer to align with MODE/PB RANGE)
-                VStack::new(cx, move |cx| {
-                    VStack::new(cx, move |cx| {
-                        Element::new(cx)
-                            .width(Stretch(1.0))
-                            .height(Pixels(tokens::KNOB_TITLE_COMPACT_H));
-                        LedToggleSwitch::new(cx, UiData::params, |p| &p.mpe_enabled, "MPE", "MPE")
-                            .width(Stretch(1.0))
-                            .height(Pixels(tokens::CONTROL_H));
-                    })
-                    .row_between(Pixels(tokens::SPACE_XS))
-                    .width(Stretch(1.0))
-                    .height(Auto);
-
-                    build_flex_pill_cell(
-                        cx,
-                        UiData::params,
-                        |p| &p.mpe_pitch_bend_range,
-                        "MPE PB",
-                        48,
-                    );
-                })
-                .row_between(Pixels(tokens::SPACE_SM))
-                .child_top(Stretch(1.0))
-                .child_bottom(Stretch(1.0))
-                .width(Pixels(tokens::VOICE_COL_MPE_W))
-                .height(Stretch(1.0));
-
-                build_flex_knob_cell_mod(
-                    cx,
-                    UiData::params,
-                    |p| &p.glide_ms,
-                    "GLIDE",
-                    false,
-                    tokens::KNOB_STD,
-                    ModDestination::GlideMs,
-                    mod_ui,
-                    tab_tag,
-                );
-
+        .width(Stretch(1.))
+        .height(Stretch(1.));
+        Element::new(cx)
+            .class("route-divider")
+            .width(Pixels(tokens::DIVIDER_H))
+            .height(Stretch(1.));
+        VStack::new(cx, |cx| {
+            for (idx, title) in ["F1 KT", "F2 KT"].into_iter().enumerate() {
                 build_knob_cell(
                     cx,
                     UiData::params,
-                    |p| &p.filters[0].keytrack,
-                    "F1 KT",
+                    move |p| &p.filters[idx].keytrack,
+                    title,
                     false,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                     tokens::VOICE_FLT_KT_CELL_W,
                 );
-
-                build_knob_cell(
-                    cx,
-                    UiData::params,
-                    |p| &p.filters[1].keytrack,
-                    "F2 KT",
-                    false,
-                    tokens::KNOB_STD,
-                    tokens::VOICE_FLT_KT_CELL_W,
-                );
-            })
-            .col_between(Pixels(tokens::SPACE_LG))
-            .child_left(Pixels(tokens::SPACE_SM))
-            .child_right(Pixels(tokens::SPACE_SM))
-            .child_top(Stretch(1.0))
-            .child_bottom(Stretch(1.0))
-            .width(Stretch(1.0))
-            .height(Stretch(1.0));
+            }
         })
-        .class("hardware-module")
-        .class("drawer-module")
-        .row_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::VOICE_VOICING_H));
+        .child_space(Stretch(1.))
+        .row_between(Stretch(1.))
+        .width(Pixels(tokens::VOICE_COL_MODE_W))
+        .height(Stretch(1.));
     })
-    .row_between(Pixels(tokens::SPACE_SM))
-    .width(Stretch(1.0))
-    .height(Stretch(1.0));
+    .class("hardware-module")
+    .col_between(Pixels(tokens::SPACE_MD))
+    .width(Stretch(1.))
+    .height(Stretch(1.));
 }

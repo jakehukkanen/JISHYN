@@ -422,32 +422,37 @@ pub(super) fn build_filter_panel(
             .width(Stretch(1.0))
             .height(Pixels(tokens::FILTER_SCOPE_H));
 
-        HStack::new(cx, {
-            let params = params.clone();
-            let mod_ui = mod_ui.clone();
-            move |cx| {
-                for idx in 0..5 {
+        for row in [&[0, 1, 3][..], &[2, 4][..]] {
+            let p = params.clone();
+            let u = mod_ui.clone();
+            HStack::new(cx, move |cx| {
+                if row.len() == 2 {
+                    Element::new(cx).width(Stretch(0.5));
+                }
+                for &idx in row {
                     build_filter_knob_cell(
                         idx,
                         cx,
                         filter_idx,
-                        params.clone(),
-                        mod_ui.clone(),
+                        p.clone(),
+                        u.clone(),
                         tokens::KNOB_FLT,
                     );
                 }
-            }
-        })
-        .col_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Auto);
+                if row.len() == 2 {
+                    Element::new(cx).width(Stretch(0.5));
+                }
+            })
+            .width(Stretch(1.))
+            .height(Auto);
+        }
     })
     .class("hardware-module")
     .toggle_class(
         "module-disabled",
         UiData::mod_ui_rev.map(move |_| !filter_check(&p_dim)),
     )
-    .row_between(Pixels(tokens::SPACE_MD))
+    .row_between(Pixels(tokens::SPACE_SM))
     .child_top(Stretch(1.0))
     .child_bottom(Stretch(1.0))
     .width(Stretch(1.0))

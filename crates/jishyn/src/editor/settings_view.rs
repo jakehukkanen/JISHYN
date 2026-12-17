@@ -123,6 +123,20 @@ fn display_settings(cx: &mut Context) {
     );
     build_setting_row(
         cx,
+        "HEADER OSC SCOPES",
+        "Show compact wavetable scopes for OSC 1–4 in the top header bar.",
+        |cx| {
+            segment(
+                cx,
+                UiData::show_header_osc_scopes,
+                ["OFF", "ON"],
+                UiEvent::ToggleHeaderOscScopes,
+                "settings_header_scopes_seg",
+            );
+        },
+    );
+    build_setting_row(
+        cx,
         "FILTER DRIVE READOUT",
         "Display filter drive as a percentage or in decibels.",
         |cx| {

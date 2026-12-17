@@ -9,13 +9,12 @@ use nih_plug_vizia::vizia::prelude::*;
 
 use super::UiData;
 use super::controls::{
-    EnumDropdownCategory, build_enum_dropdown, build_flex_knob_cell_mod_dim,
-    build_sectioned_enum_dropdown,
+    EnumDropdownCategory, build_flex_knob_cell_mod_dim, build_sectioned_enum_dropdown,
 };
 use super::mod_bar::ModUiState;
 use super::tokens;
 use super::widgets::{KnobDimExt, LedToggleSwitch, RotaryKnob};
-use crate::{InsertModeParam, InsertPosParam, JishynPluginParams};
+use crate::{InsertModeParam, JishynPluginParams};
 
 #[inline]
 fn insert0_enabled(p: &JishynPluginParams) -> bool {
@@ -38,25 +37,25 @@ fn insert_slot_check(slot_idx: usize) -> fn(&JishynPluginParams) -> bool {
 
 pub(super) const INSERT_MODE_ITEMS: &[(&str, InsertModeParam)] = &[
     ("Off", InsertModeParam::Off),
-    ("Classic A", InsertModeParam::ClassicA),
-    ("Classic B", InsertModeParam::ClassicB),
-    ("Classic C", InsertModeParam::ClassicC),
-    ("Soft Clip", InsertModeParam::SoftClip),
-    ("Hard Clip", InsertModeParam::HardClip),
+    ("Cls A", InsertModeParam::ClassicA),
+    ("Cls B", InsertModeParam::ClassicB),
+    ("Cls C", InsertModeParam::ClassicC),
+    ("SClip", InsertModeParam::SoftClip),
+    ("HClip", InsertModeParam::HardClip),
     ("Tube", InsertModeParam::Tube),
-    ("Diode A", InsertModeParam::DiodeA),
-    ("Diode B", InsertModeParam::DiodeB),
+    ("Dio A", InsertModeParam::DiodeA),
+    ("Dio B", InsertModeParam::DiodeB),
     ("Mech", InsertModeParam::Mech),
-    ("T -> M", InsertModeParam::TubeToMech),
-    ("M -> T", InsertModeParam::MechToTube),
-    ("Parabolic", InsertModeParam::Parabolic),
+    ("T->M", InsertModeParam::TubeToMech),
+    ("M->T", InsertModeParam::MechToTube),
+    ("Para", InsertModeParam::Parabolic),
     ("Sine", InsertModeParam::SineShaper),
-    ("Lin Fold", InsertModeParam::LinearFold),
-    ("Sin Fold", InsertModeParam::SineFold),
+    ("LFold", InsertModeParam::LinearFold),
+    ("SFold", InsertModeParam::SineFold),
     ("Crush", InsertModeParam::Bitcrush),
-    ("Half Rect", InsertModeParam::HalfRectify),
-    ("Full Rect", InsertModeParam::FullRectify),
-    ("Freq Shift", InsertModeParam::FreqShifter),
+    ("HRect", InsertModeParam::HalfRectify),
+    ("FRect", InsertModeParam::FullRectify),
+    ("FShft", InsertModeParam::FreqShifter),
 ];
 
 pub(super) const INSERT_MODE_ROOT_ITEMS: &[(&str, InsertModeParam)] =
@@ -112,12 +111,6 @@ pub(super) const INSERT_MODE_CATEGORIES: &[EnumDropdownCategory<InsertModeParam>
     },
 ];
 
-pub(super) const INSERT_POS_ITEMS: &[(&str, InsertPosParam)] = &[
-    ("| F1", InsertPosParam::PreFilter),
-    ("F1 | F2", InsertPosParam::BetweenFilters),
-    ("        | F2", InsertPosParam::PostFilter),
-];
-
 pub(super) fn build_insert_card(
     cx: &mut Context,
     slot_idx: usize,
@@ -130,38 +123,33 @@ pub(super) fn build_insert_card(
     let p_dim = params.clone();
 
     VStack::new(cx, move |cx| {
-        LedToggleSwitch::new(
-            cx,
-            UiData::params,
-            move |p| &p.routing.inserts[slot_idx].enabled,
-            slot_label,
-            slot_label,
-        )
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::HEADER_STRIP_H));
+        let p_hdr = params.clone();
+        HStack::new(cx, move |cx| {
+            LedToggleSwitch::new(
+                cx,
+                UiData::params,
+                move |p| &p.routing.inserts[slot_idx].enabled,
+                slot_label,
+                slot_label,
+            )
+            .width(Pixels(tokens::DOCK_LED_W))
+            .height(Pixels(tokens::HEADER_STRIP_H));
 
-        build_sectioned_enum_dropdown(
-            cx,
-            params.clone(),
-            gui_context.clone(),
-            move |p| &p.routing.inserts[slot_idx].mode,
-            INSERT_MODE_ITEMS,
-            INSERT_MODE_ROOT_ITEMS,
-            INSERT_MODE_CATEGORIES,
-        )
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::HEADER_STRIP_H));
-
-        build_enum_dropdown(
-            cx,
-            params.clone(),
-            gui_context,
-            move |p| &p.routing.inserts[slot_idx].position,
-            INSERT_POS_ITEMS,
-        )
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::HEADER_STRIP_H));
-
+            build_sectioned_enum_dropdown(
+                cx,
+                p_hdr,
+                gui_context,
+                move |p| &p.routing.inserts[slot_idx].mode,
+                INSERT_MODE_ITEMS,
+                INSERT_MODE_ROOT_ITEMS,
+                INSERT_MODE_CATEGORIES,
+            )
+            .width(Stretch(1.0))
+            .height(Pixels(tokens::HEADER_STRIP_H));
+        })
+        .height(Pixels(tokens::HEADER_STRIP_H))
+        .width(Stretch(1.))
+        .col_between(Pixels(tokens::SPACE_XS));
         HStack::new(cx, {
             let p_drv = params.clone();
             let m_drv = mod_ui.clone();
@@ -170,7 +158,7 @@ pub(super) fn build_insert_card(
                 Binding::new(cx, UiData::mod_ui_rev, move |cx, _| {
                     let is_fs = p_drv.routing.inserts[slot_idx].mode.value()
                         == InsertModeParam::FreqShifter;
-                    let title = if is_fs { "SHIFT" } else { "DRIVE" };
+                    let title = if is_fs { "FREQ" } else { "DRIVE" };
                     let p_drv_fmt = p_drv.clone();
                     let p_drv_en = p_drv.clone();
                     let m_drv_cell = m_drv.clone();
@@ -195,8 +183,8 @@ pub(super) fn build_insert_card(
                         )
                         .default_norm(is_fs.then_some(0.5))
                         .enabled_by(p_drv_en, slot_check)
-                        .width(Pixels(tokens::KNOB_STD))
-                        .height(Pixels(tokens::KNOB_STD))
+                        .width(Pixels(tokens::KNOB_PANEL))
+                        .height(Pixels(tokens::KNOB_PANEL))
                         .left(Stretch(1.0))
                         .right(Stretch(1.0));
                     })
@@ -212,7 +200,7 @@ pub(super) fn build_insert_card(
                     move |p| &p.routing.inserts[slot_idx].mix,
                     "MIX",
                     false,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                     ModDestination::insert_mix(slot_idx),
                     mod_ui,
                     0,
@@ -259,6 +247,11 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 20);
-        assert_eq!(flat, INSERT_MODE_ITEMS);
+        assert!(
+            flat.iter()
+                .map(|x| x.1)
+                .eq(INSERT_MODE_ITEMS.iter().map(|x| x.1))
+        );
+        assert!(INSERT_MODE_ITEMS.iter().all(|(s, _)| s.len() <= 5));
     }
 }

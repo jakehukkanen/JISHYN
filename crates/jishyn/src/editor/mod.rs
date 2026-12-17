@@ -162,6 +162,7 @@ pub(crate) enum UiEvent {
     SelectModSeqSubTab(ModSeqSubTab),
     SelectOscTab(usize, OscCardTab),
     SetOscWtTab(bool),
+    ToggleHeaderOscScopes(bool),
     SetFilterDriveDb(bool),
     SetOscWarpDriveDb(bool),
     ModUiChanged,
@@ -215,6 +216,7 @@ pub(crate) struct UiData {
     pub center_tab: CenterStageTab,
     pub osc_tabs: [OscCardTab; 4],
     pub show_osc_wt_tab: bool,
+    pub show_header_osc_scopes: bool,
     pub filter_drive_db: bool,
     pub osc_warp_drive_db: bool,
     #[lens(ignore)]
@@ -366,6 +368,13 @@ impl Model for UiData {
                     self.osc_tabs[*osc_idx] = target;
                     cx.emit(UiKitEvent::HideTooltip);
                 }
+                meta.consume();
+            }
+            UiEvent::ToggleHeaderOscScopes(value) => {
+                self.show_header_osc_scopes = *value;
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.show_header_osc_scopes = *value;
+                let _ = cfg.save();
                 meta.consume();
             }
             UiEvent::SetOscWtTab(value) => {
@@ -836,12 +845,19 @@ fn build_center_wing(
             let u_row2 = u_tabs;
             VStack::new(cx, move |cx| {
                 HStack::new(cx, move |cx| {
+                    build_center_tab_button(cx, CenterStageTab::Voice, "VOICE", 1.);
+                    build_center_tab_button(cx, CenterStageTab::Routing, "ROUTE", 1.);
+                })
+                .class("center-tabs")
+                .height(Pixels(tokens::CENTER_TAB_H))
+                .width(Stretch(1.))
+                .col_between(Pixels(tokens::SPACE_XS));
+                HStack::new(cx, move |cx| {
                     for &src in &ModMatrixSource::MODSEQS {
                         ModSourcePill::new(cx, src, u_row1.clone())
                             .width(Stretch(1.0))
                             .height(Stretch(1.0));
                     }
-                    build_center_tab_button(cx, CenterStageTab::Voice, "VOICE", 1.2);
                 })
                 .col_between(Pixels(tokens::SPACE_XS))
                 .width(Stretch(1.0))
@@ -853,26 +869,20 @@ fn build_center_wing(
                             .width(Stretch(1.0))
                             .height(Stretch(1.0));
                     }
-                    build_center_tab_button(cx, CenterStageTab::Routing, "ROUTE", 1.2);
                 })
                 .col_between(Pixels(tokens::SPACE_XS))
                 .width(Stretch(1.0))
                 .height(Stretch(1.0));
             })
             .class("tab-bar")
-            .row_between(Pixels(2.0))
-            .height(Pixels(48.0))
+            .row_between(Pixels(tokens::SPACE_XS))
+            .height(Pixels(tokens::CENTER_TABS_H))
             .width(Stretch(1.0));
 
             Binding::new(cx, UiData::active_tab, move |cx, active| {
                 match active.get(cx) {
                     BottomTab::VoiceEnv => {
-                        voice_tab::build_voice_tab(
-                            cx,
-                            p_stage.clone(),
-                            g_stage.clone(),
-                            u_stage.clone(),
-                        );
+                        voice_tab::build_voice_tab(cx, p_stage.clone(), u_stage.clone());
                     }
                     BottomTab::ModSeq => {
                         build_modseq_tab(cx, p_stage.clone(), g_stage.clone(), u_stage.clone());
@@ -1003,6 +1013,7 @@ fn build_jishyn_ui_inner(
         center_tab: CenterStageTab::Mod(ModSeqSubTab::MSeq(0)),
         osc_tabs: [OscCardTab::Main; 4],
         show_osc_wt_tab: initial_cfg.show_osc_wt_tab,
+        show_header_osc_scopes: initial_cfg.show_header_osc_scopes,
         filter_drive_db: initial_cfg.filter_drive_db,
         osc_warp_drive_db: initial_cfg.osc_warp_drive_db,
         filter_drive_db_flag: Arc::new(std::sync::atomic::AtomicBool::new(
@@ -1073,7 +1084,12 @@ fn build_jishyn_ui_inner(
 
         mod_bar::mount_ui_frame_sync(cx, mod_ui_for_ui.clone());
 
-        build_header_bar(cx, mod_ui_for_ui.clone());
+        build_header_bar(
+            cx,
+            mod_ui_for_ui.clone(),
+            bank_for_ui.clone(),
+            gui_ctx_for_ui.clone(),
+        );
 
         // Main chassis: 3-Wing Widescreen Layout (Left Oscs + Noise, Center Synth Core, Right 3-Lane FX),
         // MATRIX Overview, or Settings.

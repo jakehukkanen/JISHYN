@@ -1352,3 +1352,22 @@ scrollview:checked > scrollbar:active .thumb {
 .fx-ctx-sep {
   background-color: #463b32;
 }
+
+/* Shared center-stage controls */
+.center-tabs .tab-btn-label {
+  font-size: 12;
+}
+.route-choice {
+  child-space: 1s;
+  opacity: 1;
+}
+.route-choice .tab-btn-label {
+  font-size: 9;
+}
+.route-divider {
+  background-color: #594d43;
+}
+.header-voicing {
+  border-radius: 4px;
+  background-color: #28221d;
+}

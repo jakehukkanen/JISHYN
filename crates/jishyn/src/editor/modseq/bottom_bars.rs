@@ -18,14 +18,9 @@ use super::super::mod_bar::{ModUiState, bottom_tab_tag};
 use super::super::{BottomTab, UiData, UiEvent, theme, tokens};
 use super::palette::{AdsrPreviewScope, LfoPresetBar, ModSeqPaletteGrid};
 use crate::{
-    JishynPluginParams, ModSeqModeParam, ModSeqPlayParam, ModSeqRetrigParam, ModSeqRowModeParam,
+    JishynPluginParams, ModSeqPlayParam, ModSeqRetrigParam, ModSeqRowModeParam,
     ModSeqRowStartParam, ModSeqStepDenParam, ModSeqSyncParam,
 };
-
-const MODE_ITEMS: &[(&str, ModSeqModeParam)] = &[
-    ("MODSEQ", ModSeqModeParam::Performer),
-    ("LFO", ModSeqModeParam::Mseg),
-];
 
 const SYNC_ITEMS: &[(&str, ModSeqSyncParam)] = &[
     ("Step Ratio", ModSeqSyncParam::StepRatio),
@@ -174,62 +169,69 @@ fn build_modseq_dropdown_cols(
     mod_ui: Arc<ModUiState>,
     include_row_controls: bool,
 ) {
-    let row_gap = if include_row_controls {
-        tokens::SPACE_SM
-    } else {
-        tokens::SPACE_XS
-    };
-
-    let col1 = VStack::new(cx, {
-        let p = params.clone();
-        let g = gui_context.clone();
-        move |cx| {
-            build_labeled_dropdown(
-                cx,
-                "MODE",
-                p.clone(),
-                g.clone(),
-                move |pr| &pr.modseqs[seq_idx].mode,
-                MODE_ITEMS,
-            );
-            build_labeled_dropdown(
-                cx,
-                "PLAY",
-                p.clone(),
-                g.clone(),
-                move |pr| &pr.modseqs[seq_idx].play_mode,
-                PLAY_ITEMS,
-            );
-            if include_row_controls {
-                build_labeled_dropdown(
-                    cx,
-                    "ROW MODE",
-                    p,
-                    g,
-                    move |pr| &pr.modseqs[seq_idx].row_mode,
-                    ROW_MODE_ITEMS,
-                );
-            }
-        }
-    })
-    .row_between(Pixels(row_gap))
-    .width(Pixels(tokens::MODSEQ_DROPDOWN_W))
-    .height(Auto);
-    if !include_row_controls {
-        col1.top(Stretch(1.0)).bottom(Stretch(1.0));
-    }
-
-    let col2 = VStack::new(cx, move |cx| {
-        if include_row_controls {
+    if include_row_controls {
+        HStack::new(cx, |cx| {
             build_labeled_dropdown(
                 cx,
                 "SYNC",
                 params.clone(),
                 gui_context.clone(),
-                move |pr| &pr.modseqs[seq_idx].sync_mode,
+                move |p| &p.modseqs[seq_idx].sync_mode,
                 SYNC_ITEMS,
             );
-        } else {
+            build_labeled_dropdown(
+                cx,
+                "PLAY",
+                params.clone(),
+                gui_context.clone(),
+                move |p| &p.modseqs[seq_idx].play_mode,
+                PLAY_ITEMS,
+            );
+        })
+        .col_between(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.))
+        .height(Auto);
+        HStack::new(cx, move |cx| {
+            build_labeled_dropdown(
+                cx,
+                "RETRIG",
+                params.clone(),
+                gui_context.clone(),
+                move |p| &p.modseqs[seq_idx].retrig,
+                RETRIG_ITEMS,
+            );
+            build_labeled_dropdown(
+                cx,
+                "ROW MODE",
+                params.clone(),
+                gui_context.clone(),
+                move |p| &p.modseqs[seq_idx].row_mode,
+                ROW_MODE_ITEMS,
+            );
+            ModDestDropWrapper::new(
+                cx,
+                ModDestination::modseq_row(seq_idx),
+                mod_ui,
+                bottom_tab_tag(BottomTab::ModSeq),
+                move |cx| {
+                    build_labeled_dropdown(
+                        cx,
+                        "START ROW",
+                        params,
+                        gui_context,
+                        move |pr| &pr.modseqs[seq_idx].start_row,
+                        ROW_START_ITEMS,
+                    );
+                },
+            )
+            .width(Stretch(1.0))
+            .height(Auto);
+        })
+        .col_between(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.))
+        .height(Auto);
+    } else {
+        VStack::new(cx, move |cx| {
             let p_sync = params.clone();
             let g_sync = gui_context.clone();
             VStack::new(cx, move |cx| {
@@ -255,41 +257,29 @@ fn build_modseq_dropdown_cols(
             .width(Stretch(1.0))
             .height(Auto)
             .row_between(Pixels(1.0));
-        }
-        build_labeled_dropdown(
-            cx,
-            "RETRIG",
-            params.clone(),
-            gui_context.clone(),
-            move |pr| &pr.modseqs[seq_idx].retrig,
-            RETRIG_ITEMS,
-        );
-        if include_row_controls {
-            ModDestDropWrapper::new(
+
+            build_labeled_dropdown(
                 cx,
-                ModDestination::modseq_row(seq_idx),
-                mod_ui,
-                bottom_tab_tag(BottomTab::ModSeq),
-                move |cx| {
-                    build_labeled_dropdown(
-                        cx,
-                        "START ROW",
-                        params,
-                        gui_context,
-                        move |pr| &pr.modseqs[seq_idx].start_row,
-                        ROW_START_ITEMS,
-                    );
-                },
-            )
-            .width(Stretch(1.0))
-            .height(Auto);
-        }
-    })
-    .row_between(Pixels(row_gap))
-    .width(Pixels(tokens::MODSEQ_DROPDOWN_W))
-    .height(Auto);
-    if !include_row_controls {
-        col2.top(Stretch(1.0)).bottom(Stretch(1.0));
+                "PLAY",
+                params.clone(),
+                gui_context.clone(),
+                move |p| &p.modseqs[seq_idx].play_mode,
+                PLAY_ITEMS,
+            );
+            build_labeled_dropdown(
+                cx,
+                "RETRIG",
+                params,
+                gui_context,
+                move |p| &p.modseqs[seq_idx].retrig,
+                RETRIG_ITEMS,
+            );
+        })
+        .row_between(Pixels(tokens::SPACE_XS))
+        .width(Pixels(tokens::MODSEQ_DROPDOWN_W))
+        .height(Auto)
+        .top(Stretch(1.))
+        .bottom(Stretch(1.));
     }
 }
 
@@ -385,7 +375,7 @@ fn build_modseq_timing_controls(
                                     move |pr| &pr.modseqs[seq_idx].smooth,
                                     "SMOOTH",
                                     false,
-                                    tokens::KNOB_STD,
+                                    tokens::KNOB_PANEL,
                                 );
                             })
                             .col_between(Pixels(tokens::SPACE_SM))
@@ -402,7 +392,7 @@ fn build_modseq_timing_controls(
                                     move |pr| &pr.modseqs[seq_idx].rate,
                                     "TIME",
                                     false,
-                                    tokens::KNOB_STD,
+                                    tokens::KNOB_PANEL,
                                     ModDestination::modseq_rate(seq_idx),
                                     u_cur,
                                     bottom_tab_tag(BottomTab::ModSeq),
@@ -416,7 +406,7 @@ fn build_modseq_timing_controls(
                                     move |pr| &pr.modseqs[seq_idx].smooth,
                                     "SMOOTH",
                                     false,
-                                    tokens::KNOB_STD,
+                                    tokens::KNOB_PANEL,
                                 );
                             })
                             .col_between(Pixels(tokens::SPACE_SM))
@@ -433,7 +423,7 @@ fn build_modseq_timing_controls(
                                     move |pr| &pr.modseqs[seq_idx].rate,
                                     "RATE",
                                     false,
-                                    tokens::KNOB_STD,
+                                    tokens::KNOB_PANEL,
                                     ModDestination::modseq_rate(seq_idx),
                                     u_cur,
                                     bottom_tab_tag(BottomTab::ModSeq),
@@ -445,7 +435,7 @@ fn build_modseq_timing_controls(
                                     move |pr| &pr.modseqs[seq_idx].smooth,
                                     "SMOOTH",
                                     false,
-                                    tokens::KNOB_STD,
+                                    tokens::KNOB_PANEL,
                                 );
                             })
                             .col_between(Pixels(tokens::SPACE_SM))
@@ -546,7 +536,7 @@ pub(super) fn build_performer_bottom_bar(
     u_mode: Arc<ModUiState>,
 ) {
     HStack::new(cx, move |cx| {
-        // Left: 4x9 palette + active-row FILL / CLEAR
+        // Left: 4x9 palette + row actions
         let p_pal = p_mode.clone();
         let u_pal = u_mode.clone();
         VStack::new(cx, move |cx| {
@@ -566,11 +556,11 @@ pub(super) fn build_performer_bottom_bar(
                     cx.needs_redraw();
                 })
                 .width(Stretch(1.0))
-                .height(Pixels(18.0));
+                .height(Pixels(tokens::PILL_H));
 
-                let p_clr = p_pal;
+                let p_clr = p_pal.clone();
                 let u_clr = u_pal;
-                build_preset_action_btn(cx, "CLEAR", move |cx| {
+                build_preset_action_btn(cx, "CLR", move |cx| {
                     let row_start = u_clr.active_modseq_row(seq_idx) * MODSEQ_ROW_STEPS;
                     let mut bank = p_clr.modseq_steps.snapshot();
                     for step in
@@ -582,26 +572,43 @@ pub(super) fn build_performer_bottom_bar(
                     cx.needs_redraw();
                 })
                 .width(Stretch(1.0))
-                .height(Pixels(18.0));
+                .height(Pixels(tokens::PILL_H));
+                let p_cp = p_pal.clone();
+                let p_sw = p_pal;
+                build_preset_action_btn(cx, "CPY", move |cx| {
+                    let mut bank = p_cp.modseq_steps.snapshot();
+                    for c in 0..MODSEQ_ROW_STEPS {
+                        bank.seqs[seq_idx][MODSEQ_ROW_STEPS + c] = bank.seqs[seq_idx][c];
+                    }
+                    p_cp.modseq_steps.store_value(bank);
+                    cx.needs_redraw();
+                })
+                .width(Stretch(1.0))
+                .height(Pixels(tokens::PILL_H));
+
+                build_preset_action_btn(cx, "SWP", move |cx| {
+                    let mut bank = p_sw.modseq_steps.snapshot();
+                    for c in 0..MODSEQ_ROW_STEPS {
+                        bank.seqs[seq_idx].swap(c, MODSEQ_ROW_STEPS + c);
+                    }
+                    p_sw.modseq_steps.store_value(bank);
+                    cx.needs_redraw();
+                })
+                .width(Stretch(1.0))
+                .height(Pixels(tokens::PILL_H));
             })
             .col_between(Pixels(tokens::SPACE_SM))
             .width(Stretch(1.0))
-            .height(Pixels(18.0));
+            .height(Pixels(tokens::PILL_H));
         })
         .row_between(Pixels(tokens::SPACE_XS))
         .width(Pixels(tokens::MODSEQ_PALETTE_W))
         .height(Stretch(1.0));
 
-        // Right: 3-row dropdowns + STEPS / CPY / SWP / RATE / SMOOTH
-        let p_ctrl = p_mode;
-        let g_ctrl = g_mode;
-        let u_ctrl = u_mode;
-        HStack::new(cx, move |cx| {
-            build_modseq_dropdown_cols(cx, seq_idx, p_ctrl.clone(), g_ctrl, u_ctrl.clone(), true);
-
-            let p_col3 = p_ctrl;
-            let u_col3 = u_ctrl;
-            VStack::new(cx, move |cx| {
+        VStack::new(cx, move |cx| {
+            build_modseq_dropdown_cols(cx, seq_idx, p_mode.clone(), g_mode, u_mode.clone(), true);
+            HStack::new(cx, move |cx| {
+                build_modseq_timing_controls(cx, seq_idx, p_mode, u_mode);
                 VStack::new(cx, move |cx| {
                     bold_label(cx, "STEPS", "mini-label")
                         .width(Stretch(1.0))
@@ -617,54 +624,17 @@ pub(super) fn build_performer_bottom_bar(
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::CONTROL_H));
                 })
-                .width(Stretch(1.0))
+                .width(Pixels(tokens::MODSEQ_DROPDOWN_W))
                 .height(Auto)
                 .row_between(Pixels(1.0));
-
-                HStack::new(cx, {
-                    let p_cp = p_col3.clone();
-                    let p_sw = p_col3.clone();
-                    move |cx| {
-                        build_preset_action_btn(cx, "CPY", move |cx| {
-                            let mut bank = p_cp.modseq_steps.snapshot();
-                            for c in 0..MODSEQ_ROW_STEPS {
-                                bank.seqs[seq_idx][MODSEQ_ROW_STEPS + c] = bank.seqs[seq_idx][c];
-                            }
-                            p_cp.modseq_steps.store_value(bank);
-                            cx.needs_redraw();
-                        })
-                        .width(Stretch(1.0))
-                        .height(Pixels(18.0));
-
-                        build_preset_action_btn(cx, "SWP", move |cx| {
-                            let mut bank = p_sw.modseq_steps.snapshot();
-                            for c in 0..MODSEQ_ROW_STEPS {
-                                bank.seqs[seq_idx].swap(c, MODSEQ_ROW_STEPS + c);
-                            }
-                            p_sw.modseq_steps.store_value(bank);
-                            cx.needs_redraw();
-                        })
-                        .width(Stretch(1.0))
-                        .height(Pixels(18.0));
-                    }
-                })
-                .col_between(Pixels(tokens::SPACE_SM))
-                .width(Stretch(1.0))
-                .height(Pixels(18.0));
-
-                build_modseq_timing_controls(cx, seq_idx, p_col3, u_col3);
             })
-            .row_between(Pixels(tokens::SPACE_SM))
-            .child_top(Pixels(0.0))
-            .child_bottom(Stretch(1.0))
-            .width(Stretch(1.0))
-            .height(Stretch(1.0));
+            .col_between(Pixels(tokens::SPACE_SM))
+            .width(Stretch(1.))
+            .height(Auto);
         })
-        .col_between(Pixels(tokens::SPACE_SM))
-        .child_top(Pixels(2.0))
-        .child_bottom(Stretch(1.0))
-        .width(Stretch(1.0))
-        .height(Stretch(1.0));
+        .row_between(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.))
+        .height(Stretch(1.));
     })
     .col_between(Pixels(tokens::SPACE_MD))
     .width(Stretch(1.0))
@@ -742,7 +712,7 @@ pub(super) fn build_lfo_bottom_bar(
                     move |pr| &pr.modseqs[seq_idx].rate,
                     "RATE",
                     false,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                     ModDestination::modseq_rate(seq_idx),
                     u_ctrl,
                     bottom_tab_tag(BottomTab::ModSeq),
@@ -754,7 +724,7 @@ pub(super) fn build_lfo_bottom_bar(
                     move |pr| &pr.modseqs[seq_idx].smooth,
                     "SMOOTH",
                     false,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                 );
             })
             .col_between(Pixels(tokens::SPACE_SM))
