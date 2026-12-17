@@ -1,295 +1,243 @@
-//! `ROUTE` Center Stage tab: per-source filter send balance + Direct bus selectors,
-//! Filter topology, bus destinations, mix, and feedback bus.
-
+//! Source sends, filter topology, insert positions and bus assignments.
+use super::controls::{bold_label, build_flex_knob_cell_mod, enum_button, enum_strip};
+use super::mod_bar::{ModUiState, bottom_tab_tag};
+use super::voice_tab::SOURCES;
+use super::widgets::{KnobDimExt, RotaryKnob};
+use super::{BottomTab, UiData, tokens};
+use crate::{
+    DirectRouteParam as Route, FilterBusParam as Bus, FilterRoutingParam, InsertPosParam,
+    JishynPluginParams,
+};
+use jishyn_dsp::ModDestination;
+use nih_plug::prelude::{Enum, GuiContext};
+use nih_plug_vizia::vizia::prelude::*;
 use std::sync::Arc;
 
-use jishyn_dsp::mod_matrix::ModDestination;
-use nih_plug::prelude::{EnumParam, FloatParam, GuiContext};
-use nih_plug_vizia::vizia::prelude::*;
-
-use super::controls::{
-    bold_label, build_enum_dropdown, build_flex_knob_cell_mod,
-    build_flex_knob_cell_mod_dim_tooltip, build_module_header,
-};
-use super::mod_bar::{ModUiState, bottom_tab_tag};
-use super::tokens;
-use super::{BottomTab, UiData};
-use crate::{DirectRouteParam, FilterBusParam, FilterRoutingParam, JishynPluginParams};
-
-pub(super) const FILTER_ROUTING_ITEMS: &[(&str, FilterRoutingParam)] = &[
-    ("Serial (F1->F2)", FilterRoutingParam::Serial),
-    ("Parallel (F1+F2)", FilterRoutingParam::Parallel),
+const ROUTES: &[(&str, Route)] = &[
+    ("FLT", Route::Off),
+    ("A", Route::BusA),
+    ("B", Route::BusB),
+    ("C", Route::Sub),
+    ("DIR", Route::DirectOut),
+];
+const POSITIONS: &[(&str, InsertPosParam)] = &[
+    ("PRE F1", InsertPosParam::PreFilter),
+    ("F1|F2", InsertPosParam::BetweenFilters),
+    ("POST F2", InsertPosParam::PostFilter),
 ];
 
-pub(super) const DIRECT_ROUTE_ITEMS: &[(&str, DirectRouteParam)] = &[
-    ("Off", DirectRouteParam::Off),
-    ("Bus A", DirectRouteParam::BusA),
-    ("Bus B", DirectRouteParam::BusB),
-    ("Bus C", DirectRouteParam::Sub),
-    ("Direct Out", DirectRouteParam::DirectOut),
-];
+// The seven persisted variants are ordered by nonempty A/B/C bit mask.
+fn toggle_bus(current: Bus, bit: usize) -> Bus {
+    let next = (current.to_index() + 1) ^ bit;
+    if next == 0 {
+        current
+    } else {
+        Bus::from_index(next - 1)
+    }
+}
 
-pub(super) const FILTER_BUS_ITEMS: &[(&str, FilterBusParam)] = &[
-    ("Bus A", FilterBusParam::BusA),
-    ("Bus B", FilterBusParam::BusB),
-    ("A+B", FilterBusParam::Both),
-    ("Bus C", FilterBusParam::Sub),
-    ("A+C", FilterBusParam::AC),
-    ("B+C", FilterBusParam::BC),
-    ("A+B+C", FilterBusParam::All),
-];
-
-fn build_source_send_column<FB, FD>(
-    cx: &mut Context,
-    title: &'static str,
-    dest: ModDestination,
-    params: Arc<JishynPluginParams>,
-    gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
-    tab_tag: u8,
-    bal_map: FB,
-    direct_map: FD,
-) where
-    FB: Fn(&Arc<JishynPluginParams>) -> &FloatParam + Copy + Send + Sync + 'static,
-    FD: Fn(&JishynPluginParams) -> &EnumParam<DirectRouteParam> + Copy + Send + Sync + 'static,
-{
-    let p_dim = params.clone();
-    VStack::new(cx, move |cx| {
-        build_flex_knob_cell_mod_dim_tooltip(
-            cx,
-            UiData::params,
-            bal_map,
-            title,
-            true,
-            tokens::KNOB_COMPACT,
-            dest,
-            mod_ui.clone(),
-            tab_tag,
-            p_dim,
-            move |p| direct_map(p).value() == DirectRouteParam::Off,
-            move |p| {
-                let target = match direct_map(p).value() {
-                    DirectRouteParam::BusA => "Bus A",
-                    DirectRouteParam::BusB => "Bus B",
-                    DirectRouteParam::Sub => "Bus C",
-                    DirectRouteParam::DirectOut => {
-                        return "Direct -> Direct Out (skips Filters, Inserts & FX Rack)"
-                            .to_owned();
-                    }
-                    DirectRouteParam::Off => "Filters",
-                };
-                format!("Direct -> {target} (skips Filters & Inserts)")
-            },
-        );
-
-        build_enum_dropdown(
-            cx,
-            params,
-            gui_context,
-            move |p| direct_map(p),
-            DIRECT_ROUTE_ITEMS,
-        )
-        .width(Stretch(1.0))
-        .height(Pixels(tokens::PILL_H))
-        .toggle_class(
-            "routing-pill-active",
-            UiData::params.map(move |p| direct_map(p).value() != DirectRouteParam::Off),
-        );
-    })
-    .width(Stretch(1.0))
-    .height(Auto)
-    .row_between(Pixels(tokens::SPACE_XS));
+fn label(cx: &mut Context, text: &'static str) {
+    bold_label(cx, text, "mini-label")
+        .width(Pixels(tokens::VOICE_FLT_KT_CELL_W))
+        .height(Pixels(tokens::CONTROL_H))
+        .child_space(Stretch(1.));
 }
 
 pub(super) fn build_routing_tab(
     cx: &mut Context,
     params: Arc<JishynPluginParams>,
-    gui_context: Arc<dyn GuiContext>,
+    gui: Arc<dyn GuiContext>,
     mod_ui: Arc<ModUiState>,
 ) {
-    let tab_tag = bottom_tab_tag(BottomTab::Routing);
-
+    let tag = bottom_tab_tag(BottomTab::Routing);
     VStack::new(cx, move |cx| {
-        // Row 1: Per-source filter send balance (-100% F1 <-> +100% F2) + Direct bus selector
-        VStack::new(cx, {
-            let params = params.clone();
-            let gui_context = gui_context.clone();
-            let mod_ui = mod_ui.clone();
-            move |cx| {
-                build_module_header(cx, "SOURCE FILTER SEND (F1 <-> F2) & DIRECT BUS", 18.0);
-
-                HStack::new(cx, move |cx| {
-                    build_source_send_column(
-                        cx,
-                        "OSC 1",
-                        ModDestination::Osc1FilterSend,
-                        params.clone(),
-                        gui_context.clone(),
-                        mod_ui.clone(),
-                        tab_tag,
-                        |p| &p.routing.osc1_flt_bal,
-                        |p| &p.routing.osc1_direct,
-                    );
-                    build_source_send_column(
-                        cx,
-                        "OSC 2",
-                        ModDestination::Osc2FilterSend,
-                        params.clone(),
-                        gui_context.clone(),
-                        mod_ui.clone(),
-                        tab_tag,
-                        |p| &p.routing.osc2_flt_bal,
-                        |p| &p.routing.osc2_direct,
-                    );
-                    build_source_send_column(
-                        cx,
-                        "OSC 3",
-                        ModDestination::Osc3FilterSend,
-                        params.clone(),
-                        gui_context.clone(),
-                        mod_ui.clone(),
-                        tab_tag,
-                        |p| &p.routing.osc3_flt_bal,
-                        |p| &p.routing.osc3_direct,
-                    );
-                    build_source_send_column(
-                        cx,
-                        "OSC 4",
-                        ModDestination::Osc4FilterSend,
-                        params.clone(),
-                        gui_context.clone(),
-                        mod_ui.clone(),
-                        tab_tag,
-                        |p| &p.routing.osc4_flt_bal,
-                        |p| &p.routing.osc4_direct,
-                    );
-                    build_source_send_column(
-                        cx,
-                        "NOISE",
-                        ModDestination::NoiseFilterSend,
-                        params.clone(),
-                        gui_context.clone(),
-                        mod_ui.clone(),
-                        tab_tag,
-                        |p| &p.routing.noise_flt_bal,
-                        |p| &p.routing.noise_direct,
-                    );
-                })
-                .col_between(Pixels(tokens::SPACE_MD))
-                .child_top(Stretch(1.0))
-                .child_bottom(Stretch(1.0))
-                .width(Stretch(1.0))
-                .height(Stretch(1.0));
-            }
-        })
-        .class("hardware-module")
-        .row_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Stretch(1.0));
-
-        // Row 2: Filter Mode, Filter Out Buses, Filter Mix, Feedback
-        VStack::new(cx, move |cx| {
-            build_module_header(cx, "FILTER ROUTING, BUS OUT & FEEDBACK", tokens::PILL_H);
-
-            HStack::new(cx, move |cx| {
-                VStack::new(cx, {
-                    let p_fx = params.clone();
-                    let g_fx = gui_context.clone();
-                    move |cx| {
-                        bold_label(cx, "FILTER MODE", "mini-label")
-                            .width(Stretch(1.0))
-                            .height(Pixels(11.0))
-                            .child_space(Stretch(1.0));
-                        build_enum_dropdown(
-                            cx,
-                            p_fx,
-                            g_fx,
-                            |p| &p.routing.filter_routing,
-                            FILTER_ROUTING_ITEMS,
-                        )
-                        .width(Stretch(1.0))
-                        .height(Pixels(tokens::CONTROL_H));
+        for (idx, title) in SOURCES.into_iter().enumerate() {
+            let noise = idx == 4;
+            let direct = move |p: &JishynPluginParams| {
+                if noise {
+                    p.routing.noise_direct.value()
+                } else {
+                    p.routing.osc_direct_param(idx).value()
+                }
+            };
+            HStack::new(cx, |cx| {
+                label(cx, title);
+                label(cx, "F1 <> F2");
+                RotaryKnob::new_with_mod(
+                    cx,
+                    UiData::params,
+                    move |p| {
+                        if noise {
+                            &p.routing.noise_flt_bal
+                        } else {
+                            p.routing.osc_filter_send_param(idx)
+                        }
+                    },
+                    true,
+                    if noise {
+                        ModDestination::NoiseFilterSend
+                    } else {
+                        ModDestination::osc_filter_send(idx)
+                    },
+                    mod_ui.clone(),
+                    tag,
+                )
+                .enabled_by(params.clone(), move |p| direct(p) == Route::Off)
+                .disabled_tooltip(params.clone(), move |p| match direct(p) {
+                    Route::DirectOut => {
+                        "Direct -> Direct Out (skips Filters, Inserts & FX Rack)".to_owned()
                     }
+                    route => format!(
+                        "Direct -> {} (skips Filters & Inserts)",
+                        Route::variants()[route.to_index()]
+                    ),
                 })
-                .width(Pixels(136.0))
-                .height(Auto)
-                .top(Stretch(1.0))
-                .bottom(Stretch(1.0))
-                .row_between(Pixels(tokens::SPACE_XS));
-
-                VStack::new(cx, {
-                    let p_out = params.clone();
-                    let g_out = gui_context;
-                    move |cx| {
-                        bold_label(cx, "F1 OUT BUS", "mini-label")
-                            .width(Stretch(1.0))
-                            .height(Pixels(11.0))
-                            .child_space(Stretch(1.0));
-                        build_enum_dropdown(
+                .width(Pixels(tokens::KNOB_SOURCE))
+                .height(Pixels(tokens::KNOB_SOURCE));
+                enum_strip(
+                    cx,
+                    &params,
+                    &gui,
+                    move |p| {
+                        if noise {
+                            &p.routing.noise_direct
+                        } else {
+                            p.routing.osc_direct_param(idx)
+                        }
+                    },
+                    ROUTES,
+                );
+            })
+            .child_top(Stretch(1.))
+            .child_bottom(Stretch(1.))
+            .col_between(Pixels(tokens::SPACE_LG))
+            .width(Stretch(1.))
+            .height(Stretch(1.));
+        }
+        Element::new(cx)
+            .class("route-divider")
+            .width(Stretch(1.))
+            .height(Pixels(tokens::DIVIDER_H));
+        HStack::new(cx, |cx| {
+            VStack::new(cx, |cx| {
+                enum_strip(
+                    cx,
+                    &params,
+                    &gui,
+                    |p| &p.routing.filter_routing,
+                    &[
+                        ("SERIAL", FilterRoutingParam::Serial),
+                        ("PARALLEL", FilterRoutingParam::Parallel),
+                    ],
+                );
+                for (idx, title) in ["F1 OUT", "F2 OUT"].into_iter().enumerate() {
+                    HStack::new(cx, |cx| {
+                        label(cx, title);
+                        for (bit, name) in [(1, "A"), (2, "B"), (4, "C")] {
+                            enum_button(
+                                cx,
+                                name,
+                                &params,
+                                &gui,
+                                move |p| {
+                                    if idx == 0 {
+                                        &p.routing.f1_out_bus
+                                    } else {
+                                        &p.routing.f2_out_bus
+                                    }
+                                },
+                                move |v| (v.to_index() + 1) & bit != 0,
+                                move |v| toggle_bus(v, bit),
+                            );
+                        }
+                    })
+                    .width(Stretch(1.))
+                    .height(Pixels(tokens::CONTROL_H))
+                    .col_between(Pixels(tokens::SPACE_XS));
+                }
+            })
+            .row_between(Pixels(tokens::SPACE_SM))
+            .width(Stretch(1.))
+            .height(Auto);
+            VStack::new(cx, |cx| {
+                for (idx, title) in ["INS 1", "INS 2"].into_iter().enumerate() {
+                    HStack::new(cx, |cx| {
+                        label(cx, title);
+                        enum_strip(
                             cx,
-                            p_out.clone(),
-                            g_out.clone(),
-                            |p| &p.routing.f1_out_bus,
-                            FILTER_BUS_ITEMS,
-                        )
-                        .width(Stretch(1.0))
-                        .height(Pixels(20.0));
-
-                        bold_label(cx, "F2 OUT BUS", "mini-label")
-                            .width(Stretch(1.0))
-                            .height(Pixels(11.0))
-                            .child_space(Stretch(1.0));
-                        build_enum_dropdown(
-                            cx,
-                            p_out,
-                            g_out,
-                            |p| &p.routing.f2_out_bus,
-                            FILTER_BUS_ITEMS,
-                        )
-                        .width(Stretch(1.0))
-                        .height(Pixels(20.0));
-                    }
-                })
-                .width(Pixels(100.0))
-                .height(Auto)
-                .row_between(Pixels(tokens::SPACE_XS));
-
+                            &params,
+                            &gui,
+                            move |p| &p.routing.inserts[idx].position,
+                            POSITIONS,
+                        );
+                    })
+                    .width(Stretch(1.))
+                    .height(Pixels(tokens::CONTROL_H));
+                }
+            })
+            .width(Pixels(tokens::ROUTING_GROUP_W))
+            .height(Auto)
+            .row_between(Pixels(tokens::SPACE_LG));
+            HStack::new(cx, |cx| {
                 build_flex_knob_cell_mod(
                     cx,
                     UiData::params,
                     |p| &p.routing.filter_mix,
                     "F1/F2 MIX",
                     true,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                     ModDestination::FilterMix,
                     mod_ui.clone(),
-                    tab_tag,
+                    tag,
                 );
-
                 build_flex_knob_cell_mod(
                     cx,
                     UiData::params,
                     |p| &p.routing.feedback_amount,
                     "FEEDBACK",
                     false,
-                    tokens::KNOB_STD,
+                    tokens::KNOB_PANEL,
                     ModDestination::FeedbackAmount,
-                    mod_ui,
-                    tab_tag,
+                    mod_ui.clone(),
+                    tag,
                 );
             })
-            .col_between(Pixels(tokens::SPACE_LG))
-            .child_top(Stretch(1.0))
-            .child_bottom(Stretch(1.0))
-            .width(Stretch(1.0))
-            .height(Stretch(1.0));
+            .height(Auto)
+            .width(Stretch(1.));
         })
-        .class("hardware-module")
-        .row_between(Pixels(tokens::SPACE_XS))
-        .width(Stretch(1.0))
-        .height(Pixels(106.0));
+        .col_between(Pixels(tokens::SPACE_LG))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.))
+        .width(Stretch(1.))
+        .height(Auto);
     })
+    .class("hardware-module")
     .row_between(Pixels(tokens::SPACE_SM))
-    .width(Stretch(1.0))
-    .height(Stretch(1.0));
+    .height(Stretch(1.))
+    .width(Stretch(1.));
+}
+
+#[test]
+fn filter_bus_subsets_and_last_bus_guard() {
+    for (mask, bus) in [
+        Bus::BusA,
+        Bus::BusB,
+        Bus::Both,
+        Bus::Sub,
+        Bus::AC,
+        Bus::BC,
+        Bus::All,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mask = mask + 1;
+        assert_eq!(bus.to_index() + 1, mask);
+        for bit in [1, 2, 4] {
+            assert_eq!(
+                toggle_bus(bus, bit).to_index() + 1,
+                if mask == bit { mask } else { mask ^ bit }
+            );
+        }
+    }
 }

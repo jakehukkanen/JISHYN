@@ -1,0 +1,207 @@
+name = "synth_layout"
+description = "Exercise the center tabs, source routing, topology and header scopes."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1000.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_move"
+x = 785
+y = 388
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LFO"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "755355982" # ms_mode_1
+expected = 1.0
+
+[[steps]]
+action = "mouse_move"
+x = 509
+y = 314
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:VOICE"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_move"
+x = 769
+y = 314
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:ROUTE"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_move"
+x = 865
+y = 404
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:DIR[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1456041910" # osc1_direct
+expected = 4.0
+
+[[steps]]
+action = "mouse_move"
+x = 495
+y = 668
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:PARALLEL"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1883522549" # flt_routing
+expected = 1.0
+
+[[steps]]
+action = "mouse_move"
+x = 412
+y = 336
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mod_src:modseq1"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:RESET CURVE"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:view_settings_btn"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:settings_header_scopes_seg"
+expect_visible = true

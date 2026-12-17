@@ -27,6 +27,7 @@ else
         "scenarios/j_filter_smoke.toml"
         "scenarios/filter_mix.toml"
         "scenarios/gate_and_routing.toml"
+        "scenarios/synth_layout.toml"
         "scenarios/j_convolution_smoke.toml"
         "scenarios/preset_name_dirty.toml"
         "scenarios/preset_rapid_switch_robustness.toml"
@@ -161,6 +162,7 @@ home = Path(sys.argv[1])
 cfg = json.loads((home / ".config/jishyn/config.json").read_text())
 assert cfg["folders_initialized"] is True
 assert cfg["show_osc_wt_tab"] is True
+assert cfg["show_header_osc_scopes"] is True
 assert cfg["filter_drive_db"] is False
 assert cfg["osc_warp_drive_db"] is True
 for folder in ("Presets", "Wavetables", "Impulses"):

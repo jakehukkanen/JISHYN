@@ -77,8 +77,46 @@ realtime_pacing = true
 [[steps]]
 action = "mouse_click"
 instance_id = "settings_100"
-x = 840
+x = 910
 y = 258
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "settings_100"
+ms = 180.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:osc1_scope"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:osc2_scope"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:osc3_scope"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "settings_100"
+selector = "id:osc4_scope"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+instance_id = "settings_100"
+x = 840
+y = 314
 button = "left"
 
 [[steps]]
@@ -92,7 +130,7 @@ realtime_pacing = true
 action = "mouse_click"
 instance_id = "settings_100"
 x = 910
-y = 314
+y = 370
 button = "left"
 
 [[steps]]

@@ -11,9 +11,17 @@ use super::controls::{
 use super::fx_scopes;
 use super::mod_bar::ModUiState;
 use super::scope;
+use super::widgets::{LedToggleSwitch, RotaryKnob};
 use super::{MainViewMode, UiData, UiEvent, tokens};
+use jishyn_dsp::{ModDestination, WavetableBank};
+use nih_plug::prelude::GuiContext;
 
-pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
+pub(super) fn build_header_bar(
+    cx: &mut Context,
+    mod_ui: Arc<ModUiState>,
+    bank: Arc<WavetableBank>,
+    gui: Arc<dyn GuiContext>,
+) {
     HStack::new(cx, move |cx| {
         HStack::new(cx, move |cx| {
             Element::new(cx).class("brand-pill");
@@ -186,6 +194,92 @@ pub(super) fn build_header_bar(cx: &mut Context, mod_ui: Arc<ModUiState>) {
 
         Element::new(cx).width(Stretch(1.0));
 
+        let u = mod_ui.clone();
+        HStack::new(cx, move |cx| {
+            controls::build_bool_dropdown(
+                cx,
+                u.params.clone(),
+                gui,
+                |p| &p.mono_legato,
+                "POLY",
+                "MONO",
+            )
+            .width(Pixels(tokens::VOICE_COL_MPE_W))
+            .height(Pixels(tokens::CONTROL_H));
+            bold_label(cx, "GLIDE", "knob-title")
+                .width(Auto)
+                .height(Pixels(tokens::CONTROL_H))
+                .child_space(Stretch(1.));
+            RotaryKnob::new_with_mod(
+                cx,
+                UiData::params,
+                |p| &p.glide_ms,
+                false,
+                ModDestination::GlideMs,
+                u,
+                0,
+            )
+            .width(Pixels(tokens::KNOB_HEADER))
+            .height(Pixels(tokens::KNOB_HEADER));
+            controls::build_flex_pill_cell(
+                cx,
+                UiData::params,
+                |p| &p.pitch_bend_range,
+                "PB RANGE",
+                24,
+            );
+            LedToggleSwitch::new(cx, UiData::params, |p| &p.mpe_enabled, "MPE", "MPE")
+                .width(Pixels(tokens::DOCK_LED_W))
+                .height(Pixels(tokens::CONTROL_H));
+            controls::build_flex_pill_cell(
+                cx,
+                UiData::params,
+                |p| &p.mpe_pitch_bend_range,
+                "MPE PB",
+                96,
+            );
+        })
+        .class("header-voicing")
+        .child_left(Pixels(tokens::SPACE_SM))
+        .child_right(Pixels(tokens::SPACE_SM))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.))
+        .col_between(Pixels(tokens::SPACE_MD))
+        .width(Pixels(tokens::HEADER_VOICING_W))
+        .height(Pixels(tokens::KNOB_PANEL));
+        let scopes = mod_ui.clone();
+        Binding::new(cx, UiData::show_header_osc_scopes, move |cx, show| {
+            if show.get(cx) {
+                HStack::new(cx, |cx| {
+                    for (idx, label) in ["1", "2", "3", "4"].into_iter().enumerate() {
+                        ZStack::new(cx, |cx| {
+                            scope::WavetableScope::new(
+                                cx,
+                                idx,
+                                bank.clone(),
+                                scopes.params.clone(),
+                                scopes.clone(),
+                            )
+                            .width(Stretch(1.))
+                            .height(Stretch(1.));
+                            bold_label(cx, label, "mini-label")
+                                .position_type(PositionType::SelfDirected)
+                                .left(Pixels(tokens::SPACE_SM))
+                                .top(Pixels(tokens::SPACE_XS))
+                                .height(Pixels(tokens::KNOB_TITLE_H))
+                                .width(Pixels(tokens::KNOB_TITLE_H))
+                                .hoverable(false);
+                        })
+                        .width(Pixels(tokens::HEADER_SCOPE_W))
+                        .height(Pixels(tokens::HEADER_SCOPE_H));
+                    }
+                })
+                .width(Auto)
+                .height(Pixels(tokens::HEADER_SCOPE_H))
+                .col_between(Pixels(tokens::SPACE_XS));
+            }
+        });
+        Element::new(cx).width(Stretch(1.));
         let mod_ui_hdr = mod_ui.clone();
         HStack::new(cx, move |cx| {
             build_ui_scale_dropdown(cx);

@@ -12,13 +12,11 @@ pub(crate) use jishyn_ui::controls::{
     ArrowButton, ArrowDir, CheckIcon, CollapseButton, CrossButton, EnumDropdownCategory, GearIcon,
     ScrollDropdown, bold_label, build_directory_tree_items, build_directory_tree_panes,
     build_dropdown_trigger_labels, build_flex_knob_cell, build_flex_knob_cell_mod,
-    build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt,
-    build_flex_knob_cell_mod_dim_tooltip,
-    build_flex_knob_cell_mod_fmt, build_flex_pill_cell, build_header_knob_cell,
-    build_inline_pill_cell, build_inline_pill_cell_mod, build_knob_cell,
-    build_knob_cell_with_readout, build_module_header, build_param_readout_box,
-    build_pitch_tuning_group, build_ratio_tuning_row, build_rotary_knob_with_opt_mod,
-    build_ui_scale_dropdown,
+    build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt, build_flex_knob_cell_mod_fmt,
+    build_flex_pill_cell, build_header_knob_cell, build_inline_pill_cell,
+    build_inline_pill_cell_mod, build_knob_cell, build_knob_cell_with_readout, build_module_header,
+    build_param_readout_box, build_pitch_tuning_group, build_ratio_tuning_row,
+    build_rotary_knob_with_opt_mod, build_ui_scale_dropdown,
 };
 
 use super::mod_bar::ModUiState;
@@ -413,4 +411,70 @@ pub(crate) fn build_wavetable_dropdown(
         #[cfg(not(feature = "ui-inspector"))]
         let _ = dd;
     })
+}
+
+/// A host-automatable choice that also supports independent bus toggles.
+pub(super) fn enum_button<E, F>(
+    cx: &mut Context,
+    label: &'static str,
+    params: &Arc<JishynPluginParams>,
+    gui: &Arc<dyn GuiContext>,
+    map: F,
+    active: impl Fn(E) -> bool + 'static,
+    next: impl Fn(E) -> E + 'static,
+) where
+    E: Enum + Copy + PartialEq + 'static,
+    F: Fn(&JishynPluginParams) -> &nih_plug::prelude::EnumParam<E> + Copy + 'static,
+{
+    let p = params.clone();
+    let g = gui.clone();
+    Button::new(
+        cx,
+        move |cx| {
+            let param = map(&p);
+            let current = param.value();
+            let value = next(current);
+            if value != current {
+                let setter = ParamSetter::new(g.as_ref());
+                setter.begin_set_parameter(param);
+                setter.set_parameter(param, value);
+                setter.end_set_parameter(param);
+                cx.emit(UiEvent::ModUiChanged);
+            }
+        },
+        move |cx| bold_label(cx, label, "tab-btn-label").hoverable(false),
+    )
+    .class("tab-btn")
+    .class("route-choice")
+    .checked(UiData::params.map(move |p| active(map(p).value())))
+    .width(Stretch(1.))
+    .height(Pixels(jishyn_ui::tokens::CONTROL_H));
+}
+
+pub(super) fn enum_strip<E, F>(
+    cx: &mut Context,
+    params: &Arc<JishynPluginParams>,
+    gui: &Arc<dyn GuiContext>,
+    map: F,
+    choices: &[(&'static str, E)],
+) where
+    E: Enum + Copy + PartialEq + 'static,
+    F: Fn(&JishynPluginParams) -> &nih_plug::prelude::EnumParam<E> + Copy + 'static,
+{
+    HStack::new(cx, |cx| {
+        for &(label, value) in choices {
+            enum_button(
+                cx,
+                label,
+                params,
+                gui,
+                map,
+                move |cur| cur == value,
+                move |_| value,
+            );
+        }
+    })
+    .width(Stretch(1.))
+    .height(Pixels(jishyn_ui::tokens::CONTROL_H))
+    .col_between(Pixels(jishyn_ui::tokens::SPACE_XS));
 }

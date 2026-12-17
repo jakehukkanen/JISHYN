@@ -20,7 +20,7 @@ const NOISE_TYPE_ITEMS: &[(&str, NoiseTypeParam)] = &[
 ];
 
 #[inline]
-fn noise_is_enabled(p: &JishynPluginParams) -> bool {
+pub(super) fn noise_is_enabled(p: &JishynPluginParams) -> bool {
     p.noise.enabled.value()
 }
 
@@ -36,7 +36,7 @@ pub(super) fn build_noise_panel(
         let g_hdr = gui_context.clone();
         HStack::new(cx, move |cx| {
             LedToggleSwitch::new(cx, UiData::params, |p| &p.noise.enabled, "NOISE", "NOISE")
-                .width(Pixels(tokens::NOISE_LED_W))
+                .width(Pixels(tokens::DOCK_LED_W))
                 .height(Pixels(tokens::HEADER_STRIP_H));
 
             build_enum_dropdown(cx, p_hdr, g_hdr, |p| &p.noise.noise_type, NOISE_TYPE_ITEMS)
@@ -47,67 +47,36 @@ pub(super) fn build_noise_panel(
         .width(Stretch(1.0))
         .height(Pixels(tokens::HEADER_STRIP_H));
 
-        VStack::new(cx, move |cx| {
-            HStack::new(cx, |cx| {
-                build_flex_knob_cell_mod_dim(
-                    cx,
-                    UiData::params,
-                    |p| &p.noise.color,
-                    "COLOR",
-                    true,
-                    tokens::KNOB_STD,
-                    ModDestination::NoiseColor,
-                    mod_ui.clone(),
-                    0,
-                    params.clone(),
-                    noise_is_enabled,
-                );
+        HStack::new(cx, |cx| {
+            build_flex_knob_cell_mod_dim(
+                cx,
+                UiData::params,
+                |p| &p.noise.color,
+                "COLOR",
+                true,
+                tokens::KNOB_PANEL,
+                ModDestination::NoiseColor,
+                mod_ui.clone(),
+                0,
+                params.clone(),
+                noise_is_enabled,
+            );
 
-                build_flex_knob_cell_mod_dim(
-                    cx,
-                    UiData::params,
-                    |p| &p.noise.stereo,
-                    "STEREO",
-                    false,
-                    tokens::KNOB_STD,
-                    ModDestination::NoiseStereo,
-                    mod_ui.clone(),
-                    0,
-                    params.clone(),
-                    noise_is_enabled,
-                );
-            })
-            .col_between(Pixels(tokens::SPACE_SM))
-            .width(Stretch(1.0))
-            .height(Auto);
-
-            HStack::new(cx, move |cx| {
-                Element::new(cx)
-                    .width(Stretch(0.5))
-                    .height(Pixels(1.0))
-                    .hoverable(false);
-                build_flex_knob_cell_mod_dim(
-                    cx,
-                    UiData::params,
-                    |p| &p.noise.level,
-                    "LEVEL",
-                    false,
-                    tokens::KNOB_STD,
-                    ModDestination::NoiseLevel,
-                    mod_ui,
-                    0,
-                    params,
-                    noise_is_enabled,
-                );
-                Element::new(cx)
-                    .width(Stretch(0.5))
-                    .height(Pixels(1.0))
-                    .hoverable(false);
-            })
-            .width(Stretch(1.0))
-            .height(Auto);
+            build_flex_knob_cell_mod_dim(
+                cx,
+                UiData::params,
+                |p| &p.noise.level,
+                "LEVEL",
+                false,
+                tokens::KNOB_PANEL,
+                ModDestination::NoiseLevel,
+                mod_ui,
+                0,
+                params,
+                noise_is_enabled,
+            );
         })
-        .row_between(Pixels(tokens::SPACE_SM))
+        .col_between(Pixels(tokens::SPACE_SM))
         .child_top(Stretch(1.0))
         .child_bottom(Stretch(1.0))
         .width(Stretch(1.0))
@@ -119,6 +88,6 @@ pub(super) fn build_noise_panel(
         UiData::mod_ui_rev.map(move |_| !noise_is_enabled(&p_dim)),
     )
     .row_between(Pixels(tokens::SPACE_SM))
-    .width(Pixels(tokens::NOISE_CARD_W))
+    .width(Stretch(1.))
     .height(Stretch(1.0));
 }

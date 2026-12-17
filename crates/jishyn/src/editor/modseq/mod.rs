@@ -13,9 +13,9 @@ use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 use self::curve_canvas::ModSeqCurveCanvas;
+use super::UiData;
 use super::mod_bar::ModUiState;
 use super::tokens;
-use super::UiData;
 use crate::{JishynPluginParams, ModSeqModeParam};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,31 @@ pub(in super::super) fn build_modseq_tab(
             match sub.get(cx) {
                 ModSeqSubTab::MSeq(seq_idx) => {
                     VStack::new(cx, move |cx| {
+                        HStack::new(cx, |cx| {
+                            super::controls::bold_label(
+                                cx,
+                                [
+                                    "MSEQ 1", "MSEQ 2", "MSEQ 3", "MSEQ 4", "MSEQ 5", "MSEQ 6",
+                                    "MSEQ 7", "MSEQ 8",
+                                ][seq_idx],
+                                "module-title",
+                            )
+                            .width(Pixels(tokens::VOICE_COL_MODE_W))
+                            .height(Pixels(tokens::HEADER_STRIP_H))
+                            .child_space(Stretch(1.));
+                            super::controls::enum_strip(
+                                cx,
+                                &p_sub,
+                                &g_sub,
+                                move |p| &p.modseqs[seq_idx].mode,
+                                &[
+                                    ("MODSEQ", ModSeqModeParam::Performer),
+                                    ("LFO", ModSeqModeParam::Mseg),
+                                ],
+                            );
+                        })
+                        .width(Stretch(1.))
+                        .height(Pixels(tokens::HEADER_STRIP_H));
                         ModSeqCurveCanvas::new(cx, seq_idx, p_sub.clone(), m_sub.clone())
                             .width(Stretch(1.0))
                             .height(Stretch(1.0));
