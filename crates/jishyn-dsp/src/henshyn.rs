@@ -200,31 +200,40 @@ fn clean(x: f32) -> f32 {
     if x.is_finite() { flush_denormal(x) } else { 0. }
 }
 
+#[derive(Clone, Copy)]
+enum DisplayBinMap {
+    Range(usize, usize),
+    Interp(f32),
+}
+
 struct Plan {
     forward: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
-    display_bins: Vec<Option<usize>>,
+    display_map: [DisplayBinMap; HENSHYN_SPECTRUM_BINS],
 }
 impl Plan {
     fn new(planner: &mut FftPlanner<f32>, n: usize, sr: f32) -> Self {
-        let display_bins = (0..=n / 2)
-            .map(|k| {
-                let hz = k as f32 * sr / n as f32;
-                (25.0..=20000.).contains(&hz).then(|| {
-                    (((hz / 25.).ln() / 800_f32.ln() * (HENSHYN_SPECTRUM_BINS - 1) as f32).round()
-                        as usize)
-                        .min(HENSHYN_SPECTRUM_BINS - 1)
-                })
-            })
-            .collect();
+        // Match the scope's 25 Hz to 20 kHz log axis, including its endpoints.
+        let last = (HENSHYN_SPECTRUM_BINS - 1) as f32;
+        let fft_bin = |j: f32| 25. * 800_f32.powf(j / last) * n as f32 / sr;
+        let display_map = std::array::from_fn(|j| {
+            let j = j as f32;
+            let lo = fft_bin((j - 0.5).max(0.)).ceil() as usize;
+            let hi = (fft_bin((j + 0.5).min(last)).floor() as usize).min(n / 2);
+            if lo <= hi {
+                DisplayBinMap::Range(lo, hi)
+            } else {
+                DisplayBinMap::Interp(fft_bin(j).clamp(0., (n / 2) as f32))
+            }
+        });
         Self {
             forward: planner.plan_fft_forward(n),
             inverse: planner.plan_fft_inverse(n),
             window: (0..n)
                 .map(|i| 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos())
                 .collect(),
-            display_bins,
+            display_map,
         }
     }
 }
@@ -550,13 +559,22 @@ impl Frame {
             }
         }
         self.fuse(&ch.a, &ch.b, p, n / 2 + 1);
+        for (trace, mag) in self
+            .display
+            .iter_mut()
+            .zip([&ch.a.mag, &ch.b.mag, &self.magnitude])
+        {
+            let mag = &mag[..=n / 2];
+            for (peak, &map) in trace.iter_mut().zip(&plan.display_map) {
+                let value = match map {
+                    DisplayBinMap::Range(lo, hi) => mag[lo..=hi].iter().copied().fold(0., f32::max),
+                    DisplayBinMap::Interp(k) => interpolate(mag, k),
+                };
+                *peak = peak.max(value);
+            }
+        }
         for k in 0..=n / 2 {
             let m = self.magnitude[k];
-            if let Some(j) = plan.display_bins[k] {
-                for (trace, value) in self.display.iter_mut().zip([ch.a.mag[k], ch.b.mag[k], m]) {
-                    trace[j] = trace[j].max(value);
-                }
-            }
             let carrier = if (1. - p.grain) * ch.a.mag[k] >= p.grain * ch.b.mag[k] {
                 &ch.a
             } else {
@@ -787,6 +805,57 @@ mod tests {
         assert!(l.iter().all(|x| x.is_finite()));
         l
     }
+    fn spectrum(
+        sr: f32,
+        resolution: HenshynResolution,
+        mut l: Vec<f32>,
+    ) -> [f32; HENSHYN_SPECTRUM_BINS] {
+        let mut dsp = HenshynStereo::new(sr);
+        let mut r = l.clone();
+        let t = HenshynTelemetry::default();
+        let p = HenshynProcessParams {
+            resolution,
+            ..params(Weave)
+        };
+        dsp.process(&mut l, &mut r, &[], &p, &t);
+        std::array::from_fn(|j| f32::from_bits(t.spec_a[j].load(Relaxed)))
+    }
+
+    #[test]
+    fn spectrum_peaks_follow_the_log_grid_at_every_resolution() {
+        // Both tones fall on FFT bins even at N=256, isolating display mapping
+        // from the frequency quantization of the analysis itself.
+        let sr = 51_200.;
+        for resolution in [UltraTight, Tight, Standard, High, Chord] {
+            for hz in [200_f32, 1000.] {
+                let input = (0..16384)
+                    .map(|i| (TAU * hz * i as f32 / sr).sin())
+                    .collect();
+                let bins = spectrum(sr, resolution, input);
+                let peak = (0..bins.len())
+                    .max_by(|&a, &b| bins[a].total_cmp(&bins[b]))
+                    .unwrap();
+                let expected =
+                    ((hz / 25.).ln() / 800_f32.ln() * (bins.len() - 1) as f32).round() as usize;
+                assert_eq!(peak, expected, "{resolution:?} {hz} Hz");
+            }
+        }
+    }
+
+    #[test]
+    fn short_ffts_leave_no_gaps_in_the_spectrum() {
+        for sr in [44_100., 48_000.] {
+            for resolution in [UltraTight, Tight] {
+                let n = resolution.fft_size();
+                // A centered impulse has equal magnitude at every frequency.
+                let mut input = vec![0.; n];
+                input[n / 2] = 1.;
+                let bins = spectrum(sr, resolution, input);
+                assert!(bins.iter().all(|&v| v > 0.), "{sr} {resolution:?}");
+            }
+        }
+    }
+
     #[test]
     fn impulse_cola() {
         for mode in [Cepstral, Geometric, Weave, Carve] {
