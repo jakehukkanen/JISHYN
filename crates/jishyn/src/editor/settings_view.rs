@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use super::controls::{bold_label, build_bool_dropdown, build_module_header};
-use super::widgets::LedToggleSwitch;
+use super::widgets::{LedToggleSwitch, ParamStepPill};
 use super::{UiData, UiEvent};
 use crate::JishynPluginParams;
 use jishyn_ui::{
@@ -91,6 +91,16 @@ fn engine_settings(
         "Alternate step timing and preserve step tension when stamping.",
         |cx| {
             LedToggleSwitch::new(cx, UiData::params, |p| &p.modseq_swing, "OFF", "ON")
+                .width(Stretch(1.0))
+                .height(Stretch(1.0));
+        },
+    );
+    build_setting_row(
+        cx,
+        "PITCH BEND RANGE",
+        "Global pitch wheel bend range in semitones (±1 to ±24 st).",
+        |cx| {
+            ParamStepPill::new(cx, UiData::params, |p| &p.pitch_bend_range, 24)
                 .width(Stretch(1.0))
                 .height(Stretch(1.0));
         },

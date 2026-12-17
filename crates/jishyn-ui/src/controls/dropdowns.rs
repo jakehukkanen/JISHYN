@@ -1282,7 +1282,7 @@ pub fn build_ui_scale_dropdown(cx: &mut Context) {
     VStack::new(cx, |cx| {
         bold_label(cx, "UI SCALE", "mini-label")
             .width(Stretch(1.0))
-            .height(Pixels(13.0))
+            .height(Pixels(crate::tokens::KNOB_TITLE_COMPACT_H))
             .child_space(Stretch(1.0));
 
         build_ui_scale_picker(cx)
@@ -1293,5 +1293,5 @@ pub fn build_ui_scale_dropdown(cx: &mut Context) {
     .height(Auto)
     .top(Stretch(1.0))
     .bottom(Stretch(1.0))
-    .row_between(Pixels(2.0));
+    .row_between(Pixels(1.0));
 }

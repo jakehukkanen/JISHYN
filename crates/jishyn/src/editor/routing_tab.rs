@@ -51,69 +51,102 @@ pub(super) fn build_routing_tab(
 ) {
     let tag = bottom_tab_tag(BottomTab::Routing);
     VStack::new(cx, move |cx| {
-        for (idx, title) in SOURCES.into_iter().enumerate() {
-            let noise = idx == 4;
-            let direct = move |p: &JishynPluginParams| {
-                if noise {
-                    p.routing.noise_direct.value()
-                } else {
-                    p.routing.osc_direct_param(idx).value()
-                }
-            };
-            HStack::new(cx, |cx| {
-                label(cx, title);
-                label(cx, "F1 <> F2");
-                RotaryKnob::new_with_mod(
-                    cx,
-                    UiData::params,
-                    move |p| {
-                        if noise {
-                            &p.routing.noise_flt_bal
-                        } else {
-                            p.routing.osc_filter_send_param(idx)
-                        }
-                    },
-                    true,
+        HStack::new(cx, |cx| {
+            for (idx, title) in SOURCES.into_iter().enumerate() {
+                let noise = idx == 4;
+                let direct = move |p: &JishynPluginParams| {
                     if noise {
-                        ModDestination::NoiseFilterSend
+                        p.routing.noise_direct.value()
                     } else {
-                        ModDestination::osc_filter_send(idx)
-                    },
-                    mod_ui.clone(),
-                    tag,
-                )
-                .enabled_by(params.clone(), move |p| direct(p) == Route::Off)
-                .disabled_tooltip(params.clone(), move |p| match direct(p) {
-                    Route::DirectOut => {
-                        "Direct -> Direct Out (skips Filters, Inserts & FX Rack)".to_owned()
+                        p.routing.osc_direct_param(idx).value()
                     }
-                    route => format!(
-                        "Direct -> {} (skips Filters & Inserts)",
-                        Route::variants()[route.to_index()]
-                    ),
-                })
-                .width(Pixels(tokens::KNOB_SOURCE))
-                .height(Pixels(tokens::KNOB_SOURCE));
-                enum_strip(
-                    cx,
-                    &params,
-                    &gui,
-                    move |p| {
-                        if noise {
-                            &p.routing.noise_direct
-                        } else {
-                            p.routing.osc_direct_param(idx)
+                };
+                VStack::new(cx, |cx| {
+                    bold_label(cx, title, "module-title")
+                        .width(Stretch(1.))
+                        .height(Pixels(tokens::HEADER_STRIP_H))
+                        .top(Pixels(0.0))
+                        .bottom(Pixels(0.0))
+                        .child_space(Stretch(1.));
+                    VStack::new(cx, |cx| {
+                        bold_label(cx, "F1 <> F2", "mini-label")
+                            .width(Stretch(1.))
+                            .height(Pixels(tokens::KNOB_TITLE_COMPACT_H))
+                            .child_space(Stretch(1.));
+                        RotaryKnob::new_with_mod(
+                            cx,
+                            UiData::params,
+                            move |p| {
+                                if noise {
+                                    &p.routing.noise_flt_bal
+                                } else {
+                                    p.routing.osc_filter_send_param(idx)
+                                }
+                            },
+                            true,
+                            if noise {
+                                ModDestination::NoiseFilterSend
+                            } else {
+                                ModDestination::osc_filter_send(idx)
+                            },
+                            mod_ui.clone(),
+                            tag,
+                        )
+                        .enabled_by(params.clone(), move |p| direct(p) == Route::Off)
+                        .disabled_tooltip(params.clone(), move |p| match direct(p) {
+                            Route::DirectOut => {
+                                "Direct -> Direct Out (skips Filters, Inserts & FX Rack)".to_owned()
+                            }
+                            route => format!(
+                                "Direct -> {} (skips Filters & Inserts)",
+                                Route::variants()[route.to_index()]
+                            ),
+                        })
+                        .width(Pixels(tokens::KNOB_SOURCE))
+                        .height(Pixels(tokens::KNOB_SOURCE))
+                        .left(Stretch(1.))
+                        .right(Stretch(1.));
+                    })
+                    .width(Stretch(1.))
+                    .height(Auto)
+                    .row_between(Pixels(tokens::SPACE_XS));
+                    VStack::new(cx, |cx| {
+                        for &(choice_label, value) in ROUTES {
+                            enum_button(
+                                cx,
+                                choice_label,
+                                &params,
+                                &gui,
+                                move |p| {
+                                    if noise {
+                                        &p.routing.noise_direct
+                                    } else {
+                                        p.routing.osc_direct_param(idx)
+                                    }
+                                },
+                                move |cur| cur == value,
+                                move |_| value,
+                            );
                         }
-                    },
-                    ROUTES,
-                );
-            })
-            .child_top(Stretch(1.))
-            .child_bottom(Stretch(1.))
-            .col_between(Pixels(tokens::SPACE_LG))
-            .width(Stretch(1.))
-            .height(Stretch(1.));
-        }
+                    })
+                    .width(Stretch(1.))
+                    .height(Auto)
+                    .child_top(Pixels(1.0))
+                    .child_bottom(Pixels(1.0))
+                    .row_between(Pixels(tokens::SPACE_XS));
+                })
+                .row_between(Pixels(tokens::SPACE_SM))
+                .child_top(Pixels(tokens::SPACE_MD))
+                .child_bottom(Stretch(1.))
+                .child_left(Pixels(tokens::SPACE_XS))
+                .child_right(Pixels(tokens::SPACE_XS))
+                .width(Stretch(1.))
+                .height(Stretch(1.));
+            }
+        })
+        .col_between(Pixels(tokens::SPACE_SM))
+        .width(Stretch(1.))
+        .height(Stretch(1.));
         Element::new(cx)
             .class("route-divider")
             .width(Stretch(1.))
@@ -152,7 +185,9 @@ pub(super) fn build_routing_tab(
                         }
                     })
                     .width(Stretch(1.))
-                    .height(Pixels(tokens::CONTROL_H))
+                    .height(Auto)
+                    .child_top(Pixels(1.0))
+                    .child_bottom(Pixels(1.0))
                     .col_between(Pixels(tokens::SPACE_XS));
                 }
             })
@@ -172,7 +207,9 @@ pub(super) fn build_routing_tab(
                         );
                     })
                     .width(Stretch(1.))
-                    .height(Pixels(tokens::CONTROL_H));
+                    .height(Auto)
+                    .child_top(Stretch(1.))
+                    .child_bottom(Stretch(1.));
                 }
             })
             .width(Pixels(tokens::ROUTING_GROUP_W))
