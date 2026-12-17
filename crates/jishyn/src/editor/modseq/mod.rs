@@ -8,15 +8,14 @@ mod palette;
 
 use std::sync::Arc;
 
-use nih_plug::prelude::{GuiContext, Param};
+use nih_plug::prelude::{GuiContext, Param, ParamSetter};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 use self::curve_canvas::ModSeqCurveCanvas;
-use super::UiData;
 use super::mod_bar::ModUiState;
-use super::tokens;
-use crate::{JishynPluginParams, ModSeqModeParam};
+use super::{UiData, UiEvent, tokens};
+use crate::{JishynPluginParams, ModSeqModeParam, ModSeqSyncParam};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModSeqSubTab {
@@ -59,16 +58,7 @@ pub(in super::super) fn build_modseq_tab(
                             .width(Pixels(tokens::VOICE_COL_MODE_W))
                             .height(Pixels(tokens::HEADER_STRIP_H))
                             .child_space(Stretch(1.));
-                            super::controls::enum_strip(
-                                cx,
-                                &p_sub,
-                                &g_sub,
-                                move |p| &p.modseqs[seq_idx].mode,
-                                &[
-                                    ("MODSEQ", ModSeqModeParam::Performer),
-                                    ("LFO", ModSeqModeParam::Mseg),
-                                ],
-                            );
+                            build_modseq_mode_strip(cx, seq_idx, &p_sub, &g_sub, &m_sub);
                         })
                         .width(Stretch(1.))
                         .height(Pixels(tokens::HEADER_STRIP_H));
@@ -131,4 +121,74 @@ pub(in super::super) fn build_modseq_tab(
     .row_between(Pixels(2.0))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
+}
+
+fn build_modseq_mode_strip(
+    cx: &mut Context,
+    seq_idx: usize,
+    params: &Arc<JishynPluginParams>,
+    gui: &Arc<dyn GuiContext>,
+    mod_ui: &Arc<ModUiState>,
+) {
+    HStack::new(cx, |cx| {
+        for &(label, value) in &[
+            ("MODSEQ", ModSeqModeParam::Performer),
+            ("LFO", ModSeqModeParam::Mseg),
+        ] {
+            let p = params.clone();
+            let g = gui.clone();
+            let u = mod_ui.clone();
+            Button::new(
+                cx,
+                move |cx| {
+                    let mode_param = &p.modseqs[seq_idx].mode;
+                    let current = mode_param.value();
+                    if value == current {
+                        return;
+                    }
+                    let sync_param = &p.modseqs[seq_idx].sync_mode;
+                    let setter = ParamSetter::new(g.as_ref());
+                    match value {
+                        ModSeqModeParam::Mseg => {
+                            let cur_sync = sync_param.value();
+                            u.stash_modseq_step_sync(seq_idx, cur_sync);
+                            setter.begin_set_parameter(mode_param);
+                            setter.set_parameter(mode_param, ModSeqModeParam::Mseg);
+                            setter.end_set_parameter(mode_param);
+                            if matches!(
+                                cur_sync,
+                                ModSeqSyncParam::StepRatio | ModSeqSyncParam::StepMs
+                            ) {
+                                setter.begin_set_parameter(sync_param);
+                                setter.set_parameter(sync_param, ModSeqSyncParam::Free);
+                                setter.end_set_parameter(sync_param);
+                            }
+                        }
+                        ModSeqModeParam::Performer => {
+                            setter.begin_set_parameter(mode_param);
+                            setter.set_parameter(mode_param, ModSeqModeParam::Performer);
+                            setter.end_set_parameter(mode_param);
+                            if let Some(prev_sync) = u.take_saved_modseq_step_sync(seq_idx) {
+                                setter.begin_set_parameter(sync_param);
+                                setter.set_parameter(sync_param, prev_sync);
+                                setter.end_set_parameter(sync_param);
+                            }
+                        }
+                    }
+                    cx.emit(UiEvent::ModUiChanged);
+                },
+                move |cx| super::controls::bold_label(cx, label, "tab-btn-label").hoverable(false),
+            )
+            .class("tab-btn")
+            .class("route-choice")
+            .checked(UiData::params.map(move |pr| pr.modseqs[seq_idx].mode.value() == value))
+            .width(Stretch(1.))
+            .height(Pixels(tokens::CONTROL_H));
+        }
+    })
+    .width(Stretch(1.))
+    .height(Auto)
+    .child_top(Pixels(1.0))
+    .child_bottom(Pixels(1.0))
+    .col_between(Pixels(tokens::SPACE_XS));
 }

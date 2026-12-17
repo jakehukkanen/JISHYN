@@ -239,7 +239,7 @@ fn build_modseq_dropdown_cols(
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::KNOB_TITLE_COMPACT_H))
                     .child_space(Stretch(1.0));
-                jishyn_ui::controls::build_enum_dropdown_with_override(
+                jishyn_ui::controls::build_enum_dropdown_with_fallback(
                     cx,
                     UiData::params,
                     p_sync,

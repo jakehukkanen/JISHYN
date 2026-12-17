@@ -271,6 +271,7 @@ fn build_enum_dropdown_inner<'a, L, Params, E, P, FMap>(
     params_to_param: FMap,
     items: &'static [(&'static str, E)],
     fixed_override: Option<EnumLabelOverride<Params>>,
+    disable_on_override: bool,
     trigger_prefix: Option<&'static str>,
 ) -> Handle<'a, ScrollDropdown>
 where
@@ -282,11 +283,17 @@ where
 {
     let p_scroll = params.clone();
     let g_scroll = gui_context.clone();
-    let ov_scroll = fixed_override.clone();
+    let ov_scroll = disable_on_override
+        .then(|| fixed_override.clone())
+        .flatten();
     let ov_trigger = fixed_override.clone();
-    let ov_dd_disabled = fixed_override.clone();
-    let ov_disabled = fixed_override.clone();
-    let ov_class = fixed_override;
+    let ov_dd_disabled = disable_on_override
+        .then(|| fixed_override.clone())
+        .flatten();
+    let ov_disabled = disable_on_override
+        .then(|| fixed_override.clone())
+        .flatten();
+    let ov_class = disable_on_override.then_some(fixed_override).flatten();
     let lens_dd = params_lens.clone();
     let lens_dis = params_lens.clone();
     let lens_cls = params_lens.clone();
@@ -423,6 +430,7 @@ where
         params_to_param,
         items,
         None,
+        false,
         None,
     )
 }
@@ -867,6 +875,7 @@ where
         params_to_param,
         items,
         None,
+        false,
         Some(trigger_prefix),
     )
 }
@@ -897,6 +906,39 @@ where
         params_to_param,
         items,
         Some(Arc::new(override_fn)),
+        true,
+        None,
+    )
+}
+
+/// Enum dropdown with a display-only label fallback that keeps the dropdown enabled and scrollable.
+#[allow(clippy::too_many_arguments)]
+pub fn build_enum_dropdown_with_fallback<'a, L, Params, E, P, FMap, FFallback>(
+    cx: &'a mut Context,
+    params_lens: L,
+    params: Arc<Params>,
+    gui_context: Arc<dyn GuiContext>,
+    params_to_param: FMap,
+    items: &'static [(&'static str, E)],
+    fallback_fn: FFallback,
+) -> Handle<'a, ScrollDropdown>
+where
+    L: Lens<Target = Arc<Params>> + Clone,
+    Params: Send + Sync + 'static,
+    E: Enum + Copy + PartialEq + Send + Sync + 'static,
+    P: Param<Plain = E> + 'static,
+    FMap: Fn(&Arc<Params>) -> &P + Copy + Send + Sync + 'static,
+    FFallback: Fn(&Arc<Params>) -> Option<&'static str> + Send + Sync + 'static,
+{
+    build_enum_dropdown_inner(
+        cx,
+        params_lens,
+        params,
+        gui_context,
+        params_to_param,
+        items,
+        Some(Arc::new(fallback_fn)),
+        false,
         None,
     )
 }
