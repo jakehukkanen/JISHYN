@@ -228,7 +228,9 @@ fn routing(cx: &mut Context, panel: &Panel) {
     HStack::new(cx, |cx| {
         bold_label(cx, "SPECTRUM", "module-title")
             .width(Stretch(1.))
-            .height(Stretch(1.));
+            .height(Stretch(1.))
+            .child_top(Stretch(1.))
+            .child_bottom(Stretch(1.));
         Legend {
             bold_font: Font::default(),
         }
