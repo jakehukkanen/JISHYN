@@ -11,7 +11,7 @@ use jishyn_ui::{
     shell::{UiKitEvent, ensure_canvas_bold_font},
     theme::{self, vg_color},
     tokens::*,
-    widgets::RotaryKnob,
+    widgets::{RotaryKnob, capture_parameter_drag, pointer_inside_control},
 };
 use nih_plug::prelude::{Editor, FloatParam, GuiContext, Param, ParamSetter};
 use nih_plug_vizia::vizia::{prelude::*, vg};
@@ -337,6 +337,22 @@ impl<const PAD: bool> Gesture<PAD> {
             (None, &p.pulse)
         }
     }
+    fn cancel_active_drag(&mut self, cx: &mut EventContext) {
+        if self.drag.take().is_none() {
+            return;
+        }
+        cx.release();
+        cx.unlock_cursor_icon();
+        cx.set_active(false);
+        let setter = ParamSetter::new(self.panel.gui.as_ref());
+        let (x, y) = self.axes();
+        if let Some(p) = x {
+            setter.end_set_parameter(p);
+        }
+        setter.end_set_parameter(y);
+        cx.emit(UiKitEvent::HideTooltip);
+        cx.needs_redraw();
+    }
     fn position(cx: &EventContext) -> (f32, f32) {
         let b = cx.bounds();
         let d = cx.scale_factor();
@@ -379,6 +395,9 @@ impl<const PAD: bool> View for Gesture<PAD> {
             match e {
                 WindowEvent::MouseDown(MouseButton::Left)
                 | WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+                    if !pointer_inside_control(cx) {
+                        return;
+                    }
                     if self.drag.is_none() {
                         let setter = ParamSetter::new(self.panel.gui.as_ref());
                         let (x, y) = self.axes();
@@ -386,19 +405,13 @@ impl<const PAD: bool> View for Gesture<PAD> {
                             setter.begin_set_parameter(p);
                         }
                         setter.begin_set_parameter(y);
-                        cx.capture();
+                        capture_parameter_drag(cx, Self::cancel_active_drag);
                     }
                     self.update(cx, matches!(e, WindowEvent::MouseDoubleClick(_)));
                 }
                 WindowEvent::MouseMove(..) if self.drag.is_some() => self.update(cx, false),
-                WindowEvent::MouseUp(MouseButton::Left) if self.drag.take().is_some() => {
-                    let setter = ParamSetter::new(self.panel.gui.as_ref());
-                    let (x, y) = self.axes();
-                    if let Some(p) = x {
-                        setter.end_set_parameter(p);
-                    }
-                    setter.end_set_parameter(y);
-                    cx.release();
+                WindowEvent::MouseUp(MouseButton::Left) if self.drag.is_some() => {
+                    self.cancel_active_drag(cx);
                 }
                 _ => return,
             }

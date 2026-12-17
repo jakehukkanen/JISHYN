@@ -331,7 +331,7 @@ impl RotaryKnob {
         (x - center_x).hypot(y - center_y) > (arc_r + 0.4 * dpx)
     }
 
-    fn reset_to_default(&mut self, cx: &mut EventContext) {
+    fn cancel_active_drag(&mut self, cx: &mut EventContext) {
         if self.drag_active || self.mod_depth_drag.is_some() {
             let was_param_drag = self.drag_active;
             self.drag_active = false;
@@ -343,7 +343,13 @@ impl RotaryKnob {
             if was_param_drag {
                 self.param_base.end_set_parameter(cx);
             }
+            cx.emit(UiKitEvent::HideTooltip);
+            cx.needs_redraw();
         }
+    }
+
+    fn reset_to_default(&mut self, cx: &mut EventContext) {
+        self.cancel_active_drag(cx);
         let target = self
             .default_override
             .unwrap_or_else(|| self.param_base.default_normalized_value())
@@ -388,6 +394,9 @@ impl View for RotaryKnob {
             }
             WindowEvent::MouseDown(MouseButton::Left)
             | WindowEvent::MouseTripleClick(MouseButton::Left) => {
+                if !super::pointer_inside_control(cx) {
+                    return;
+                }
                 if cx.modifiers().command() || cx.modifiers().contains(Modifiers::CTRL) {
                     self.reset_to_default(cx);
                     meta.consume();
@@ -404,10 +413,7 @@ impl View for RotaryKnob {
                                 start_depth: slot.depth,
                             });
                             mb.mod_ui.focus_slot(mb.dest, slot_idx);
-                            cx.capture();
-                            cx.lock_cursor_icon();
-                            cx.focus();
-                            cx.set_active(true);
+                            super::capture_parameter_drag(cx, Self::cancel_active_drag);
                             cx.emit(UiKitEvent::ModUiChanged);
                             self.emit_tooltip(cx);
                             cx.needs_redraw();
@@ -417,10 +423,7 @@ impl View for RotaryKnob {
                     }
                 }
                 self.drag_active = true;
-                cx.capture();
-                cx.lock_cursor_icon();
-                cx.focus();
-                cx.set_active(true);
+                super::capture_parameter_drag(cx, Self::cancel_active_drag);
                 self.param_base.begin_set_parameter(cx);
                 self.drag_state = Some(DragState {
                     start_y: cx.mouse().cursory,
@@ -430,7 +433,7 @@ impl View for RotaryKnob {
                 cx.needs_redraw();
                 meta.consume();
             }
-            WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+            WindowEvent::MouseDoubleClick(MouseButton::Left) if super::pointer_inside_control(cx) => {
                 self.reset_to_default(cx);
                 meta.consume();
             }
@@ -461,35 +464,14 @@ impl View for RotaryKnob {
                 self.reset_to_default(cx);
                 meta.consume();
             }
-            WindowEvent::MouseUp(MouseButton::Left) => {
-                if self.mod_depth_drag.is_some() {
-                    self.mod_depth_drag = None;
-                    cx.release();
-                    cx.unlock_cursor_icon();
-                    cx.set_active(false);
-
-                    if self.hovered {
-                        self.emit_tooltip(cx);
-                    } else {
-                        cx.emit(UiKitEvent::HideTooltip);
-                    }
-                    cx.needs_redraw();
-                    meta.consume();
-                } else if self.drag_active {
-                    self.drag_active = false;
-                    self.drag_state = None;
-                    cx.release();
-                    cx.unlock_cursor_icon();
-                    cx.set_active(false);
-                    self.param_base.end_set_parameter(cx);
-                    if self.hovered {
-                        self.emit_tooltip(cx);
-                    } else {
-                        cx.emit(UiKitEvent::HideTooltip);
-                    }
-                    cx.needs_redraw();
-                    meta.consume();
+            WindowEvent::MouseUp(MouseButton::Left)
+                if self.drag_active || self.mod_depth_drag.is_some() =>
+            {
+                self.cancel_active_drag(cx);
+                if self.hovered {
+                    self.emit_tooltip(cx);
                 }
+                meta.consume();
             }
             WindowEvent::MouseMove(_, y) => {
                 if handle_mod_depth_move(&mut self.mod_depth_drag, &self.mod_binding, cx, *y) {
@@ -931,6 +913,76 @@ impl Drop for RotaryKnob {
     fn drop(&mut self) {
         if let Some(ref mb) = self.mod_binding {
             mb.mod_ui.unregister_drop_rect(mb.dest);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nih_plug::prelude::{FloatParam, FloatRange};
+    use nih_plug_vizia::vizia::backend::BackendContext;
+    use std::{cell::Cell, rc::Rc};
+
+    #[derive(Lens)]
+    struct Controls {
+        gain: Arc<FloatParam>,
+    }
+
+    impl Model for Controls {}
+
+    #[test]
+    fn lost_mouse_up_ends_knob_gesture_once() {
+        let mut cx = Context::new(WindowSize::new(200, 200), 1.0);
+        Controls {
+            gain: Arc::new(FloatParam::new(
+                "Gain",
+                0.5,
+                FloatRange::Linear { min: 0., max: 1. },
+            )),
+        }
+        .build(&mut cx);
+        let knob = RotaryKnob::new(&mut cx, Controls::gain, |p| p.as_ref(), false).entity();
+        let other = Element::new(&mut cx).entity();
+        let mut context = EventContext::new_with_current(&mut cx, knob);
+        let (x, y) = (context.mouse().cursorx, context.mouse().cursory);
+        context.set_bounds(BoundingBox::from_min_max(x - 10., y - 10., x + 10., y + 10.));
+
+        let counts = Rc::new(Cell::new((0, 0)));
+        let observed = counts.clone();
+        cx.add_global_listener(move |_, event| {
+            event.map(|e, _| {
+                let (begin, end) = observed.get();
+                match e {
+                    RawParamEvent::BeginSetParameter(_) => observed.set((begin + 1, end)),
+                    RawParamEvent::EndSetParameter(_) => observed.set((begin, end + 1)),
+                    _ => {}
+                }
+            });
+        });
+
+        // Direct delivery simulates a press without changing the backend's released state.
+        // Never send MouseUp until after the recovery event.
+        let send = |cx: &mut Context, target, event| {
+            let mut backend = BackendContext::new_with_event_manager(cx);
+            backend.send_event(Event::new(event).origin(knob).direct(target));
+            backend.process_events();
+        };
+        for (target, event) in [
+            (knob, WindowEvent::MouseMove(x, y)),
+            (knob, WindowEvent::FocusOut),
+            (other, WindowEvent::MouseDown(MouseButton::Left)),
+            (Entity::root(), WindowEvent::WindowClose),
+        ] {
+            counts.set((0, 0));
+            send(&mut cx, knob, WindowEvent::MouseDown(MouseButton::Left));
+            assert!(EventContext::new(&mut cx).is_cursor_icon_locked());
+            assert_eq!(counts.get(), (1, 0));
+            send(&mut cx, target, event);
+            assert!(!EventContext::new(&mut cx).is_cursor_icon_locked());
+            assert_eq!(counts.get(), (1, 1));
+            send(&mut cx, knob, WindowEvent::MouseUp(MouseButton::Left));
+            assert_eq!(counts.get(), (1, 1));
         }
     }
 }

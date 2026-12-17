@@ -180,6 +180,26 @@ action = "assert_ui_node"
 selector = "text:SPECTRUM[0]"
 expect_visible = true
 
+# Drag SC GAIN below the window, release, then click a different control.
+[[steps]]
+action = "mouse_drag"
+x1 = 476
+y1 = 388
+x2 = 476
+y2 = 490
+steps = 12
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:-24.0 dB[0]"
+expect_visible = true
+
 # The two controls map their centers to 50% independent of DPI rounding.
 [[steps]]
 action = "mouse_click"

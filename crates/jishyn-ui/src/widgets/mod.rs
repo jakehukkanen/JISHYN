@@ -151,6 +151,51 @@ pub fn set_resize_cursor(cx: &mut EventContext, axis: ResizeCursorAxis) {
     cx.emit(WindowEvent::SetCursor(icon));
 }
 
+/// Capture a parameter drag and recover if the host drops the release outside the window.
+/// Vizia runs listeners before routing mouse events, so the next click reaches its real
+/// target even when the previous control still owns capture. Leave held drags intact.
+pub fn capture_parameter_drag<V: View>(
+    cx: &mut EventContext,
+    cancel: fn(&mut V, &mut EventContext),
+) {
+    cx.add_listener(move |view: &mut V, cx, event| {
+        event.map(|event, meta| match event {
+            WindowEvent::WindowClose | WindowEvent::MouseDown(MouseButton::Left) => cancel(view, cx),
+            WindowEvent::FocusOut if meta.target == cx.current() || meta.origin == Entity::root() => {
+                cancel(view, cx);
+            }
+            WindowEvent::MouseMove(..) if cx.mouse().left.state != MouseButtonState::Pressed => {
+                cancel(view, cx);
+            }
+            #[cfg(target_os = "macos")]
+            WindowEvent::MouseEnter if cx.is_focused() && !macos_left_button_down() => {
+                cancel(view, cx);
+            }
+            _ => {}
+        });
+    });
+    cx.capture();
+    cx.lock_cursor_icon();
+    cx.focus();
+    cx.set_active(true);
+}
+
+// Vizia updates its cached button state only when it receives the corresponding event.
+#[cfg(target_os = "macos")]
+#[allow(unexpected_cfgs)]
+fn macos_left_button_down() -> bool {
+    use objc::{class, msg_send, sel, sel_impl};
+    // SAFETY: NSEvent's class method takes no arguments and returns an NSUInteger bit mask.
+    let buttons: usize = unsafe { msg_send![class!(NSEvent), pressedMouseButtons] };
+    buttons & 1 != 0
+}
+
+pub fn pointer_inside_control(cx: &EventContext) -> bool {
+    let b = cx.bounds();
+    (b.left()..b.right()).contains(&cx.mouse().cursorx)
+        && (b.top()..b.bottom()).contains(&cx.mouse().cursory)
+}
+
 const SCROLL_WHEEL_COOLDOWN_MS: u64 = 250;
 const SCROLL_POINTER_MOVE_PX: f32 = 2.0;
 
