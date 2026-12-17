@@ -77,7 +77,9 @@ pub fn create(
                 presets::header(cx, header.params.clone());
                 bold_label(cx, "RES", "mini-label")
                     .width(Auto)
-                    .height(Pixels(PILL_H))
+                    .height(Pixels(CONTROL_H))
+                    .child_top(Stretch(1.))
+                    .child_bottom(Stretch(1.))
                     .top(Stretch(1.))
                     .bottom(Stretch(1.));
                 let meters = header.meters.clone();
@@ -921,8 +923,8 @@ impl View for HenshynSpectrumScope {
             text(
                 canvas,
                 &self.bold_font,
-                x(hz),
-                bottom + 8. * d,
+                x(hz).clamp(f.ix + 8. * d, f.ix + f.iw - 10. * d),
+                0.5 * (bottom + f.bounds.bottom()),
                 label,
                 9. * d,
                 &p.text_muted,
