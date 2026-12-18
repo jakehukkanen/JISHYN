@@ -1,0 +1,101 @@
+name = "jishyn_lfo_sync_mode"
+description = "Verifies LFO SYNC dropdown is interactive (not stuck on Free) and MODSEQ Step Ratio stashes/restores across MODSEQ <-> LFO toggles."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1000.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "755355982" # ms_mode_1 = Performer (MODSEQ)
+expected = 0.0
+
+[[steps]]
+action = "assert_param"
+param_id = "936662086" # ms_sync_1 = StepRatio
+expected = 4.0
+
+# Switch MODSEQ -> LFO: stashes StepRatio and switches sync to Free
+[[steps]]
+action = "ui_click"
+selector = "text:LFO"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 400.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "755355982" # ms_mode_1 = Mseg (LFO)
+expected = 1.0
+
+[[steps]]
+action = "assert_param"
+param_id = "936662086" # ms_sync_1 = Free
+expected = 0.0
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+# Open the LFO SYNC dropdown and select Straight (proves it is no longer locked on Free)
+[[steps]]
+action = "ui_click"
+selector = "text:Free"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Straight"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 400.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "936662086" # ms_sync_1 = Straight
+expected = 1.0
+
+# Switch LFO -> MODSEQ: restores stashed StepRatio
+[[steps]]
+action = "ui_click"
+selector = "text:MODSEQ[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 400.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "755355982" # ms_mode_1 = Performer (MODSEQ)
+expected = 0.0
+
+[[steps]]
+action = "assert_param"
+param_id = "936662086" # ms_sync_1 = StepRatio restored
+expected = 4.0
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

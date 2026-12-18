@@ -62,6 +62,7 @@ pub(crate) struct ModUiState {
     inspected_slot: AtomicU8,
     active_stamp: AtomicU8,
     active_modseq_rows: [AtomicU8; NUM_MODSEQS],
+    saved_modseq_step_sync: [AtomicU8; NUM_MODSEQS],
     mseg_snap: AtomicBool,
     last_enabled_mask: AtomicU64,
     external_sync_rev: AtomicU64,
@@ -120,6 +121,7 @@ impl ModUiState {
             inspected_slot: AtomicU8::new(UNSET_U8),
             active_stamp: AtomicU8::new(2), // RampDown in MODSEQ_PALETTE_TILES
             active_modseq_rows: std::array::from_fn(|_| AtomicU8::new(0)),
+            saved_modseq_step_sync: std::array::from_fn(|_| AtomicU8::new(0)),
             mseg_snap: AtomicBool::new(false),
             last_enabled_mask: AtomicU64::new(initial_mask),
             external_sync_rev: AtomicU64::new(0),
@@ -547,6 +549,35 @@ impl ModUiState {
         let next = !self.mseg_snap.load(Ordering::Relaxed);
         self.mseg_snap.store(next, Ordering::Relaxed);
         next
+    }
+
+    pub fn stash_modseq_step_sync(&self, seq_idx: usize, sync: crate::ModSeqSyncParam) {
+        if let Some(slot) = self.saved_modseq_step_sync.get(seq_idx) {
+            let tag = match sync {
+                crate::ModSeqSyncParam::StepRatio => 1,
+                crate::ModSeqSyncParam::StepMs => 2,
+                _ => 0,
+            };
+            slot.store(tag, Ordering::Relaxed);
+        }
+    }
+
+    pub fn take_saved_modseq_step_sync(&self, seq_idx: usize) -> Option<crate::ModSeqSyncParam> {
+        let tag = self
+            .saved_modseq_step_sync
+            .get(seq_idx)?
+            .swap(0, Ordering::Relaxed);
+        match tag {
+            1 => Some(crate::ModSeqSyncParam::StepRatio),
+            2 => Some(crate::ModSeqSyncParam::StepMs),
+            _ => None,
+        }
+    }
+
+    pub fn clear_saved_modseq_step_sync(&self) {
+        for slot in &self.saved_modseq_step_sync {
+            slot.store(0, Ordering::Relaxed);
+        }
     }
 
     pub fn set_active_tile_idx(&self, idx: usize) {
@@ -1541,5 +1572,47 @@ mod tests {
         assert!(ui.poll_preset_dirty_changed());
         assert!(!ui.poll_preset_dirty_changed());
         assert_eq!(t5, ui.frame_sync_token(), "token must stabilize once dirty");
+    }
+
+    #[test]
+    fn modseq_step_sync_stash_restores_and_clears_cleanly() {
+        let params = Arc::new(JishynPluginParams::default());
+        let telemetry = Arc::new(ModUiTelemetry::new());
+        let fx_swap_queue = Arc::new(FxEngineSwapQueue::new(48_000.0));
+        let ui = ModUiState::new(params.clone(), telemetry, fx_swap_queue);
+
+        assert_eq!(ui.take_saved_modseq_step_sync(0), None);
+
+        ui.stash_modseq_step_sync(0, crate::ModSeqSyncParam::StepRatio);
+        ui.stash_modseq_step_sync(1, crate::ModSeqSyncParam::StepMs);
+        assert_eq!(
+            ui.take_saved_modseq_step_sync(0),
+            Some(crate::ModSeqSyncParam::StepRatio)
+        );
+        assert_eq!(ui.take_saved_modseq_step_sync(0), None);
+        assert_eq!(
+            ui.take_saved_modseq_step_sync(1),
+            Some(crate::ModSeqSyncParam::StepMs)
+        );
+
+        // Stashing a shared LFO/MODSEQ sync mode clears any prior step-sync stash.
+        ui.stash_modseq_step_sync(2, crate::ModSeqSyncParam::StepRatio);
+        ui.stash_modseq_step_sync(2, crate::ModSeqSyncParam::Straight);
+        assert_eq!(ui.take_saved_modseq_step_sync(2), None);
+
+        // Draining a pending patch (which may be a cancelled async load) must not prematurely
+        // clear the stash; explicit clear (called on commit_loaded_patch / apply_init_patch) does.
+        ui.stash_modseq_step_sync(3, crate::ModSeqSyncParam::StepMs);
+        let patch = crate::presets::JishynPatch::capture("ResetStash", &params);
+        ui.queue_pending_patch(patch, "ResetStash".to_string());
+        assert!(ui.take_pending_patch().is_some());
+        assert_eq!(
+            ui.take_saved_modseq_step_sync(3),
+            Some(crate::ModSeqSyncParam::StepMs)
+        );
+
+        ui.stash_modseq_step_sync(3, crate::ModSeqSyncParam::StepMs);
+        ui.clear_saved_modseq_step_sync();
+        assert_eq!(ui.take_saved_modseq_step_sync(3), None);
     }
 }

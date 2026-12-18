@@ -153,6 +153,7 @@ impl UiData {
         self.pending_preset_cursor = None;
         self.current_preset_path = path;
         self.set_preset_state(name, false);
+        self.mod_ui.clear_saved_modseq_step_sync();
         self.mod_ui.capture_preset_baseline();
     }
 
@@ -185,6 +186,7 @@ impl UiData {
         self.pending_preset_cursor = None;
         self.current_preset_path = None;
         self.set_preset_state("INIT".to_string(), false);
+        self.mod_ui.clear_saved_modseq_step_sync();
         self.mod_ui.clear_preset_baseline();
     }
 
