@@ -97,10 +97,10 @@ fn engine_settings(
     );
     build_setting_row(
         cx,
-        "PITCH BEND RANGE",
-        "Global pitch wheel bend range in semitones (±1 to ±24 st).",
+        "MPE PITCH BEND RANGE",
+        "Per-note MPE pitch bend range in semitones (±1 to ±96 st).",
         |cx| {
-            ParamStepPill::new(cx, UiData::params, |p| &p.pitch_bend_range, 24)
+            ParamStepPill::new(cx, UiData::params, |p| &p.mpe_pitch_bend_range, 96)
                 .width(Stretch(1.0))
                 .height(Stretch(1.0));
         },

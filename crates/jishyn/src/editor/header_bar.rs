@@ -260,9 +260,9 @@ pub(super) fn build_header_bar(
             controls::build_flex_pill_cell(
                 cx,
                 UiData::params,
-                |p| &p.mpe_pitch_bend_range,
-                "MPE PB",
-                96,
+                |p| &p.pitch_bend_range,
+                "PB RANGE",
+                24,
             );
         })
         .class("header-voicing")
