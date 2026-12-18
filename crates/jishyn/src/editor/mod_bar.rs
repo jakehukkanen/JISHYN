@@ -341,11 +341,7 @@ impl ModUiState {
     }
 
     pub fn take_pending_patch(&self) -> Option<PendingPatchLoad> {
-        let patch = self.pending_patch.lock().ok().and_then(|mut g| g.take());
-        if patch.is_some() {
-            self.clear_saved_modseq_step_sync();
-        }
-        patch
+        self.pending_patch.lock().ok().and_then(|mut g| g.take())
     }
 
     pub fn capture_preset_baseline(&self) {
@@ -1604,11 +1600,19 @@ mod tests {
         ui.stash_modseq_step_sync(2, crate::ModSeqSyncParam::Straight);
         assert_eq!(ui.take_saved_modseq_step_sync(2), None);
 
-        // Loading a new preset clears any stashed step-sync modes.
+        // Draining a pending patch (which may be a cancelled async load) must not prematurely
+        // clear the stash; explicit clear (called on commit_loaded_patch / apply_init_patch) does.
         ui.stash_modseq_step_sync(3, crate::ModSeqSyncParam::StepMs);
         let patch = crate::presets::JishynPatch::capture("ResetStash", &params);
         ui.queue_pending_patch(patch, "ResetStash".to_string());
         assert!(ui.take_pending_patch().is_some());
+        assert_eq!(
+            ui.take_saved_modseq_step_sync(3),
+            Some(crate::ModSeqSyncParam::StepMs)
+        );
+
+        ui.stash_modseq_step_sync(3, crate::ModSeqSyncParam::StepMs);
+        ui.clear_saved_modseq_step_sync();
         assert_eq!(ui.take_saved_modseq_step_sync(3), None);
     }
 }
