@@ -113,7 +113,12 @@ fn handle_icon_button_event(
 ) {
     event.map(|window_event, meta| match window_event {
         WindowEvent::PressDown { mouse } => {
-            if *mouse {
+            // PressDown can bubble from a child or arrive after a release and another press.
+            if *mouse
+                && meta.target == cx.current()
+                && cx.mouse().left.state == MouseButtonState::Pressed
+                && cx.mouse().left.pressed == cx.current()
+            {
                 cx.capture();
             }
             cx.focus();
