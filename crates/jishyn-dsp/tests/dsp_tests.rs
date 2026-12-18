@@ -4584,6 +4584,65 @@ fn fx_clipper_pcm_stage_catches_oversampled_overshoots() {
 }
 
 #[test]
+fn fx_clipper_and_limiter_zero_db_ceiling_stays_strictly_below_unity() {
+    use jishyn_dsp::fx::dynamics::JSatClipperStereo;
+    use jishyn_dsp::fx::limiter::LimiterStereo;
+
+    // Hot inputs (> 1.0) that also exercise f32 `in + (ceil - in)` rounding if not short-circuited
+    let hot_inputs = [1.3_f32, -1.7, 2.35, -3.25, 4.0, -0.9999999, 1.000001];
+
+    // 1. JSatClipperStereo at 0.0 dB ceiling (p[1] = 1.0), 100% wet (p[3] = 1.0), PCM clip enabled
+    for knee in [0.0_f32, 0.25, 0.5, 1.0] {
+        let mut clipper = JSatClipperStereo::new(48_000.0);
+        let p = [0.75, 1.0, knee, 1.0]; // +18 dB drive, 0.0 dB ceil, 100% mix
+        let mut max_peak = 0.0_f32;
+        for i in 0..1024 {
+            let s = hot_inputs[i % hot_inputs.len()];
+            let (out_l, out_r, _) = clipper.process(s, -s, p, true, false);
+            assert!(
+                out_l.abs() < 1.0 && out_r.abs() < 1.0,
+                "JSatClipperStereo reached/exceeded 1.0 at 0.0 dB ceil (knee={knee}, i={i}): l={out_l}, r={out_r}"
+            );
+            max_peak = max_peak.max(out_l.abs()).max(out_r.abs());
+        }
+        if knee == 0.0 {
+            assert!(
+                max_peak > 0.999,
+                "JSatClipperStereo 0.0 dB hard ceiling dropped unexpectedly low: {max_peak}"
+            );
+        }
+    }
+
+    // 2. LimiterStereo at 0.0 dB ceiling (p[1] = 1.0), 100% wet (p[3] = 1.0)
+    for (la_norm, true_peak, knee) in [
+        (0.0_f32, false, 0.0_f32),
+        (0.10, false, 0.5),
+        (1.0, true, 0.0),
+        (1.0, true, 1.0),
+    ] {
+        let mut limiter = LimiterStereo::new(48_000.0);
+        let p = [0.75, 1.0, la_norm, 1.0]; // +18 dB gain, 0.0 dB ceil, 100% mix
+        let eq = [0.53, knee, 1.0, 1.0];
+        let mut max_peak = 0.0_f32;
+        for i in 0..1024 {
+            let s = hot_inputs[i % hot_inputs.len()];
+            let (out_l, out_r, _) = limiter.process(s, -s, p, eq, true_peak, false);
+            assert!(
+                out_l.abs() < 1.0 && out_r.abs() < 1.0,
+                "LimiterStereo reached/exceeded 1.0 at 0.0 dB ceil (la={la_norm}, tp={true_peak}, knee={knee}, i={i}): l={out_l}, r={out_r}"
+            );
+            max_peak = max_peak.max(out_l.abs()).max(out_r.abs());
+        }
+        if knee == 0.0 && !true_peak {
+            assert!(
+                max_peak > 0.999,
+                "LimiterStereo 0.0 dB hard ceiling dropped unexpectedly low: {max_peak}"
+            );
+        }
+    }
+}
+
+#[test]
 fn phase_b_90_fx_units_order_bypass_mute_and_mod_serde() {
     use jishyn_dsp::{
         FxRackOrder, FxRackParams, FxRackState, FxSlotParams, FxType, ModDestination, NUM_FX_SLOTS,

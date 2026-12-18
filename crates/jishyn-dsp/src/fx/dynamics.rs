@@ -590,6 +590,11 @@ impl DistortionStereo {
     }
 }
 
+/// Just below 0.0 dBFS (-0.00087 dB) so 0.0 dB ceiling stays strictly `< 1.0`,
+/// avoiding DAW `>= 1.0` redline clip indicators and integer-PCM full-scale overflow
+/// while still reading `0.00 dB` on 2-decimal meters.
+const MAX_CEIL_LIN: f32 = 0.9999;
+
 /// 4x oversampled J-SAT Clipper (`TanhAdaa2` soft-knee + digital hard ceiling).
 pub struct JSatClipperStereo {
     oversamplers: [Oversampler4x; 2],
@@ -657,7 +662,7 @@ impl JSatClipperStereo {
         let mix = p[3].clamp(0.0, 1.0);
 
         let drive_lin = 10.0_f32.powf(drive_db * 0.05);
-        let ceil_lin = 10.0_f32.powf(ceil_db * 0.05).max(0.02);
+        let ceil_lin = 10.0_f32.powf(ceil_db * 0.05).clamp(0.02, MAX_CEIL_LIN);
         let inv_ceil = (1.0 / ceil_lin) as f64;
 
         let driven_l = wet_l * drive_lin;
@@ -686,7 +691,7 @@ impl JSatClipperStereo {
                     hard
                 } else {
                     let soft = (((*sample as f64) * inv_ceil).tanh() * (ceil_lin as f64)) as f32;
-                    hard + (soft - hard) * knee
+                    (hard + (soft - hard) * knee).clamp(-ceil_lin, ceil_lin)
                 };
             }
         }
@@ -698,8 +703,15 @@ impl JSatClipperStereo {
             0.0
         };
 
-        let out_l = in_l + (ch_out[0] - in_l) * mix;
-        let out_r = in_r + (ch_out[1] - in_r) * mix;
+        // Short-circuit 100% wet to avoid `in_l + (ch_out - in_l)` f32 rounding overshoot past `ceil_lin`.
+        let (out_l, out_r) = if mix >= 0.999 {
+            (ch_out[0], ch_out[1])
+        } else {
+            (
+                in_l + (ch_out[0] - in_l) * mix,
+                in_r + (ch_out[1] - in_r) * mix,
+            )
+        };
         (
             flush_denormal(out_l),
             flush_denormal(out_r),

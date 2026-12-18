@@ -5,6 +5,10 @@ use crate::oversample::Oversampler4x;
 
 const MAX_LOOKAHEAD_MS: f32 = 3.0;
 const MAX_LOOKAHEAD_SAMPLES: usize = 640; // >= 3.0 ms at 192 kHz (576 samples)
+/// Just below 0.0 dBFS (-0.00087 dB) so 0.0 dB ceiling stays strictly `< 1.0`,
+/// avoiding DAW `>= 1.0` redline clip indicators and integer-PCM full-scale overflow
+/// while still reading `0.00 dB` on 2-decimal meters.
+const MAX_CEIL_LIN: f32 = 0.9999;
 
 /// Maps normalized `0.0..=1.0` to Limiter input gain `0.0..=+24.0 dB`.
 #[inline]
@@ -203,7 +207,7 @@ impl LimiterStereo {
         let gain_db = limiter_gain_db(p[0]);
         let gain_lin = 10.0_f32.powf(gain_db * 0.05);
         let ceil_db = limiter_ceil_db(p[1]);
-        let ceil_lin = 10.0_f32.powf(ceil_db * 0.05).clamp(0.05, 1.0);
+        let ceil_lin = 10.0_f32.powf(ceil_db * 0.05).clamp(0.05, MAX_CEIL_LIN);
         let lookahead_ms = limiter_lookahead_ms(p[2]);
         let mix = p[3].clamp(0.0, 1.0);
 
