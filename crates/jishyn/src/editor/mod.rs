@@ -55,6 +55,7 @@ mod scope;
 mod settings_view;
 mod voice_tab;
 
+use crate::presets::ModCurvePresetKind;
 use context_menu::build_mod_context_menu_overlay;
 use controls::build_center_tab_button;
 use filter_panel::build_dual_filter_section;
@@ -65,6 +66,7 @@ use fx_picker_menu::{
 use fx_rack::build_three_lane_fx_rack;
 use header_bar::build_header_bar;
 use insert_panel::build_insert_card;
+use jishyn_dsp::NUM_MODSEQS;
 use macros_tab::build_macros_tab;
 use mod_bar::{ModSourcePill, ModUiState};
 use modseq::{ModSeqSubTab, build_modseq_tab};
@@ -169,6 +171,14 @@ pub(crate) enum UiEvent {
     ModValChanged,
     SetMacroName(usize, String),
     InitPatch,
+    SaveModCurvePreset(usize, ModCurvePresetKind),
+    LoadModCurvePresetDialog(usize, ModCurvePresetKind),
+    LoadModCurvePresetPath(usize, ModCurvePresetKind, std::path::PathBuf, String),
+    ClearModCurvePresetLabel(usize, ModCurvePresetKind),
+    ToggleModSeqPresetFolder(String),
+    OpenModSeqPresetFolder(String),
+    ToggleLfoPresetFolder(String),
+    OpenLfoPresetFolder(String),
     SavePatch,
     LoadPatchDialog,
     LoadPresetPath(std::path::PathBuf, String),
@@ -235,6 +245,14 @@ pub(crate) struct UiData {
     pub presets_dir_rev: u64,
     pub wavetables_dir_rev: u64,
     pub impulses_dir_rev: u64,
+    pub modseq_presets_rev: u64,
+    pub cached_modseq_presets_tree: CachedDirTree,
+    pub expanded_modseq_preset_folder: Option<String>,
+    pub modseq_preset_names: [String; NUM_MODSEQS],
+    pub lfo_presets_rev: u64,
+    pub cached_lfo_presets_tree: CachedDirTree,
+    pub expanded_lfo_preset_folder: Option<String>,
+    pub lfo_preset_names: [String; NUM_MODSEQS],
     pub cached_presets_tree: CachedDirTree,
     #[lens(ignore)]
     pub cached_presets_flat: Arc<Vec<crate::presets::DirectoryFileEntry>>,
@@ -438,6 +456,55 @@ impl Model for UiData {
                 self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
                 meta.consume();
             }
+            UiEvent::SaveModCurvePreset(slot, kind)
+            | UiEvent::LoadModCurvePresetDialog(slot, kind) => {
+                self.mod_curve_dialog(
+                    *slot,
+                    *kind,
+                    matches!(ui_event, UiEvent::SaveModCurvePreset(..)),
+                );
+                meta.consume();
+            }
+            UiEvent::LoadModCurvePresetPath(slot, kind, path, name) => {
+                match mod_bar::PendingModCurveLoad::read(*slot, *kind, path) {
+                    Ok(load) => {
+                        self.apply_mod_curve(load);
+                        cx.needs_redraw();
+                    }
+                    Err(err) => eprintln!("Cannot load curve preset {name}: {err}"),
+                }
+                meta.consume();
+            }
+            UiEvent::ClearModCurvePresetLabel(slot, kind) => {
+                self.set_mod_curve_label(*slot, *kind, "Presets".into());
+                meta.consume();
+            }
+            UiEvent::ToggleModSeqPresetFolder(folder)
+            | UiEvent::OpenModSeqPresetFolder(folder)
+            | UiEvent::ToggleLfoPresetFolder(folder)
+            | UiEvent::OpenLfoPresetFolder(folder) => {
+                let (expanded, rev) = match ui_event {
+                    UiEvent::ToggleModSeqPresetFolder(_) | UiEvent::OpenModSeqPresetFolder(_) => (
+                        &mut self.expanded_modseq_preset_folder,
+                        &mut self.modseq_presets_rev,
+                    ),
+                    _ => (
+                        &mut self.expanded_lfo_preset_folder,
+                        &mut self.lfo_presets_rev,
+                    ),
+                };
+                if expanded.as_ref() != Some(folder) {
+                    *expanded = Some(folder.clone());
+                    *rev = rev.wrapping_add(1);
+                } else if matches!(
+                    ui_event,
+                    UiEvent::ToggleModSeqPresetFolder(_) | UiEvent::ToggleLfoPresetFolder(_)
+                ) {
+                    *expanded = folder.rsplit_once('/').map(|(parent, _)| parent.to_owned());
+                    *rev = rev.wrapping_add(1);
+                }
+                meta.consume();
+            }
             UiEvent::SavePatch => {
                 let params = self.params.clone();
                 let mod_ui = self.mod_ui.clone();
@@ -584,6 +651,7 @@ impl Model for UiData {
                 self.refresh_presets_cache(cfg.presets_dir.as_deref());
                 self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
                 self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
+                self.refresh_mod_curve_presets_cache();
                 self.expanded_preset_folder = None;
                 self.expanded_wt_folder = None;
                 self.mod_ui.set_expanded_ir_folder(None);
@@ -655,6 +723,13 @@ impl Model for UiData {
             }
             UiEvent::SyncExternalState => {
                 let mut needs_mod_ui_rev = false;
+                if let Some(load) = self.mod_ui.take_pending_mod_curve_load() {
+                    self.apply_mod_curve(load);
+                    cx.needs_redraw();
+                }
+                if let Some((slot, kind, name)) = self.mod_ui.take_pending_mod_curve_saved() {
+                    self.set_mod_curve_label(slot, kind, name);
+                }
                 if let Some(pending) = self.mod_ui.take_pending_patch() {
                     match pending.load_gen {
                         Some(load_gen) => {
@@ -704,6 +779,7 @@ impl Model for UiData {
                     self.refresh_presets_cache(cfg.presets_dir.as_deref());
                     self.refresh_wavetables_cache(cfg.wavetables_dir.as_deref());
                     self.refresh_impulses_cache(cfg.impulses_dir.as_deref());
+                    self.refresh_mod_curve_presets_cache();
                     self.presets_dir_rev = self.presets_dir_rev.wrapping_add(1);
                     self.wavetables_dir_rev = self.wavetables_dir_rev.wrapping_add(1);
                     self.impulses_dir_rev = self.impulses_dir_rev.wrapping_add(1);
@@ -1032,6 +1108,16 @@ fn build_jishyn_ui_inner(
         presets_dir_rev: 0,
         wavetables_dir_rev: 0,
         impulses_dir_rev: 0,
+        modseq_presets_rev: 0,
+        cached_modseq_presets_tree: CachedDirTree(Arc::new(
+            crate::presets::scan_modseq_preset_tree(),
+        )),
+        expanded_modseq_preset_folder: None,
+        modseq_preset_names: std::array::from_fn(|_| "Presets".into()),
+        lfo_presets_rev: 0,
+        cached_lfo_presets_tree: CachedDirTree(Arc::new(crate::presets::scan_lfo_preset_tree())),
+        expanded_lfo_preset_folder: None,
+        lfo_preset_names: std::array::from_fn(|_| "Presets".into()),
         cached_presets_tree: CachedDirTree(Arc::new(initial_presets_tree)),
         cached_presets_flat: Arc::new(initial_presets_flat),
         cached_wavetables_tree: CachedDirTree(Arc::new(initial_wavetables_tree)),

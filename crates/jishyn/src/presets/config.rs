@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::ModCurvePresetKind;
 use serde::{Deserialize, Serialize};
 
 fn default_theme_name() -> String {
@@ -73,6 +74,27 @@ impl JishynConfig {
                 .map(|p| PathBuf::from(p).join("jishyn"))
         });
         root
+    }
+
+    pub fn default_modseq_presets_dir() -> Option<PathBuf> {
+        Self::default_content_root().map(|root| root.join("ModSeq"))
+    }
+
+    pub fn default_lfo_presets_dir() -> Option<PathBuf> {
+        Self::default_content_root().map(|root| root.join("LFO"))
+    }
+
+    pub fn mod_preset_dir(kind: ModCurvePresetKind) -> Option<PathBuf> {
+        match kind {
+            ModCurvePresetKind::ModSeq => Self::default_modseq_presets_dir(),
+            ModCurvePresetKind::Lfo => Self::default_lfo_presets_dir(),
+        }
+    }
+
+    pub fn ensure_mod_preset_dir(kind: ModCurvePresetKind) -> Option<PathBuf> {
+        let dir = Self::mod_preset_dir(kind)?;
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir)
     }
 
     pub fn default_presets_dir() -> Option<PathBuf> {
@@ -188,14 +210,19 @@ pub(super) fn write_text_atomic(path: &Path, content: &str) -> std::io::Result<(
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, content).is_ok() {
-        if std::fs::rename(&tmp, path).is_ok() {
-            return Ok(());
-        }
-        let _ = std::fs::remove_file(&tmp);
-    }
-    std::fs::write(path, content)
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), id));
+    let mut file = std::fs::File::create_new(&tmp)?;
+    let result = file.write_all(content.as_bytes());
+    drop(file);
+    result
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
 }
 
 pub use jishyn_ui::controls::{DirectoryFileEntry, DirectoryFolder, DirectoryTree};
@@ -298,6 +325,25 @@ pub fn scan_directory_tree(dir: Option<&str>, ext_lower: &str) -> DirectoryTree 
         root_files,
         folders,
     }
+}
+
+pub fn scan_mod_preset_tree_in(dir: &Path) -> DirectoryTree {
+    scan_directory_tree(dir.to_str(), "json")
+}
+
+fn scan_mod_tree(kind: ModCurvePresetKind) -> DirectoryTree {
+    JishynConfig::ensure_mod_preset_dir(kind)
+        .as_deref()
+        .map(scan_mod_preset_tree_in)
+        .unwrap_or_default()
+}
+
+pub fn scan_modseq_preset_tree() -> DirectoryTree {
+    scan_mod_tree(ModCurvePresetKind::ModSeq)
+}
+
+pub fn scan_lfo_preset_tree() -> DirectoryTree {
+    scan_mod_tree(ModCurvePresetKind::Lfo)
 }
 
 pub fn scan_preset_tree(dir: Option<&str>) -> DirectoryTree {

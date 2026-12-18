@@ -15,6 +15,9 @@ pub const SPACE_MD: f32 = 6.0;
 pub const SPACE_LG: f32 = 8.0;
 
 pub const CARD_PAD: f32 = 6.0;
+pub const MODSEQ_TITLE_W: f32 = 60.0;
+pub const MODSEQ_MODE_STRIP_W: f32 = 148.0;
+pub const MODSEQ_PRESET_BUTTON_W: f32 = 40.0;
 pub const HEADER_STRIP_H: f32 = 20.0;
 pub const PILL_H: f32 = 18.0;
 pub const CONTROL_H: f32 = 20.0;
