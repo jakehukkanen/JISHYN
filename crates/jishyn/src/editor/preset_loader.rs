@@ -9,6 +9,9 @@ use nih_plug_vizia::vizia::prelude::Data;
 
 use super::UiData;
 use super::fx_picker_menu::FxOverlayMenuKind;
+use super::mod_bar::PendingModCurveLoad;
+use crate::presets::{JishynConfig, ModCurvePresetFile, ModCurvePresetKind};
+use jishyn_dsp::NUM_MODSEQS;
 
 #[derive(Clone)]
 pub(crate) struct CachedDirTree(pub Arc<crate::presets::DirectoryTree>);
@@ -47,7 +50,119 @@ impl Drop for PresetLoadingGuard {
     }
 }
 
+impl PendingModCurveLoad {
+    pub(super) fn read(
+        seq_idx: usize,
+        kind: ModCurvePresetKind,
+        path: &std::path::Path,
+    ) -> Result<Self, String> {
+        let preset = ModCurvePresetFile::load_from_file(path, kind)?;
+        Ok(Self {
+            seq_idx,
+            display_name: preset.display_name(path),
+            preset,
+        })
+    }
+}
+
 impl UiData {
+    pub(super) fn refresh_mod_curve_presets_cache(&mut self) {
+        self.cached_modseq_presets_tree =
+            CachedDirTree(Arc::new(crate::presets::scan_modseq_preset_tree()));
+        self.cached_lfo_presets_tree =
+            CachedDirTree(Arc::new(crate::presets::scan_lfo_preset_tree()));
+        self.expanded_modseq_preset_folder = None;
+        self.expanded_lfo_preset_folder = None;
+        self.modseq_presets_rev = self.modseq_presets_rev.wrapping_add(1);
+        self.lfo_presets_rev = self.lfo_presets_rev.wrapping_add(1);
+    }
+
+    fn reset_mod_curve_labels(&mut self) {
+        self.mod_ui.take_pending_mod_curve_load();
+        self.mod_ui.take_pending_mod_curve_saved();
+        self.modseq_preset_names.fill("Presets".into());
+        self.lfo_preset_names.fill("Presets".into());
+    }
+
+    pub(super) fn set_mod_curve_label(
+        &mut self,
+        slot: usize,
+        kind: ModCurvePresetKind,
+        label: String,
+    ) {
+        let names = match kind {
+            ModCurvePresetKind::ModSeq => &mut self.modseq_preset_names,
+            ModCurvePresetKind::Lfo => &mut self.lfo_preset_names,
+        };
+        if let Some(name) = names.get_mut(slot) {
+            *name = label;
+        }
+    }
+
+    pub(super) fn apply_mod_curve(&mut self, load: PendingModCurveLoad) {
+        let mut bank = self.params.modseq_steps.snapshot();
+        if load.preset.apply_to(&mut bank, load.seq_idx) {
+            self.params.modseq_steps.store_value(bank);
+            self.set_mod_curve_label(load.seq_idx, load.preset.kind(), load.display_name);
+            self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
+        }
+    }
+
+    pub(super) fn mod_curve_dialog(&self, slot: usize, kind: ModCurvePresetKind, save: bool) {
+        if slot >= NUM_MODSEQS {
+            return;
+        }
+        let snapshot = save.then(|| {
+            let bank = self.params.modseq_steps.snapshot();
+            match kind {
+                ModCurvePresetKind::ModSeq => ModCurvePresetFile::from_modseq("", bank.seqs[slot]),
+                ModCurvePresetKind::Lfo => ModCurvePresetFile::from_lfo("", bank.msegs[slot]),
+            }
+        });
+        // A native dialog can outlive the editor or the patch that opened it.
+        let ui = Arc::downgrade(&self.mod_ui);
+        let epoch = self.params.preset_load_epoch.load(Ordering::Acquire);
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new().add_filter("Curve preset", &["json"]);
+            if let Some(dir) = JishynConfig::ensure_mod_preset_dir(kind) {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(mut preset) = snapshot {
+                let Some(mut path) = dialog.set_file_name(format!("{kind:?}.json")).save_file()
+                else {
+                    return;
+                };
+                if path.extension().is_none() {
+                    path.set_extension("json");
+                }
+                preset.name = preset.display_name(&path);
+                match preset.save_to_file(&path) {
+                    Ok(()) => {
+                        if let Some(ui) = ui.upgrade() {
+                            if ui.params.preset_load_epoch.load(Ordering::Acquire) == epoch {
+                                ui.notify_mod_curve_saved(slot, kind, preset.name);
+                            } else {
+                                ui.notify_external_sync(None);
+                            }
+                        }
+                    }
+                    Err(err) => eprintln!("Cannot save curve preset {}: {err}", path.display()),
+                }
+            } else if let Some(path) = dialog.pick_file() {
+                match PendingModCurveLoad::read(slot, kind, &path) {
+                    Ok(load) => {
+                        if let Some(ui) = ui.upgrade() {
+                            if ui.params.preset_load_epoch.load(Ordering::Acquire) == epoch {
+                                ui.queue_pending_mod_curve_load(load);
+                            }
+                        }
+                    }
+                    Err(err) => eprintln!("Cannot load curve preset {}: {err}", path.display()),
+                }
+            }
+        });
+    }
+
     pub(crate) fn refresh_presets_cache(&mut self, dir: Option<&str>) {
         let tree = crate::presets::scan_preset_tree(dir);
         let flat = crate::presets::flatten_directory_tree(&tree);
@@ -153,6 +268,7 @@ impl UiData {
         self.pending_preset_cursor = None;
         self.current_preset_path = path;
         self.set_preset_state(name, false);
+        self.reset_mod_curve_labels();
         self.mod_ui.clear_saved_modseq_step_sync();
         self.mod_ui.capture_preset_baseline();
     }
@@ -186,6 +302,7 @@ impl UiData {
         self.pending_preset_cursor = None;
         self.current_preset_path = None;
         self.set_preset_state("INIT".to_string(), false);
+        self.reset_mod_curve_labels();
         self.mod_ui.clear_saved_modseq_step_sync();
         self.mod_ui.clear_preset_baseline();
     }

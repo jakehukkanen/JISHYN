@@ -78,7 +78,7 @@ expected = 1.0
 # Switch LFO -> MODSEQ: restores stashed StepRatio
 [[steps]]
 action = "ui_click"
-selector = "text:MODSEQ[0]"
+selector = "id:performer_mode_btn"
 button = "left"
 
 [[steps]]

@@ -29,6 +29,7 @@ else
         "scenarios/filter_mix.toml"
         "scenarios/gate_and_routing.toml"
         "scenarios/synth_layout.toml"
+        "scenarios/mod_curve_presets.toml"
         "scenarios/j_convolution_smoke.toml"
         "scenarios/preset_name_dirty.toml"
         "scenarios/preset_rapid_switch_robustness.toml"
@@ -151,6 +152,15 @@ for fmt in clap vst3; do
             bank="${scenario_home}/Documents/JISHYN/Presets/HENSHYN"
             mkdir -p "${bank}"
             printf '{}\n' > "${bank}/invalid.json"
+        fi
+        if [[ "${scen}" == *"mod_curve_presets.toml" ]]; then
+            scenario_home="${TMP_ROOT}/mod-curves-${fmt}"
+            mkdir -p "${scenario_home}/.config/jishyn"
+            cp "${TMP_HOME}/.config/jishyn/config.json" "${scenario_home}/.config/jishyn/"
+            library="${scenario_home}/Documents/JISHYN"
+            mkdir -p "${library}/ModSeq" "${library}/LFO"
+            printf '%s\n' '{"kind":"modseq","name":"Sequence One","steps":[{"start_level":0.23}]}' > "${library}/ModSeq/Sequence File.json"
+            printf '%s\n' '{"kind":"lfo","name":"Curve One","curve":{"num_nodes":2,"nodes":[{"level_y":1},{"time_x":1}]}}' > "${library}/LFO/Curve File.json"
         fi
         HOME="${scenario_home}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"
         if [[ "${scen}" == *"settings_view.toml" ]]; then

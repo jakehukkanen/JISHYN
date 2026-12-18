@@ -3,9 +3,11 @@
 
 mod config;
 mod migrate;
+mod mod_presets;
 mod wt_cache;
 
 pub use config::*;
+pub use mod_presets::*;
 pub use wt_cache::{load_wavetable_cached, lookup_wavetable_cached};
 
 use std::collections::BTreeMap;

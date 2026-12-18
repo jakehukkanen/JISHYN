@@ -16,6 +16,7 @@ use super::fx_drag_overlay::FxDragState;
 use super::modseq::ModSeqSubTab;
 use super::{BottomTab, UiData, UiEvent};
 use crate::JishynPluginParams;
+use crate::presets::{ModCurvePresetFile, ModCurvePresetKind};
 
 const UNSET_U8: u8 = 255;
 const UNSET_DEST: u16 = u16::MAX;
@@ -28,6 +29,12 @@ pub(crate) fn bottom_tab_tag(tab: BottomTab) -> u8 {
         BottomTab::ModSeq => 2,
         BottomTab::Routing => 3,
     }
+}
+
+pub(crate) struct PendingModCurveLoad {
+    pub seq_idx: usize,
+    pub preset: ModCurvePresetFile,
+    pub display_name: String,
 }
 
 pub(crate) struct PendingPatchLoad {
@@ -73,6 +80,8 @@ pub(crate) struct ModUiState {
     drag_scroll_tick: AtomicU64,
     external_dirs_dirty: AtomicBool,
     pending_preset_saved: Mutex<Option<(String, Option<std::path::PathBuf>)>>,
+    pending_mod_curve_load: Mutex<Option<PendingModCurveLoad>>,
+    pending_mod_curve_saved: Mutex<Option<(usize, ModCurvePresetKind, String)>>,
     pending_patch: Mutex<Option<PendingPatchLoad>>,
     preset_load_gen: AtomicU64,
     preset_dirty: super::preset_dirty::PresetDirtyTracker,
@@ -132,6 +141,8 @@ impl ModUiState {
             drag_scroll_tick: AtomicU64::new(0),
             external_dirs_dirty: AtomicBool::new(false),
             pending_preset_saved: Mutex::new(None),
+            pending_mod_curve_load: Mutex::new(None),
+            pending_mod_curve_saved: Mutex::new(None),
             pending_patch: Mutex::new(None),
             preset_load_gen: AtomicU64::new(0),
             preset_dirty,
@@ -250,6 +261,28 @@ impl ModUiState {
                 insp.send_snapshot(req_id, snapshot.clone());
             }
         }
+    }
+
+    pub fn queue_pending_mod_curve_load(&self, pending: PendingModCurveLoad) {
+        if let Ok(mut load) = self.pending_mod_curve_load.lock() {
+            *load = Some(pending);
+            self.external_sync_rev.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn take_pending_mod_curve_load(&self) -> Option<PendingModCurveLoad> {
+        self.pending_mod_curve_load.lock().ok()?.take()
+    }
+
+    pub fn notify_mod_curve_saved(&self, seq_idx: usize, kind: ModCurvePresetKind, name: String) {
+        if let Ok(mut saved) = self.pending_mod_curve_saved.lock() {
+            *saved = Some((seq_idx, kind, name));
+        }
+        self.notify_external_sync(None);
+    }
+
+    pub fn take_pending_mod_curve_saved(&self) -> Option<(usize, ModCurvePresetKind, String)> {
+        self.pending_mod_curve_saved.lock().ok()?.take()
     }
 
     pub fn notify_external_sync(&self, preset_saved: Option<(String, Option<std::path::PathBuf>)>) {
@@ -1411,6 +1444,36 @@ mod tests {
             ui.primary_slot_for_dest(ModDestination::Filter1Cutoff)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn curve_results_wake_frame_sync_and_drain_once() {
+        let ui = ModUiState::new(
+            Arc::new(JishynPluginParams::default()),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(FxEngineSwapQueue::new(48_000.0)),
+        );
+        let preset = ModCurvePresetFile::from_lfo("Curve", jishyn_dsp::MsegCurve::default());
+        ui.queue_pending_mod_curve_load(PendingModCurveLoad {
+            seq_idx: 7,
+            preset: preset.clone(),
+            display_name: "Curve".into(),
+        });
+        assert!(ui.poll_external_sync_changed());
+        assert!(!ui.take_external_dirs_dirty());
+        let load = ui.take_pending_mod_curve_load().unwrap();
+        assert_eq!(load.seq_idx, 7);
+        assert_eq!(load.preset, preset);
+        assert!(ui.take_pending_mod_curve_load().is_none());
+
+        ui.notify_mod_curve_saved(3, ModCurvePresetKind::ModSeq, "Pattern".into());
+        assert!(ui.poll_external_sync_changed());
+        assert!(ui.take_external_dirs_dirty());
+        assert_eq!(
+            ui.take_pending_mod_curve_saved(),
+            Some((3, ModCurvePresetKind::ModSeq, "Pattern".into()))
+        );
+        assert!(ui.take_pending_mod_curve_saved().is_none());
     }
 
     #[test]

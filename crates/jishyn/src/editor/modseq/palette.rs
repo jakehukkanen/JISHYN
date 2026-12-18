@@ -160,6 +160,10 @@ impl View for LfoPresetBar {
                     let mut bank = self.params.modseq_steps.snapshot();
                     bank.msegs[self.seq_idx] = LfoPreset::ALL[idx].to_mseg();
                     self.params.modseq_steps.store_value(bank);
+                    cx.emit(UiEvent::ClearModCurvePresetLabel(
+                        self.seq_idx,
+                        crate::presets::ModCurvePresetKind::Lfo,
+                    ));
                     cx.emit(UiEvent::ModUiChanged);
                     cx.needs_redraw();
                     meta.consume();

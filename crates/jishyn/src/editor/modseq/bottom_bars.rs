@@ -569,6 +569,10 @@ pub(super) fn build_performer_bottom_bar(
                         *step = ModSeqStep::default();
                     }
                     p_clr.modseq_steps.store_value(bank);
+                    cx.emit(UiEvent::ClearModCurvePresetLabel(
+                        seq_idx,
+                        crate::presets::ModCurvePresetKind::ModSeq,
+                    ));
                     cx.needs_redraw();
                 })
                 .width(Stretch(1.0))
@@ -663,6 +667,10 @@ pub(super) fn build_lfo_bottom_bar(
                     let mut bank = p_rst.modseq_steps.snapshot();
                     bank.msegs[seq_idx] = jishyn_dsp::MsegCurve::default();
                     p_rst.modseq_steps.store_value(bank);
+                    cx.emit(UiEvent::ClearModCurvePresetLabel(
+                        seq_idx,
+                        crate::presets::ModCurvePresetKind::Lfo,
+                    ));
                     cx.emit(UiEvent::ModUiChanged);
                     cx.needs_redraw();
                 })

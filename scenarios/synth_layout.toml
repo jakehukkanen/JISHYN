@@ -25,7 +25,7 @@ fail_on_warnings = true
 
 [[steps]]
 action = "mouse_move"
-x = 785
+x = 860
 y = 388
 
 [[steps]]

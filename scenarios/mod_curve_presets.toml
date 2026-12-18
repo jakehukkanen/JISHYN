@@ -1,0 +1,184 @@
+name = "mod_curve_presets"
+description = "Load each mode from its own library, check dirty state and independent preset labels, then reset."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1000.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:preset_dropdown"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Test Preset"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+fps = 60.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Test Preset[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:modseq_preset_save_btn"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:modseq_preset_load_btn"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:modseq_preset_dropdown"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Sequence File"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Sequence One"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Test Preset *"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LFO"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:RESET CURVE"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Presets"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:modseq_preset_dropdown"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Curve File"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Curve One"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:RESET CURVE"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Presets"
+expect_visible = true
+
+[[steps]]
+action = "set_param"
+param_id = "755355982" # ms_mode_1
+normalized = 0.0
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Sequence One"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:CLR"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Presets"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
