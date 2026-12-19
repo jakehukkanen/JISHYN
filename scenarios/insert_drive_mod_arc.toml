@@ -1,0 +1,128 @@
+name = "insert_drive_mod_arc"
+description = "Verify that INS 1 DRIVE retains capture while dragging its MODSEQ 1 collar."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "ui_click"
+selector = "param:ins_enabled_1"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:ins_drive_1"
+expect_enabled = true
+expect_visible = true
+
+[[steps]]
+action = "ui_drag"
+from_selector = "id:mod_src:modseq1"
+to_selector = "param:ins_drive_1"
+steps = 16
+
+# Park the pointer at the drag endpoint for both screenshots.
+[[steps]]
+action = "mouse_move"
+x = 168
+y = 746
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "before_arc_drag"
+
+# Start on the top of the collar, 18 px above center. At 120 px per
+# unit of depth, 60 px upward takes the initial +25% to +75%.
+[[steps]]
+action = "mouse_drag"
+x1 = 168
+y1 = 806
+x2 = 168
+y2 = 746
+steps = 15
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "after_arc_drag"
+
+# Only the right side of the knob where the positive range extends.
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "before_arc_drag"
+after_id = "after_arc_drag"
+region = { x = 170, y = 803, width = 18, height = 40 }
+min_changed_pixels = 60
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MATRIX"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:INS1 DRV"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:+75%[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
