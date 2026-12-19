@@ -1,5 +1,5 @@
 use super::*;
-use crate::worker::ReferenceSession;
+use crate::worker::{DialogGuard, ReferenceSession};
 use nih_plug_vizia::widgets::util::ModifiersExt;
 use std::sync::atomic::AtomicI32;
 
@@ -70,17 +70,17 @@ pub(super) fn build(cx: &mut Context) {
             cx,
             |cx| {
                 let reference = Ui::reference.get(cx);
-                if reference.picking.swap(true, Ordering::AcqRel) {
+                let Some(guard) = DialogGuard::acquire(&reference.picking) else {
                     return;
-                }
+                };
                 std::thread::spawn(move || {
+                    let _guard = guard;
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("Reference WAV", &["wav", "WAV"])
                         .pick_file()
                     {
                         reference.request(Some(path));
                     }
-                    reference.picking.store(false, Ordering::Release);
                 });
             },
             |cx| bold_label(cx, Ui::reference.map(|r| r.label()), "tab-btn-label"),

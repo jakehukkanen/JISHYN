@@ -1,5 +1,6 @@
 use crate::config::ShynkickConfig;
 use crate::params::ShynkickParams;
+use crate::presets::ShynkickPreset;
 use jishyn_dsp::{
     ConvolutionBank, FxEngineSwapQueue, ReferenceAnalysis, SampleFolderNode, SampleLibraryIndex,
     SampleSwapQueue, analyze_reference_wav, decode_wav_file,
@@ -26,7 +27,7 @@ struct Workspace {
 #[derive(Default)]
 pub struct ReferenceSession {
     pub drop_hover: AtomicBool,
-    pub picking: AtomicBool,
+    pub picking: Arc<AtomicBool>,
     workspace: Mutex<Workspace>,
     pub audition: AtomicBool,
     pub mode: AtomicUsize,
@@ -69,10 +70,73 @@ impl ReferenceSession {
         self.offset_tenths.load(Ordering::Relaxed) as f32 / 10.
     }
 }
+/// Acquired before spawning so even a failed spawn releases the flag.
+pub struct DialogGuard(Arc<AtomicBool>);
+impl DialogGuard {
+    pub fn acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
+        (!flag.swap(true, Ordering::AcqRel)).then(|| Self(flag.clone()))
+    }
+}
+impl Drop for DialogGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[derive(Default)]
+pub struct EditorState {
+    generation: u64,
+    baseline: Option<ShynkickPreset>,
+    dialog_open: Arc<AtomicBool>,
+    // Keep the dialog reserved until the UI consumes or discards the result.
+    pending: Option<(DialogGuard, bool, ShynkickPreset)>,
+}
+impl EditorState {
+    pub fn open(&mut self) -> (u64, Option<ShynkickPreset>) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = None;
+        // A late worker can only release the previous editor's flag.
+        self.dialog_open = Arc::default();
+        (self.generation, self.baseline.take())
+    }
+    pub fn close(&mut self, generation: u64, baseline: &ShynkickPreset) {
+        if self.generation == generation {
+            self.generation = self.generation.wrapping_add(1);
+            self.pending = None;
+            self.baseline = Some(baseline.clone());
+        }
+    }
+    pub fn begin(&self, generation: u64) -> Option<DialogGuard> {
+        if self.generation != generation {
+            return None;
+        }
+        DialogGuard::acquire(&self.dialog_open)
+    }
+    pub fn complete(
+        &mut self,
+        generation: u64,
+        guard: DialogGuard,
+        saved: bool,
+        preset: ShynkickPreset,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        self.pending = Some((guard, saved, preset));
+        true
+    }
+    pub fn take(&mut self, generation: u64) -> Option<(bool, ShynkickPreset)> {
+        if self.generation != generation {
+            return None;
+        }
+        self.pending
+            .take()
+            .map(|(_, saved, preset)| (saved, preset))
+    }
+}
+
 pub struct Library {
-    pub baseline: Mutex<Option<crate::presets::ShynkickPreset>>,
-    pub pending: Mutex<Option<(bool, crate::presets::ShynkickPreset)>>,
-    pub dialog_open: AtomicBool,
+    pub editor: Mutex<EditorState>,
     pub dialog_rev: AtomicUsize,
     pub config: Mutex<ShynkickConfig>,
     pub index: Mutex<Option<Arc<SampleLibraryIndex>>>,
@@ -88,9 +152,7 @@ impl Library {
     pub fn new(config: ShynkickConfig) -> Self {
         Self {
             config: Mutex::new(config),
-            baseline: Default::default(),
-            pending: Default::default(),
-            dialog_open: Default::default(),
+            editor: Default::default(),
             dialog_rev: Default::default(),
             index: Default::default(),
             status: Mutex::new("Scanning...".into()),
@@ -348,4 +410,42 @@ fn export_hit(
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir(dir);
     Ok(())
+}
+
+#[test]
+fn dialog_guard_releases_on_unwind() {
+    let flag = Arc::default();
+    let guard = DialogGuard::acquire(&flag).unwrap();
+    assert!(DialogGuard::acquire(&flag).is_none());
+    let result = std::thread::spawn(move || {
+        let _guard = guard;
+        panic!("simulated dialog failure");
+    })
+    .join();
+    assert!(result.is_err());
+    assert!(DialogGuard::acquire(&flag).is_some());
+}
+
+#[test]
+fn preset_dialog_handoff_is_scoped_to_one_editor() {
+    let preset = ShynkickPreset::capture(&ShynkickParams::default());
+    let mut state = EditorState::default();
+    let (first, _) = state.open();
+    let guard = state.begin(first).unwrap();
+    assert!(state.complete(first, guard, false, preset.clone()));
+    assert!(state.begin(first).is_none());
+    state.close(first, &preset);
+    let (second, _) = state.open();
+    assert!(state.take(second).is_none());
+    let late = state.begin(second).unwrap();
+    state.close(second, &preset);
+    let (current, _) = state.open();
+    let guard = state.begin(current).unwrap();
+    assert!(state.complete(current, guard, true, preset.clone()));
+    assert!(!state.complete(second, late, false, preset.clone()));
+    state.close(second, &preset);
+    assert!(state.begin(current).is_none());
+    assert!(state.take(second).is_none());
+    assert!(state.take(current).unwrap().0);
+    assert!(state.begin(current).is_some());
 }

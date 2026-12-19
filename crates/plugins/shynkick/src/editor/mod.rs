@@ -38,6 +38,7 @@ use std::sync::{
 struct ShynkickUiData {
     params: Arc<ShynkickParams>,
     library: Arc<crate::worker::Library>,
+    generation: u64,
     route: bool,
     baseline: ShynkickPreset,
     preset_rev: u64,
@@ -120,7 +121,11 @@ impl Ui {
 }
 impl Drop for Ui {
     fn drop(&mut self) {
-        *self.library.baseline.lock().unwrap() = Some(self.baseline.clone());
+        self.library
+            .editor
+            .lock()
+            .unwrap()
+            .close(self.generation, &self.baseline);
     }
 }
 impl Model for Ui {
@@ -212,9 +217,10 @@ impl Model for Ui {
                 Action::Factory(i) => self.select(ShynkickPreset::capture(&presets::factory(i))),
                 Action::Load | Action::Save => {
                     let library = self.library.clone();
-                    if library.dialog_open.swap(true, Ordering::AcqRel) {
+                    let generation = self.generation;
+                    let Some(guard) = library.editor.lock().unwrap().begin(generation) else {
                         return;
-                    }
+                    };
                     let save = matches!(a, Action::Save);
                     let snapshot = save.then(|| ShynkickPreset::capture(&self.params));
                     let name = self.baseline.name.clone();
@@ -235,22 +241,23 @@ impl Model for Ui {
                         };
                         match result {
                             Some(Ok(p)) => {
-                                *library.pending.lock().unwrap() = Some((save, p));
-                                library.dialog_rev.fetch_add(1, Ordering::Release);
-                            }
-                            other => {
-                                if let Some(Err(e)) = other {
-                                    report(e);
+                                if library
+                                    .editor
+                                    .lock()
+                                    .unwrap()
+                                    .complete(generation, guard, save, p)
+                                {
+                                    library.dialog_rev.fetch_add(1, Ordering::Release);
                                 }
-                                library.dialog_open.store(false, Ordering::Release);
                             }
+                            Some(Err(e)) => report(e),
+                            None => {}
                         }
                     });
                 }
                 Action::DialogReady => {
-                    let pending = self.library.pending.lock().unwrap().take();
+                    let pending = self.library.editor.lock().unwrap().take(self.generation);
                     if let Some((saved, p)) = pending {
-                        self.library.dialog_open.store(false, Ordering::Release);
                         if saved {
                             *self.params.preset_name.lock().unwrap() = p.name.clone();
                             self.baseline = p;
@@ -439,15 +446,13 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
             .with_theme_callback(move |name| themes.update(|c| c.theme = name.into()))
             .with_scale_callback(move |scale| scales.update(|c| c.ui_scale = scale))
             .install(cx);
-            let baseline = library
-                .baseline
-                .lock()
-                .unwrap()
-                .take()
+            let (generation, baseline) = library.editor.lock().unwrap().open();
+            let baseline = baseline
                 .filter(|c| c.name == *params.preset_name.lock().unwrap())
                 .unwrap_or_else(|| ShynkickPreset::capture(&params));
             Ui {
                 library: library.clone(),
+                generation,
                 route: false,
                 baseline,
                 preset_rev: 0,

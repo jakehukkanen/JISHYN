@@ -56,7 +56,13 @@ unsafe extern "C" {
 // Copy the filesystem bytes before the autorelease pool drains.
 unsafe fn wav(sender: Id) -> Option<PathBuf> {
     unsafe {
+        if sender.is_null() {
+            return None;
+        }
         let board: Id = msg_send![sender, draggingPasteboard];
+        if board.is_null() {
+            return None;
+        }
         let url: Id = msg_send![class!(NSURL),URLFromPasteboard:board];
         let local: BOOL = msg_send![url, isFileURL];
         let path: Id = if local == YES {
@@ -136,11 +142,15 @@ unsafe fn install(view: Id, s: &Arc<ReferenceSession>) -> Option<Registration> {
         for selector in [sel!(draggingExited:), sel!(draggingEnded:)] {
             class_replaceMethod(cls, selector, leave as *const c_void, c"v@:@".as_ptr());
         }
+        #[cfg(target_arch = "aarch64")]
+        let encoding = c"B@:@";
+        #[cfg(not(target_arch = "aarch64"))]
+        let encoding = c"c@:@";
         class_replaceMethod(
             cls,
             sel!(performDragOperation:),
             perform as *const c_void,
-            c"c@:@".as_ptr(),
+            encoding.as_ptr(),
         );
         let file: Id = msg_send![class!(NSString),stringWithUTF8String:c"public.file-url".as_ptr()];
         let types: Id = msg_send![class!(NSMutableArray), array];
@@ -160,15 +170,17 @@ impl Editor for DropEditor {
         let ParentWindowHandle::AppKitNsView(parent_view) = parent else {
             return self.0.spawn(parent, context);
         };
-        let parent_view = parent_view.cast::<Object>();
-        // The host supplies a live NSView and baseview attaches its child synchronously.
-        let before = unsafe { children(parent_view) };
-        let handle = self.0.spawn(parent, context);
-        let registration = unsafe { children(parent_view) }
-            .into_iter()
-            .filter(|v| !before.contains(v))
-            .find_map(|v| unsafe { install(v, &self.1) });
-        Box::new((registration, handle))
+        objc::rc::autoreleasepool(|| {
+            let parent_view = parent_view.cast::<Object>();
+            // The host supplies a live NSView and baseview attaches its child synchronously.
+            let before = unsafe { children(parent_view) };
+            let handle = self.0.spawn(parent, context);
+            let registration = unsafe { children(parent_view) }
+                .into_iter()
+                .filter(|v| !before.contains(v))
+                .find_map(|v| unsafe { install(v, &self.1) });
+            Box::new((registration, handle))
+        })
     }
     fn size(&self) -> (u32, u32) {
         self.0.size()
