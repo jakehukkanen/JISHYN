@@ -679,6 +679,37 @@ fn build_lane_route_dropdown<P: FxRackParams>(
     .height(Pixels(tokens::CONTROL_H));
 }
 
+fn build_lane_mute_button<P: FxRackParams>(
+    cx: &mut Context,
+    bus_idx: usize,
+    params: Arc<P>,
+    gui_context: Arc<dyn GuiContext>,
+) {
+    let press_params = params.clone();
+    Button::new(
+        cx,
+        move |cx| {
+            let setter = ParamSetter::new(gui_context.as_ref());
+            let param = press_params.fx_bus_muted_param(bus_idx);
+            setter.begin_set_parameter(param);
+            setter.set_parameter(param, !param.value());
+            setter.end_set_parameter(param);
+            cx.emit(crate::UiKitEvent::ModUiChanged);
+        },
+        |cx| {
+            bold_label(cx, "M", "fx-lane-mute-text")
+                .child_space(Stretch(1.0))
+                .hoverable(false)
+        },
+    )
+    .class("fx-lane-mute-btn")
+    .checked(P::mod_ui_rev_lens().map(move |_| params.fx_bus_muted_param(bus_idx).value()))
+    .width(Pixels(tokens::FX_LANE_MUTE_W))
+    .height(Pixels(tokens::FX_LANE_MUTE_H))
+    .top(Stretch(1.0))
+    .bottom(Stretch(1.0));
+}
+
 fn build_lane_header<P: FxRackParams>(
     cx: &mut Context,
     bus_idx: usize,
@@ -720,33 +751,7 @@ fn build_lane_header<P: FxRackParams>(
                 .top(Stretch(1.0))
                 .bottom(Stretch(1.0));
 
-                let p_m_press = p_mute.clone();
-                let g_m_press = g_mute.clone();
-                let p_m_chk = p_mute;
-                Button::new(
-                    cx,
-                    move |cx| {
-                        let setter = ParamSetter::new(g_m_press.as_ref());
-                        let param = p_m_press.fx_bus_muted_param(bus_idx);
-                        setter.begin_set_parameter(param);
-                        setter.set_parameter(param, !param.value());
-                        setter.end_set_parameter(param);
-                        cx.emit(crate::UiKitEvent::ModUiChanged);
-                    },
-                    |cx| {
-                        bold_label(cx, "M", "fx-lane-mute-text")
-                            .child_space(Stretch(1.0))
-                            .hoverable(false)
-                    },
-                )
-                .class("fx-lane-mute-btn")
-                .checked(
-                    P::mod_ui_rev_lens().map(move |_| p_m_chk.fx_bus_muted_param(bus_idx).value()),
-                )
-                .width(Pixels(tokens::FX_LANE_MUTE_W))
-                .height(Pixels(tokens::FX_LANE_MUTE_H))
-                .top(Stretch(1.0))
-                .bottom(Stretch(1.0));
+                build_lane_mute_button(cx, bus_idx, p_mute, g_mute);
 
                 let cnt_lens = P::mod_ui_rev_lens().map(move |_| {
                     let count = p_cnt.reconciled_fx_rack_order().len(bus_idx);
@@ -1065,7 +1070,7 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
         LaneSelection::default().build(cx);
         HStack::new(cx, |cx| {
             for (bus, label) in ["A", "B", "C"].into_iter().enumerate() {
-                HStack::new(cx, move |cx| {
+                HStack::new(cx, |cx| {
                     Button::new(
                         cx,
                         move |cx| cx.emit(SelectLane(bus)),
@@ -1084,15 +1089,7 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
                     )
                     .width(Pixels(tokens::FX_UNIT_LED_W))
                     .height(Pixels(tokens::CONTROL_H));
-                    LedToggleSwitch::new(
-                        cx,
-                        P::params_lens(),
-                        move |p| p.fx_bus_muted_param(bus),
-                        "",
-                        "",
-                    )
-                    .width(Pixels(tokens::FX_UNIT_LED_W))
-                    .height(Pixels(tokens::CONTROL_H));
+                    build_lane_mute_button(cx, bus, params.clone(), gui_context.clone());
                 })
                 .width(Stretch(1.0));
             }

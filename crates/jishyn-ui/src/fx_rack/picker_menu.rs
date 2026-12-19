@@ -249,6 +249,7 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
         .top(Pixels(0.0))
         .width(Stretch(1.0))
         .height(Stretch(1.0))
+        .z_index(355)
         .display(P::fx_menu_lens().map(FxOverlayMenuState::is_visible))
         .on_press(|cx| {
             cx.emit(FxRackEvent::HideFxOverlayMenu);
@@ -496,6 +497,7 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
     .width(P::fx_menu_lens().map(|m| Pixels(m.menu_width())))
     .height(Auto)
     .row_between(Pixels(OUTER_ROW_GAP))
+    .z_index(365)
     .display(P::fx_menu_lens().map(FxOverlayMenuState::is_visible));
 }
 

@@ -283,6 +283,7 @@ impl FxDragOverlay {
         .top(Pixels(0.0))
         .width(Stretch(1.0))
         .height(Stretch(1.0))
+        .z_index(380)
         .hoverable(false)
     }
 }
