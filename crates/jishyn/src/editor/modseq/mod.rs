@@ -1,7 +1,7 @@
 //! `MODSEQ` bottom drawer: 8 hybrid 32-step (`MODSEQ` 2×16) / freeform breakpoint (`LFO`) modulators
 //! (`MSEQ 1`–`MSEQ 8`) and 8 envelopes (`ENV 1`–`ENV 8`).
 
-mod bottom_bars;
+pub(super) mod bottom_bars;
 mod curve_canvas;
 mod mseg_canvas;
 mod palette;

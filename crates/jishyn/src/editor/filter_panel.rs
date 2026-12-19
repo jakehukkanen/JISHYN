@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_ui::fx_units::{
-    FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, format_filter_drive_value,
+    FX_FILTER_MODE_CATEGORIES, FX_FILTER_MODE_ITEMS, format_filter_drive_value, format_hz,
 };
 use nih_plug::prelude::{GuiContext, Param};
 use nih_plug_vizia::vizia::prelude::*;
@@ -68,17 +68,6 @@ fn aux_label_for_mode(mode: FilterModeParam) -> &'static str {
         FilterModeParam::Scream => "SCREAM",
         FilterModeParam::Comb => "DAMP",
         _ => "AUX",
-    }
-}
-
-#[inline]
-fn format_freq_hz(hz: f32) -> String {
-    if hz >= 10_000.0 {
-        format!("{:.1} kHz", hz / 1000.0)
-    } else if hz >= 1000.0 {
-        format!("{:.2} kHz", hz / 1000.0)
-    } else {
-        format!("{:.0} Hz", hz)
     }
 }
 
@@ -327,6 +316,8 @@ fn build_filter_knob_cell(
                 let mode = p_tt.filters[filter_idx].mode.value();
                 if mode == FilterModeParam::TalkWah {
                     format!("{:.0}%", norm * 100.)
+                } else if idx == 0 {
+                    format_hz(jishyn_dsp::cutoff_norm_to_hz(norm))
                 } else if idx == 2 {
                     format_filter_drive_value(
                         mode.into(),
@@ -334,7 +325,7 @@ fn build_filter_knob_cell(
                         drive_db.as_ref().is_none_or(|f| f.load(Ordering::Relaxed)),
                     )
                 } else if idx == 3 && is_multi_mode_param(mode) {
-                    format_freq_hz(jishyn_dsp::filter::aux_to_freq2_hz(norm))
+                    format_hz(jishyn_dsp::filter::aux_to_freq2_hz(norm))
                 } else {
                     pick(&p_tt.filters[filter_idx], idx).normalized_value_to_string(norm, true)
                 }

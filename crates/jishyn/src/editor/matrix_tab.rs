@@ -6,6 +6,10 @@ use jishyn_dsp::NUM_FX_BUSES;
 use jishyn_dsp::mod_matrix::{
     BASE_MOD_DESTINATIONS, ModDestination, ModMatrixSource, ModSlot, NUM_MOD_SLOTS,
 };
+use jishyn_ui::{
+    shell::UiKitEvent,
+    widgets::{capture_parameter_drag, emit_widget_tooltip, format_mod_depth_pct},
+};
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
@@ -49,6 +53,7 @@ struct MatrixDragBox {
     slot_idx: usize,
     field: MatrixField,
     mod_ui: Arc<ModUiState>,
+    hovered: bool,
     dragging: bool,
     start_y: f32,
     start_val: f32,
@@ -66,6 +71,7 @@ impl MatrixDragBox {
             slot_idx,
             field,
             mod_ui,
+            hovered: false,
             dragging: false,
             start_y: 0.0,
             start_val: 0.0,
@@ -74,7 +80,7 @@ impl MatrixDragBox {
             let text_lens = UiData::mod_val_rev.map(move |_| {
                 let slot = ui_lbl.params.mod_matrix.load().slots[slot_idx];
                 match field {
-                    MatrixField::Depth => format!("{:+.0}%", slot.depth * 100.0),
+                    MatrixField::Depth => format_mod_depth_pct(slot.depth),
                 }
             });
             bold_label(cx, text_lens, "matrix-depth-val")
@@ -82,6 +88,29 @@ impl MatrixDragBox {
                 .hoverable(false);
         })
         .class("matrix-depth-box")
+    }
+
+    fn emit_tooltip(&self, cx: &mut EventContext) {
+        let p = &self.mod_ui.params;
+        let text = super::mod_dest_format::format_slot_range_tooltip(
+            p,
+            UiData::filter_drive_db.get(cx),
+            UiData::osc_warp_drive_db.get(cx),
+            p.mod_matrix.load().slots[self.slot_idx],
+        );
+        emit_widget_tooltip(cx, text);
+    }
+
+    fn cancel_drag(&mut self, cx: &mut EventContext) {
+        if self.dragging {
+            self.dragging = false;
+            cx.release();
+            cx.unlock_cursor_icon();
+            cx.set_active(false);
+            if !self.hovered {
+                cx.emit(UiKitEvent::HideTooltip);
+            }
+        }
     }
 
     fn current_val(&self) -> f32 {
@@ -105,12 +134,22 @@ impl View for MatrixDragBox {
 
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         event.map(|window_event, meta| match window_event {
+            WindowEvent::MouseOver => {
+                self.hovered = true;
+                self.emit_tooltip(cx);
+            }
+            WindowEvent::MouseOut => {
+                self.hovered = false;
+                if !self.dragging {
+                    cx.emit(UiKitEvent::HideTooltip);
+                }
+            }
             WindowEvent::MouseDown(MouseButton::Left) => {
                 self.dragging = true;
                 self.start_y = cx.mouse().cursory;
                 self.start_val = self.current_val();
-                cx.capture();
-                cx.lock_cursor_icon();
+                capture_parameter_drag(cx, Self::cancel_drag);
+                self.emit_tooltip(cx);
                 meta.consume();
             }
             WindowEvent::MouseDoubleClick(MouseButton::Left) => {
@@ -119,6 +158,7 @@ impl View for MatrixDragBox {
                 };
                 self.apply_val(default_v);
                 cx.emit(UiEvent::ModValChanged);
+                self.emit_tooltip(cx);
                 meta.consume();
             }
             WindowEvent::MouseMove(_, y) if self.dragging => {
@@ -130,19 +170,18 @@ impl View for MatrixDragBox {
                 let delta = (self.start_y - *y) / sens;
                 self.apply_val((self.start_val + delta).clamp(-1.0, 1.0));
                 cx.emit(UiEvent::ModValChanged);
+                self.emit_tooltip(cx);
                 meta.consume();
             }
             WindowEvent::MouseUp(MouseButton::Left) if self.dragging => {
-                self.dragging = false;
-                cx.release();
-                cx.unlock_cursor_icon();
-                cx.emit(UiEvent::ModUiChanged);
+                self.cancel_drag(cx);
                 meta.consume();
             }
             WindowEvent::MouseScroll(_, y) => {
                 let step = if *y > 0.0 { 0.02 } else { -0.02 };
                 self.apply_val((self.current_val() + step).clamp(-1.0, 1.0));
                 cx.emit(UiEvent::ModValChanged);
+                self.emit_tooltip(cx);
                 meta.consume();
             }
             _ => {}

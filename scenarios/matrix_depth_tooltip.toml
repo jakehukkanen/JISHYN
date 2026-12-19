@@ -1,0 +1,228 @@
+name = "matrix_depth_tooltip"
+description = "Verify pitch and filter depth previews on hover and during capture."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "ui_drag"
+from_selector = "id:mod_src:modseq1"
+to_selector = "param:pitch_1[0]"
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_drag"
+from_selector = "id:mod_src:modseq1"
+to_selector = "param:flt_cutoff_1"
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MATRIX"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 1211
+y = 131
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:tooltip"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:0.00 st → +24.00 st (+24.00 st / +25%)[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_down"
+x = 1211
+y = 131
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 1211
+y = 206
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:0.00 st → -24.00 st (-24.00 st / -25%)[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_up"
+x = 1211
+y = 206
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:tooltip"
+expect_visible = false
+
+[[steps]]
+action = "mouse_move"
+x = 1211
+y = 160
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:tooltip"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:20.0 kHz → 20.0 kHz (+25%)[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_down"
+x = 1211
+y = 160
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 1211
+y = 235
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:20.0 kHz → 5.35 kHz (-25%)[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_up"
+x = 1211
+y = 235
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:tooltip"
+expect_visible = false
+
+[[steps]]
+action = "mouse_click"
+x = 1344
+y = 131
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 1211
+y = 131
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:0.00 st → -24.00 st ↔ +24.00 st (±24.00 st / -25%)[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

@@ -43,6 +43,7 @@ mod inspector_bridge;
 mod macros_tab;
 mod matrix_tab;
 mod mod_bar;
+mod mod_dest_format;
 mod mod_drag_overlay;
 mod mod_pill;
 mod modseq;
