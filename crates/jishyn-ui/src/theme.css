@@ -1399,3 +1399,8 @@ scrollview:checked > scrollbar:active .thumb {
 .directory-action:hover .preset-btn-label {
   background-color: #48392a;
 }
+
+.dropdown-cascade.dropdown-cascade-wide .dropdown-cascade-pane-compact,
+.dropdown-cascade.dropdown-cascade-wide .dropdown-cascade-subpane-compact {
+  width: 152px;
+}

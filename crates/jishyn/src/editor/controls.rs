@@ -9,14 +9,15 @@ use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 
 pub(crate) use jishyn_ui::controls::{
-    ArrowButton, ArrowDir, CheckIcon, CollapseButton, CrossButton, EnumDropdownCategory, GearIcon,
-    ScrollDropdown, bold_label, build_directory_tree_items, build_directory_tree_panes,
-    build_dropdown_trigger_labels, build_flex_knob_cell, build_flex_knob_cell_mod,
-    build_flex_knob_cell_mod_dim, build_flex_knob_cell_mod_dim_fmt, build_flex_knob_cell_mod_fmt,
-    build_flex_pill_cell, build_header_knob_cell, build_inline_pill_cell,
-    build_inline_pill_cell_mod, build_knob_cell, build_knob_cell_with_readout, build_module_header,
-    build_param_readout_box, build_pitch_tuning_group, build_ratio_tuning_row,
-    build_rotary_knob_with_opt_mod, build_ui_scale_dropdown,
+    ArrowButton, ArrowDir, CascadeEntry, CheckIcon, CollapseButton, CrossButton,
+    EnumDropdownCategory, GearIcon, ScrollDropdown, bold_label, build_cascading_menu_dropdown,
+    build_directory_tree_items, build_directory_tree_panes, build_dropdown_trigger_labels,
+    build_flex_knob_cell, build_flex_knob_cell_mod, build_flex_knob_cell_mod_dim,
+    build_flex_knob_cell_mod_dim_fmt, build_flex_knob_cell_mod_fmt, build_flex_pill_cell,
+    build_header_knob_cell, build_inline_pill_cell, build_inline_pill_cell_mod, build_knob_cell,
+    build_knob_cell_with_readout, build_module_header, build_param_readout_box,
+    build_pitch_tuning_group, build_ratio_tuning_row, build_rotary_knob_with_opt_mod,
+    build_ui_scale_dropdown,
 };
 
 use super::mod_bar::ModUiState;

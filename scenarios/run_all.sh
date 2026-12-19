@@ -16,6 +16,7 @@ else
         "scenarios/modseq_drag_to_knob.toml"
         "scenarios/insert_drive_mod_arc.toml"
         "scenarios/global_coarse_matrix.toml"
+        "scenarios/matrix_cascading_dropdowns.toml"
         "scenarios/matrix_depth_tooltip.toml"
         "scenarios/lfo_sync_mode.toml"
         "scenarios/ui_lint_scale.toml"

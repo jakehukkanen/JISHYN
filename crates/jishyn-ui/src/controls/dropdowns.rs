@@ -472,7 +472,7 @@ impl Model for CascadingMenuState {
     }
 }
 
-fn build_cascade_pane(
+pub(super) fn build_cascade_pane(
     cx: &mut Context,
     row_count: usize,
     pane_class: &'static str,
