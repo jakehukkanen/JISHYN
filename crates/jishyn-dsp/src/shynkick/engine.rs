@@ -8,6 +8,7 @@ use std::sync::{
 #[derive(Clone, Copy, Debug)]
 pub struct ShynkickLayerParams {
     pub kind: LayerKind,
+    pub sampler: SamplerParams,
     pub bus: LayerBusDest,
     pub pitch_enabled: bool,
     pub link_to_layer0: bool,
@@ -36,10 +37,11 @@ impl ShynkickLayerParams {
     pub fn new(kind: LayerKind) -> Self {
         Self {
             kind,
+            sampler: Default::default(),
             bus: LayerBusDest::BusA,
             pitch_enabled: kind == LayerKind::Osc,
             link_to_layer0: false,
-            anti_click: true,
+            anti_click: kind != LayerKind::Sampler,
             filter: DrumFilterMode::Bypass,
             resonance: 0.,
             osc_mode: OscMode::Sine,
@@ -84,8 +86,29 @@ impl Default for ShynkickProcessParams {
     }
 }
 
+fn offset_ms(p: &ShynkickLayerParams) -> f32 {
+    if p.kind == LayerKind::Sampler {
+        flush_denormal(p.sampler.offset_ms).clamp(-50., 100.)
+    } else {
+        0.
+    }
+}
+
+/// Host compensation for the earliest active sampler, in frames.
+pub fn shynkick_pdc_samples(params: &ShynkickProcessParams, sample_rate: f32) -> usize {
+    let pre = params
+        .layers
+        .iter()
+        .map(|p| -offset_ms(p))
+        .fold(0., f32::max);
+    (pre * 0.001 * rate(sample_rate)).round() as usize
+}
+
 #[derive(Default)]
 struct Layer {
+    sampler: SamplerState,
+    delay_samples: usize,
+    elapsed: usize,
     osc: DrumOscState,
     noise: ClapNoiseState,
     filters: [StereoZdfSvf; 2],
@@ -128,10 +151,6 @@ impl Layer {
         }
         frame
     }
-    // Reserved for stereo sample playback.
-    fn sampler(&mut self, _time_ms: f32, _ratio: f32) -> [f32; 2] {
-        [0.; 2]
-    }
 }
 
 type Buses = [[f32; 2]; 4];
@@ -164,6 +183,8 @@ pub struct ShynkickEngine {
     /// Edit before trigger. Changes take effect on the next hit.
     pub params: ShynkickProcessParams,
     pub telemetry: Arc<ShynkickTelemetry>,
+    receiver: SampleReceiver,
+    duration: usize,
     active: ShynkickProcessParams,
     bank: ShynkickMsegBank,
     layers: [Layer; SHYNKICK_MAX_LAYERS],
@@ -184,6 +205,8 @@ impl ShynkickEngine {
     pub fn new(sr: f32) -> Self {
         Self {
             params: Default::default(),
+            receiver: Default::default(),
+            duration: 0,
             active: Default::default(),
             bank: Default::default(),
             layers: std::array::from_fn(|i| Layer {
@@ -210,42 +233,74 @@ impl ShynkickEngine {
         self.length = 0;
         self.last = [[0.; 2]; 4];
     }
+    pub fn sample_queue(&self) -> Arc<SampleSwapQueue> {
+        self.receiver.queue()
+    }
+    fn install_samples(&mut self) {
+        self.receiver
+            .install(|i, s| std::mem::swap(&mut self.layers[i].sampler.sample, s));
+    }
     pub fn trigger(&mut self, midi_note: u8, velocity: f32, mseg_bank: &ShynkickMsegBank) {
+        self.install_samples();
         self.tail = self.last;
         self.retrigger = self.cursor < self.length;
         self.active = self.params;
         self.bank = *mseg_bank;
         self.velocity = flush_denormal(velocity).clamp(0., 1.);
         self.cursor = 0;
-        self.length = (flush_denormal(self.active.global_len_ms).clamp(20., 4000.) * self.sr
+        let pdc = shynkick_pdc_samples(&self.active, self.sr);
+        self.duration = (flush_denormal(self.active.global_len_ms).clamp(20., 4000.) * self.sr
             / 1000.)
             .round() as usize;
+        self.length = self.duration;
         self.telemetry.cursor.store(0, Ordering::Release);
         for (i, l) in self.layers.iter_mut().enumerate() {
             self.telemetry.peaks[i].store(0, Ordering::Relaxed);
+            l.elapsed = 0;
+            l.delay_samples = pdc.saturating_add_signed(
+                (offset_ms(&self.active.layers[i]) * 0.001 * self.sr).round() as isize,
+            );
             let p = &self.active.layers[i];
             if p.kind == LayerKind::Off {
                 // Linked layers still read layer zero's timing while it is off.
                 l.noise.timing = 1.;
                 continue;
             }
+            self.length = self.length.max(self.duration + l.delay_samples);
             l.filters = Default::default();
             l.osc.reset(p.phase_deg);
-            l.noise.trigger(p, self.sr);
+            let mut variation = *p;
+            if p.kind == LayerKind::Sampler {
+                l.sampler.trigger(&p.sampler, self.sr);
+                variation.humanize = p.sampler.humanize;
+            }
+            l.noise.trigger(&variation, self.sr);
             l.ratio = keytrack_ratio(p, midi_note) * l.noise.pitch_ratio;
         }
     }
     pub fn process_sample(&mut self) -> [[f32; 2]; 4] {
+        self.install_samples();
         let mut buses = [[0.; 2]; 4];
         if self.cursor >= self.length {
             return buses;
         }
         let t = (self.cursor as f64 * 1000. / self.sr as f64) as f32;
         let fade = attack(t);
-        let end = attack((self.length - 1 - self.cursor) as f32 * 1000. / self.sr);
-        let master_time = t / self.layers[0].noise.timing;
+        let master_time = (self.layers[0].elapsed as f64 * 1000. / self.sr as f64) as f32
+            / self.layers[0].noise.timing;
         for (i, l) in self.layers.iter_mut().enumerate() {
             let p = &self.active.layers[i];
+            if l.delay_samples > 0 {
+                l.delay_samples -= 1;
+                continue;
+            }
+            if l.elapsed >= self.duration {
+                continue;
+            }
+            let t = (l.elapsed as f64 * 1000. / self.sr as f64) as f32;
+            let end = attack((self.duration - 1 - l.elapsed) as f32 * 1000. / self.sr);
+            l.elapsed += 1;
+            let fade = attack(t);
             if p.kind == LayerKind::Off {
                 continue;
             }
@@ -263,7 +318,7 @@ impl ShynkickEngine {
             let mut frame = match p.kind {
                 LayerKind::Osc => [l.osc.sample(p, freq, self.sr); 2],
                 LayerKind::NoiseClap => [l.noise.sample(p, self.sr, freq / root); 2],
-                LayerKind::Sampler => l.sampler(time, freq / root),
+                LayerKind::Sampler => l.sampler.process_sample(freq / root),
                 LayerKind::Off => continue,
             };
             if p.filter != DrumFilterMode::Bypass {
@@ -346,4 +401,31 @@ fn retrigger_crossfades_across_buses_and_resets_capture() {
     let frame = engine.process_sample();
     assert_eq!(frame[3], [0.; 2]);
     assert!(frame[2][0] > 0.9);
+}
+
+#[test]
+fn negative_offset_aligns_onsets() {
+    let mut e = ShynkickEngine::new(48000.);
+    e.params.layers[0].anti_click = false;
+    e.params.layers[0].phase_deg = 90.;
+    e.params.layers[1].sampler.offset_ms = -10.;
+    e.params.layers[1].bus = LayerBusDest::BusB;
+    assert_eq!(shynkick_pdc_samples(&e.params, 48000.), 480);
+    e.sample_queue()
+        .enqueue(
+            1,
+            Some(Arc::new(LoadedSample::new(
+                vec![1.],
+                vec![1.],
+                48000.,
+                String::new(),
+            ))),
+        )
+        .unwrap();
+    e.trigger(36, 1., &Default::default());
+    for i in 0..=480 {
+        let [osc, sample, ..] = e.process_sample();
+        assert_eq!(sample[0] > 0., i == 0);
+        assert_eq!(osc[0] != 0., i == 480);
+    }
 }
