@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use jishyn_dsp::NUM_FX_BUSES;
-use jishyn_dsp::mod_matrix::{
-    BASE_MOD_DESTINATIONS, ModDestination, ModMatrixSource, ModSlot, NUM_MOD_SLOTS,
-};
+use crate::{FxSlotPluginParams, InsertModeParam, JishynPluginParams};
+use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource, ModSlot, NUM_MOD_SLOTS};
+use jishyn_dsp::{FilterMode, FxType, NUM_FX_BUSES};
+use jishyn_ui::fx_units::fx_slot_param_label;
 use jishyn_ui::{
     shell::UiKitEvent,
     widgets::{
@@ -15,8 +15,8 @@ use jishyn_ui::{
 use nih_plug_vizia::vizia::prelude::*;
 
 use super::controls::{
-    ArrowButton, ArrowDir, CrossButton, bold_label, build_dropdown_trigger_labels,
-    build_module_header,
+    ArrowButton, ArrowDir, CascadeEntry, CrossButton, bold_label, build_cascading_menu_dropdown,
+    build_dropdown_trigger_labels, build_module_header,
 };
 use super::mod_bar::ModUiState;
 use super::{UiData, UiEvent};
@@ -198,6 +198,215 @@ impl View for MatrixDragBox {
     }
 }
 
+fn leaf<T>(label: impl Into<String>, value: T) -> CascadeEntry<T> {
+    CascadeEntry::Leaf {
+        label: label.into(),
+        value,
+    }
+}
+fn category<T>(label: impl Into<String>, children: Vec<CascadeEntry<T>>) -> CascadeEntry<T> {
+    CascadeEntry::Category {
+        label: label.into(),
+        children,
+    }
+}
+
+fn build_source_cascade_tree(ui: &ModUiState) -> Vec<CascadeEntry<ModMatrixSource>> {
+    [
+        ("Envelopes", 0..8),
+        ("ModSeq / LFO", 8..16),
+        ("Macros", 21..29),
+        ("Performance", 16..21),
+    ]
+    .into_iter()
+    .map(|(name, range)| {
+        category(
+            name,
+            ALL_MOD_SOURCES[range]
+                .iter()
+                .map(|&s| leaf(ui.source_display_name(s), s))
+                .collect(),
+        )
+    })
+    .collect()
+}
+
+fn build_aux_cascade_tree(ui: &ModUiState) -> Vec<CascadeEntry<ModMatrixSource>> {
+    let mut tree = build_source_cascade_tree(ui);
+    tree.insert(0, leaf("None", ModMatrixSource::None));
+    tree
+}
+
+fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
+    if ty.is_lookahead_param(p) {
+        return None;
+    }
+    // The shared label helper takes a tab and a knob index local to that tab.
+    let page = p / 4;
+    let tab = match (ty, page) {
+        (FxType::MultibandDist, 0..=3) => page as u8,
+        (FxType::Ott | FxType::Reverb, 2) => 1,
+        (FxType::Filter, 1) if !mode.is_multi() => return None,
+        (_, 0 | 1) => 0,
+        _ => return None,
+    };
+    let label = fx_slot_param_label(ty, page == 1, mode == FilterMode::Scream, tab, p % 4);
+    if label == "--" {
+        return None;
+    }
+    if ty == FxType::MultibandDist && page > 0 {
+        Some(format!("{} {label}", ["LOW", "MID", "HIGH"][page - 1]))
+    } else {
+        Some(label.to_owned())
+    }
+}
+
+fn fx_slot_modulatable_params(slot: &FxSlotPluginParams) -> Vec<(usize, String)> {
+    let ty = slot.fx_type.value().into();
+    let mode = slot.filter_mode.value().into();
+    (0..16)
+        .filter_map(|p| fx_param_name(ty, mode, p).map(|name| (p, name)))
+        .collect()
+}
+
+const BUS_NAMES: [&str; NUM_FX_BUSES] = ["A", "B", "C"];
+
+fn format_dest_display_name(params: &JishynPluginParams, dest: ModDestination) -> String {
+    if let Some((bus, slot, p)) = dest.fx_slot_param_coords() {
+        let unit = &params.fx_bus_slots(bus)[slot];
+        let ty: FxType = unit.fx_type.value().into();
+        if let Some(label) = fx_param_name(ty, unit.filter_mode.value().into(), p) {
+            return format!("BUS {} · {}: {label}", BUS_NAMES[bus], ty.short_label());
+        }
+    }
+    dest.name().into_owned()
+}
+
+fn build_dest_cascade_tree(params: &JishynPluginParams) -> Vec<CascadeEntry<ModDestination>> {
+    use ModDestination as D;
+    let mut tree = Vec::new();
+    for i in 0..4 {
+        tree.push(category(
+            format!("OSC {}", i + 1),
+            vec![
+                leaf("WT Pos", D::osc_wt_pos(i)),
+                leaf("Warp 1", D::osc_warp(i)),
+                leaf("Warp 2", D::osc_mod_depth(i)),
+                leaf("Pitch", D::osc_pitch(i)),
+                leaf("Coarse", D::osc_coarse(i)),
+                leaf("Ratio", D::osc_ratio(i)),
+                leaf("Hz Offset", D::osc_hz_offset(i)),
+                leaf("Phase", D::osc_phase(i)),
+                leaf("Detune", D::osc_detune(i)),
+                leaf("Spread", D::osc_spread(i)),
+                leaf("Uni Blend", D::osc_uni_blend(i)),
+                leaf("Uni WT", D::osc_uni_wt_spread(i)),
+                leaf("Uni Warp", D::osc_uni_warp_spread(i)),
+                leaf("Pan", D::osc_pan(i)),
+                leaf("Level", D::osc_level(i)),
+                leaf("Filter Send", D::osc_filter_send(i)),
+            ],
+        ));
+    }
+    tree.push(category(
+        "Noise",
+        vec![
+            leaf("Color", D::NoiseColor),
+            leaf("Stereo", D::NoiseStereo),
+            leaf("Pan", D::NoisePan),
+            leaf("Level", D::NoiseLevel),
+            leaf("Filter Send", D::NoiseFilterSend),
+        ],
+    ));
+    for (i, filter) in params.filters.iter().enumerate() {
+        let mode = FilterMode::from(filter.mode.value());
+        let [cut, res, drive] = if mode == FilterMode::TalkWah {
+            ["Mouth", "Size", "Bright"]
+        } else {
+            ["Cutoff", "Resonance", "Drive"]
+        };
+        let aux = match mode {
+            FilterMode::Scream => "Scream",
+            FilterMode::Comb => "Damp",
+            m if m.is_multi() => "Freq 2",
+            _ => "Aux",
+        };
+        tree.push(category(
+            format!("Filter {}", i + 1),
+            vec![
+                leaf(cut, D::filter_cutoff(i)),
+                leaf(res, D::filter_res(i)),
+                leaf(drive, D::filter_drive(i)),
+                leaf(aux, D::filter_aux(i)),
+                leaf("Mix", D::filter_mix(i)),
+            ],
+        ));
+    }
+    let mut inserts = Vec::new();
+    for (i, insert) in params.routing.inserts.iter().enumerate() {
+        let drive = if insert.mode.value() == InsertModeParam::FreqShifter {
+            "Freq"
+        } else {
+            "Drive"
+        };
+        inserts.push(leaf(format!("INS {} {drive}", i + 1), D::insert_drive(i)));
+        inserts.push(leaf(format!("INS {} Mix", i + 1), D::insert_mix(i)));
+    }
+    tree.push(category("Inserts", inserts));
+    tree.push(category(
+        "Routing & Global",
+        vec![
+            leaf("Filter Mix", D::FilterMix),
+            leaf("Feedback", D::FeedbackAmount),
+            leaf("Glide", D::GlideMs),
+            leaf("Global Coarse", D::GlobalCoarse),
+        ],
+    ));
+    tree.push(category(
+        "Sub & Buses",
+        vec![
+            leaf("Sub Cutoff", D::SubCutoff),
+            leaf("Sub Drive", D::SubDrive),
+            leaf("Sub Level", D::SubLevel),
+            leaf("Bus A Level", D::BusALevel),
+            leaf("Bus A Pan", D::BusAPan),
+            leaf("Bus B Level", D::BusBLevel),
+            leaf("Bus B Pan", D::BusBPan),
+            leaf("Bus C Level", D::BusCLevel),
+            leaf("Bus C Pan", D::BusCPan),
+        ],
+    ));
+    let mut seq = Vec::new();
+    for i in 0..8 {
+        seq.push(leaf(format!("MS{} Rate", i + 1), D::modseq_rate(i)));
+    }
+    for i in 0..8 {
+        seq.push(leaf(format!("MS{} Row", i + 1), D::modseq_row(i)));
+    }
+    tree.push(category("ModSeq / LFO", seq));
+    let order = params.reconciled_fx_rack_order();
+    for (bus, name) in BUS_NAMES.iter().enumerate() {
+        let mut units = Vec::new();
+        for (pos, &idx) in order.active_slots(bus).iter().enumerate() {
+            let idx = idx as usize;
+            let slot = &params.fx_bus_slots(bus)[idx];
+            let ty = FxType::from(slot.fx_type.value());
+            if ty == FxType::Off {
+                continue;
+            }
+            let knobs = fx_slot_modulatable_params(slot)
+                .into_iter()
+                .map(|(p, label)| leaf(label, D::fx_bus_slot_param(bus, idx, p)))
+                .collect();
+            units.push(category(format!("{}: {}", pos + 1, ty.label()), knobs));
+        }
+        if !units.is_empty() {
+            tree.push(category(format!("FX Bus {name}"), units));
+        }
+    }
+    tree
+}
+
 fn build_matrix_row(
     cx: &mut Context,
     row_num: usize,
@@ -208,7 +417,7 @@ fn build_matrix_row(
     let (r, g, b) = slot.source.color_rgb();
     let num_text = format!("{:02}", row_num + 1);
     let src_text = mod_ui.source_display_name(slot.source);
-    let dst_text = slot.destination.name().to_string();
+    let dst_text = format_dest_display_name(&mod_ui.params, slot.destination);
     let pol_text = if slot.bipolar { "BIP" } else { "UNI" };
     let aux_text = mod_ui.aux_short_label(slot.aux_source);
 
@@ -228,146 +437,49 @@ fn build_matrix_row(
             .height(Stretch(1.0))
             .child_space(Stretch(1.0));
 
-        let ui_src_trig = ui_src.clone();
-        let src_text_c = src_text.clone();
-        Dropdown::new(
+        let menu = ui_src.clone();
+        let _src = build_cascading_menu_dropdown(
             cx,
             move |cx| {
-                let ui_s = ui_src_trig.clone();
-                let s_txt = src_text_c.clone();
-                HStack::new(cx, move |cx| {
-                    Element::new(cx)
-                        .width(Pixels(4.0))
-                        .height(Pixels(12.0))
-                        .top(Stretch(1.0))
-                        .bottom(Stretch(1.0))
-                        .background_color(Color::rgb(r, g, b));
-                    build_dropdown_trigger_labels(
-                        cx,
-                        UiData::mod_ui_rev.map(move |_| {
-                            let s = ui_s.params.mod_matrix.load().slots[slot_idx];
-                            if s.enabled {
-                                ui_s.source_display_name(s.source)
-                            } else {
-                                s_txt.clone()
-                            }
-                        }),
-                    );
-                })
-                .col_between(Pixels(4.0))
-                .width(Stretch(1.0))
-                .height(Stretch(1.0))
-                .child_top(Pixels(0.0))
-                .child_bottom(Pixels(0.0))
-                .overflow(Overflow::Hidden)
+                Element::new(cx)
+                    .width(Pixels(4.))
+                    .height(Pixels(12.))
+                    .top(Stretch(1.))
+                    .bottom(Stretch(1.))
+                    .background_color(Color::rgb(r, g, b));
+                Element::new(cx).width(Pixels(jishyn_ui::tokens::SPACE_SM));
+                build_dropdown_trigger_labels(cx, &src_text);
             },
-            move |cx| {
-                let ui_src_list = ui_src.clone();
-                ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
-                    let ui_src_inner = ui_src_list.clone();
-                    VStack::new(cx, move |cx| {
-                        for src in ALL_MOD_SOURCES {
-                            let ui_set = ui_src_inner.clone();
-                            let label = ui_set.source_display_name(src);
-                            bold_label(cx, &label, "dropdown-item").on_press(move |cx| {
-                                ui_set.set_slot_source_at(slot_idx, src);
-                                cx.emit(UiEvent::ModUiChanged);
-                                cx.emit(PopupEvent::Close);
-                            });
-                        }
-                    })
-                    .class("dropdown-scroll-content");
-                })
-                .class("dropdown-scroll");
+            move || build_source_cascade_tree(&menu),
+            move |cx, value| {
+                ui_src.set_slot_source_at(slot_idx, value);
+                cx.emit(UiEvent::ModUiChanged);
             },
         )
-        .width(Pixels(130.0))
-        .height(Pixels(20.0))
-        .top(Stretch(1.0))
-        .bottom(Stretch(1.0));
+        .width(Pixels(130.));
+        #[cfg(feature = "ui-inspector")]
+        let _ = _src.name(&format!("matrix_row_{row_num}_src"));
 
         bold_label(cx, "->", "matrix-cell-arrow")
             .width(Pixels(20.0))
             .height(Stretch(1.0))
             .child_space(Stretch(1.0));
 
-        let ui_dst_trig = ui_dst.clone();
-        let dst_text_c = dst_text.clone();
-        Dropdown::new(
+        let menu = ui_dst.clone();
+        let _dst = build_cascading_menu_dropdown(
             cx,
             move |cx| {
-                let ui_d = ui_dst_trig.clone();
-                let d_txt = dst_text_c.clone();
-                HStack::new(cx, move |cx| {
-                    build_dropdown_trigger_labels(
-                        cx,
-                        UiData::mod_ui_rev.map(move |_| {
-                            let s = ui_d.params.mod_matrix.load().slots[slot_idx];
-                            if s.enabled {
-                                s.destination.name().to_string()
-                            } else {
-                                d_txt.clone()
-                            }
-                        }),
-                    );
-                })
-                .width(Stretch(1.0))
-                .height(Stretch(1.0))
-                .child_top(Pixels(0.0))
-                .child_bottom(Pixels(0.0))
-                .overflow(Overflow::Hidden)
+                build_dropdown_trigger_labels(cx, &dst_text);
             },
-            move |cx| {
-                let ui_dst_list = ui_dst.clone();
-                ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
-                    let ui_dst_inner = ui_dst_list.clone();
-                    VStack::new(cx, move |cx| {
-                        for dest in BASE_MOD_DESTINATIONS {
-                            let ui_set = ui_dst_inner.clone();
-                            let name = dest.name();
-                            bold_label(cx, name.as_ref(), "dropdown-item").on_press(move |cx| {
-                                ui_set.set_slot_destination_at(slot_idx, dest);
-                                cx.emit(UiEvent::ModUiChanged);
-                                cx.emit(PopupEvent::Close);
-                            });
-                        }
-                        let order = ui_dst_inner.params.reconciled_fx_rack_order();
-                        for bus in 0..NUM_FX_BUSES {
-                            for &slot_u8 in order.active_slots(bus) {
-                                let fx_slot = slot_u8 as usize;
-                                let fx_type: jishyn_dsp::FxType =
-                                    ui_dst_inner.params.fx_bus_slots(bus)[fx_slot]
-                                        .fx_type
-                                        .value()
-                                        .into();
-                                for param_idx in 0..8 {
-                                    if fx_type.is_lookahead_param(param_idx) {
-                                        continue;
-                                    }
-                                    let dest =
-                                        ModDestination::fx_bus_slot_param(bus, fx_slot, param_idx);
-                                    let ui_set = ui_dst_inner.clone();
-                                    let name = dest.name();
-                                    bold_label(cx, name.as_ref(), "dropdown-item").on_press(
-                                        move |cx| {
-                                            ui_set.set_slot_destination_at(slot_idx, dest);
-                                            cx.emit(UiEvent::ModUiChanged);
-                                            cx.emit(PopupEvent::Close);
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                    })
-                    .class("dropdown-scroll-content");
-                })
-                .class("dropdown-scroll");
+            move || build_dest_cascade_tree(&menu.params),
+            move |cx, value| {
+                ui_dst.set_slot_destination_at(slot_idx, value);
+                cx.emit(UiEvent::ModUiChanged);
             },
         )
-        .width(Stretch(1.0))
-        .height(Pixels(20.0))
-        .top(Stretch(1.0))
-        .bottom(Stretch(1.0));
+        .width(Stretch(1.));
+        #[cfg(feature = "ui-inspector")]
+        let _ = _dst.name(&format!("matrix_row_{row_num}_dst"));
 
         MatrixDragBox::new(cx, slot_idx, MatrixField::Depth, ui_depth)
             .width(Pixels(64.0))
@@ -430,62 +542,21 @@ fn build_matrix_row(
         .top(Stretch(1.0))
         .bottom(Stretch(1.0));
 
-        let ui_aux_trig = ui_aux.clone();
-        let aux_text_c = aux_text.clone();
-        Dropdown::new(
+        let menu = ui_aux.clone();
+        let _aux = build_cascading_menu_dropdown(
             cx,
             move |cx| {
-                let ui_a = ui_aux_trig.clone();
-                let a_txt = aux_text_c.clone();
-                HStack::new(cx, move |cx| {
-                    build_dropdown_trigger_labels(
-                        cx,
-                        UiData::mod_ui_rev.map(move |_| {
-                            let s = ui_a.params.mod_matrix.load().slots[slot_idx];
-                            if s.enabled {
-                                ui_a.aux_short_label(s.aux_source)
-                            } else {
-                                a_txt.clone()
-                            }
-                        }),
-                    );
-                })
-                .width(Stretch(1.0))
-                .height(Stretch(1.0))
-                .child_top(Pixels(0.0))
-                .child_bottom(Pixels(0.0))
-                .overflow(Overflow::Hidden)
+                build_dropdown_trigger_labels(cx, &aux_text);
             },
-            move |cx| {
-                let ui_aux_list = ui_aux.clone();
-                ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
-                    let ui_aux_inner = ui_aux_list.clone();
-                    VStack::new(cx, move |cx| {
-                        let ui_none = ui_aux_inner.clone();
-                        bold_label(cx, "None", "dropdown-item").on_press(move |cx| {
-                            ui_none.set_slot_aux_at(slot_idx, ModMatrixSource::None);
-                            cx.emit(UiEvent::ModUiChanged);
-                            cx.emit(PopupEvent::Close);
-                        });
-                        for src in ALL_MOD_SOURCES {
-                            let ui_set = ui_aux_inner.clone();
-                            let label = ui_set.source_display_name(src);
-                            bold_label(cx, &label, "dropdown-item").on_press(move |cx| {
-                                ui_set.set_slot_aux_at(slot_idx, src);
-                                cx.emit(UiEvent::ModUiChanged);
-                                cx.emit(PopupEvent::Close);
-                            });
-                        }
-                    })
-                    .class("dropdown-scroll-content");
-                })
-                .class("dropdown-scroll");
+            move || build_aux_cascade_tree(&menu),
+            move |cx, value| {
+                ui_aux.set_slot_aux_at(slot_idx, value);
+                cx.emit(UiEvent::ModUiChanged);
             },
         )
-        .width(Pixels(78.0))
-        .height(Pixels(20.0))
-        .top(Stretch(1.0))
-        .bottom(Stretch(1.0));
+        .width(Pixels(78.));
+        #[cfg(feature = "ui-inspector")]
+        let _ = _aux.name(&format!("matrix_row_{row_num}_aux"));
 
         HStack::new(cx, move |cx| {
             ArrowButton::new(
@@ -699,4 +770,142 @@ pub(crate) fn build_matrix_view(cx: &mut Context, mod_ui: Arc<ModUiState>) {
     .row_between(Pixels(4.0))
     .width(Stretch(1.0))
     .height(Stretch(1.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jishyn_dsp::mod_matrix::{BASE_MOD_DESTINATIONS, ModUiTelemetry};
+    use nih_plug::prelude::EnumParam;
+
+    fn leaves<T: Copy>(tree: &[CascadeEntry<T>]) -> Vec<(&str, T)> {
+        let mut out = Vec::new();
+        for entry in tree {
+            match entry {
+                CascadeEntry::Category { children, .. } => out.extend(leaves(children)),
+                CascadeEntry::Leaf { label, value } => out.push((label.as_str(), *value)),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn source_and_aux_cascade_trees_cover_all_29_active_sources_uniquely() {
+        let ui = ModUiState::new(
+            Arc::new(JishynPluginParams::default()),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(jishyn_dsp::FxEngineSwapQueue::new(48000.)),
+        );
+        ui.params.macro_names.lock().unwrap()[2] = "Bloom".into();
+        let source = build_source_cascade_tree(&ui);
+        let aux = build_aux_cascade_tree(&ui);
+        assert!(matches!(
+            aux[0],
+            CascadeEntry::Leaf {
+                value: ModMatrixSource::None,
+                ..
+            }
+        ));
+        assert_eq!(leaves(&aux).len(), 30);
+        for tree in [&source[..], &aux[1..]] {
+            assert_eq!(tree.len(), 4);
+            assert!(
+                tree.iter()
+                    .all(|e| matches!(e, CascadeEntry::Category { .. }))
+            );
+            let values = leaves(tree);
+            assert_eq!(values.len(), 29);
+            assert!(values.contains(&("Bloom", ModMatrixSource::Macro3)));
+            for src in ALL_MOD_SOURCES {
+                assert_eq!(values.iter().filter(|(_, s)| *s == src).count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn dest_cascade_tree_covers_all_112_base_destinations_uniquely() {
+        let tree = build_dest_cascade_tree(&JishynPluginParams::default());
+        let mut values: Vec<_> = leaves(&tree)
+            .into_iter()
+            .map(|(_, d)| d)
+            .filter(|d| d.fx_slot_param_coords().is_none())
+            .collect();
+        values.sort_by_key(|d| d.index());
+        assert_eq!(values.len(), 112);
+        assert_eq!(values, BASE_MOD_DESTINATIONS);
+        assert!(tree.iter().any(|e|matches!(e,CascadeEntry::Category{label,children} if label=="Routing & Global" && leaves(children).contains(&("Global Coarse",ModDestination::GlobalCoarse)))));
+    }
+
+    #[test]
+    fn fx_slot_modulatable_params_covers_extended_params_and_skips_lookahead() {
+        let mut slot = FxSlotPluginParams::new_slot(0);
+        for i in 1..=17 {
+            let ty = FxType::from_index(i);
+            slot.fx_type = EnumParam::new("Type", ty.into());
+            let end = match ty {
+                FxType::Off => panic!("missing FX type"),
+                FxType::Distortion
+                | FxType::JSatClipper
+                | FxType::Diopser
+                | FxType::Utility
+                | FxType::Filter => 4,
+                FxType::FreqShifter => 5,
+                FxType::TalkWah => 6,
+                FxType::Chorus
+                | FxType::Delay
+                | FxType::Flanger
+                | FxType::Phaser
+                | FxType::TubeResonator
+                | FxType::Convolution
+                | FxType::Limiter => 8,
+                FxType::Ott => 9,
+                FxType::Reverb => 12,
+                FxType::MultibandDist => 16,
+            };
+            let params = fx_slot_modulatable_params(&slot);
+            assert_eq!(
+                params.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+                (0..end)
+                    .filter(|&p| ty != FxType::Limiter || p != 2)
+                    .collect::<Vec<_>>(),
+                "{ty:?}"
+            );
+            assert!(
+                params
+                    .iter()
+                    .all(|(_, name)| !matches!(name.as_str(), "--" | "LOOK"))
+            );
+            match ty {
+                FxType::Ott => assert_eq!(params[8].1, "HIGH"),
+                FxType::Reverb => assert_eq!(params[8].1, "DIFFUSE"),
+                FxType::MultibandDist => {
+                    for (p, name) in [(4, "LOW DRIVE"), (8, "MID DRIVE"), (15, "HIGH MIX")] {
+                        assert_eq!(params[p].1, name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        slot.fx_type = EnumParam::new("Type", FxType::Filter.into());
+        slot.filter_mode = EnumParam::new("Mode", crate::FilterModeParam::HpPeak);
+        assert_eq!(fx_slot_modulatable_params(&slot)[4], (4, "FREQ 2".into()));
+    }
+
+    #[test]
+    fn format_dest_display_name_uses_readable_fx_names_and_falls_back_when_off() {
+        let mut params = JishynPluginParams::default();
+        let dist = ModDestination::fx_bus_slot_param(0, 0, 1);
+        params.fx_slots[0].fx_type = EnumParam::new("Type", FxType::Off.into());
+        assert_eq!(format_dest_display_name(&params, dist), "BUS A FX1 P2");
+        params.fx_slots[0].fx_type = EnumParam::new("Type", FxType::Distortion.into());
+        assert_eq!(
+            format_dest_display_name(&params, dist),
+            "BUS A · DIST: DRIVE"
+        );
+        params.fx_bus_b.slots[0].fx_type = EnumParam::new("Type", FxType::MultibandDist.into());
+        assert_eq!(
+            format_dest_display_name(&params, ModDestination::fx_bus_slot_param(1, 0, 4)),
+            "BUS B · MBDST: LOW DRIVE"
+        );
+    }
 }

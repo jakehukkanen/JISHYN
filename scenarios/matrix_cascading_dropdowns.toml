@@ -1,0 +1,299 @@
+name = "matrix_cascading_dropdowns"
+description = "Select Matrix sources, voice and FX destinations, and a right-edge AUX source."
+# Hover opens a category. Clicks then toggle it, so exercise both states on FX Bus A.
+# Its vertical position after scrolling varies between hosts. Use the label for both clicks.
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "ui_click"
+selector = "id:preset_next_btn"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:MATRIX"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_add_slot_btn"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_row_0_src"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Envelopes"
+expect_visible = true
+
+[[steps]]
+action = "mouse_move"
+x = 141
+y = 157
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:ENV 3"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:ENV 3"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_row_0_dst"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:OSC 1"
+expect_visible = true
+
+[[steps]]
+action = "mouse_move"
+x = 305
+y = 157
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:WT Pos"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:OSC1 WT"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_row_0_dst"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 260
+y = 265
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_scroll"
+x = 260
+y = 265
+dy = -16
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 260
+y = 265
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FX Bus A"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:FX Bus A"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:FX Bus A"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:1: OTT"
+expect_visible = true
+
+[[steps]]
+action = "mouse_move"
+x = 452
+y = 157
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:HIGH"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:BUS A · OTT: HIGH"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_row_0_aux"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Performance"
+expect_visible = true
+
+[[steps]]
+action = "mouse_move"
+x = 1449
+y = 248
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:VELOCITY"
+expect_visible = true
+
+[[steps]]
+# The inspector reports pre-translation coordinates. Hit the visible, clamped AUX leaf.
+action = "mouse_click"
+x = 1480
+y = 156
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:VEL"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
