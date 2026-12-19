@@ -327,6 +327,11 @@ impl LaneRoutingParams {
 }
 #[derive(Params)]
 pub struct ShynkickParams {
+    pub rate: std::sync::atomic::AtomicU32,
+    #[persist = "fx_order"]
+    pub order: Mutex<jishyn_dsp::FxRackOrder>,
+    #[persist = "fx_ir"]
+    pub ir: Mutex<std::collections::BTreeMap<String, String>>,
     #[id = "len_ms"]
     pub len_ms: FloatParam,
     #[id = "keytrack"]
@@ -363,6 +368,9 @@ pub struct ShynkickParams {
 impl Default for ShynkickParams {
     fn default() -> Self {
         Self {
+            rate: std::sync::atomic::AtomicU32::new(44100f32.to_bits()),
+            order: Default::default(),
+            ir: Default::default(),
             len_ms: float("Length ms", 420., 20., 4000.),
             keytrack: BoolParam::new("Keytrack", true),
             os: EnumParam::new("Oversampling", OversampleParam::X2),
@@ -393,11 +401,7 @@ impl ShynkickParams {
         let solo = layers.iter().any(|l| l.solo.value());
         let keytrack = self.keytrack.value();
         let root = self.root_midi.value() as u8;
-        let mut layers = layers.map(|l| l.snapshot(solo, keytrack, root));
-        // Snap the fundamental to the nearest onset crossing without changing the saved phase.
-        if self.sub_snap.value() && layers[0].kind == LayerKind::Osc {
-            layers[0].phase_deg = (layers[0].phase_deg / 180.).round() * 180.;
-        }
+        let layers = layers.map(|l| l.snapshot(solo, keytrack, root));
         ShynkickProcessParams {
             global_len_ms: self.len_ms.value(),
             layers,
@@ -410,6 +414,14 @@ type Curves = [[Vec<[f32; 3]>; 3]; 6];
 pub struct CurveBank {
     writer: Mutex<MsegPublisher>,
     pub reader: MsegReader,
+}
+impl CurveBank {
+    pub(crate) fn edit(&self, edit: impl FnOnce(&mut ShynkickMsegBank)) {
+        let mut writer = self.writer.lock().unwrap();
+        let mut bank = self.reader.snapshot();
+        edit(&mut bank);
+        writer.publish(bank);
+    }
 }
 impl Default for CurveBank {
     fn default() -> Self {

@@ -1,0 +1,297 @@
+mod fx_host;
+mod header;
+mod layer_tabs;
+pub(crate) mod mseg_canvas;
+mod source_strip;
+use crate::params::*;
+use fx_host::ShynkickFxRackHost;
+use jishyn_dsp::shynkick::*;
+use jishyn_ui::{
+    controls::*,
+    fx_rack::{
+        self, FxRackEvent, FxRackLayoutMode,
+        picker_menu::{FxOverlayMenuKind, FxOverlayMenuState},
+    },
+    fx_units::{create_standalone_fx_editor, expanded_standalone_default_state},
+    theme,
+    tokens::*,
+};
+use nih_plug::prelude::{Editor, Enum, GuiContext, Param, ParamSetter};
+use nih_plug_vizia::vizia::{prelude::*, vg};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Lens)]
+struct ShynkickUiData {
+    params: Arc<ShynkickParams>,
+    gui: Arc<dyn GuiContext>,
+    host: Arc<ShynkickFxRackHost>,
+    wave: Arc<mseg_canvas::Wave>,
+    live: Arc<ShynkickTelemetry>,
+    audition: Arc<AtomicBool>,
+    layer_tabs_rev: u64,
+    mseg_val_rev: u64,
+    fx_menu: FxOverlayMenuState,
+    focus: usize,
+    curve: usize,
+    snap: usize,
+    zoom: bool,
+    picker: bool,
+    clipboard: [Option<DrumMsegCurve>; 3],
+    node: usize,
+    snapped: bool,
+}
+use ShynkickUiData as Ui;
+#[derive(Clone, Copy)]
+enum ShynkickUiEvent {
+    Focus(usize),
+    Picker,
+    Add(LayerKindParam),
+    Remove(usize),
+    Curve(usize),
+    Snap(usize),
+    Zoom,
+    Copy,
+    Paste,
+    Inspect(usize),
+    Snapped(bool),
+    Sync,
+    Preset(i8),
+    Save,
+    Compare,
+    Export,
+    Settings,
+    Route,
+}
+use ShynkickUiEvent as Action;
+fn set<P: Param>(gui: &dyn GuiContext, p: &P, value: P::Plain) {
+    let setter = ParamSetter::new(gui);
+    setter.begin_set_parameter(p);
+    setter.set_parameter(p, value);
+    setter.end_set_parameter(p);
+}
+impl Model for Ui {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|a: &Action, meta| {
+            meta.consume();
+            let layers = self.params.layers();
+            match *a {
+                Action::Picker => self.picker = !self.picker,
+                Action::Focus(i) => {
+                    self.focus = i;
+                    self.node = 0;
+                    self.picker = false;
+                }
+                Action::Add(kind) => {
+                    if let Some(i) = layers
+                        .iter()
+                        .position(|l| l.kind.value() == LayerKindParam::Off)
+                    {
+                        set(self.gui.as_ref(), &layers[i].kind, kind);
+                        self.focus = i;
+                        self.node = 0;
+                    }
+                    self.picker = false;
+                }
+                Action::Remove(i) => {
+                    if layers
+                        .iter()
+                        .filter(|l| l.kind.value() != LayerKindParam::Off)
+                        .count()
+                        > 1
+                    {
+                        let l = layers[i];
+                        set(self.gui.as_ref(), &l.solo, false);
+                        set(self.gui.as_ref(), &l.mute, false);
+                        set(self.gui.as_ref(), &l.kind, LayerKindParam::Off);
+                    }
+                }
+                Action::Sync => {
+                    if layers[self.focus].kind.value() == LayerKindParam::Off {
+                        self.focus = layers
+                            .iter()
+                            .position(|l| l.kind.value() != LayerKindParam::Off)
+                            .unwrap_or(0);
+                        self.node = 0;
+                    }
+                    self.layer_tabs_rev += 1;
+                }
+                Action::Curve(i) => {
+                    self.curve = i;
+                    self.node = 0;
+                }
+                Action::Snap(i) => self.snap = i,
+                Action::Zoom => self.zoom = !self.zoom,
+                Action::Copy => {
+                    self.clipboard[self.curve] = Some(*mseg_canvas::curve(
+                        &mut self.params.mseg_bank.reader.snapshot().layers[self.focus],
+                        self.curve,
+                    ))
+                }
+                Action::Paste => {
+                    if let Some(c) = self.clipboard[self.curve] {
+                        self.params.mseg_bank.edit(|b| {
+                            *mseg_canvas::curve(&mut b.layers[self.focus], self.curve) = c
+                        });
+                        self.node = 0;
+                        self.mseg_val_rev += 1;
+                    }
+                }
+                Action::Inspect(i) => {
+                    self.node = i;
+                    self.mseg_val_rev += 1;
+                }
+                Action::Snapped(v) => self.snapped = v,
+                // Presets, routing and file integration are provided by the follow-up editors.
+                Action::Preset(direction) => {
+                    let _ = direction;
+                }
+                Action::Save
+                | Action::Compare
+                | Action::Export
+                | Action::Settings
+                | Action::Route => {}
+            }
+            cx.needs_redraw();
+        });
+        event.map(|e: &FxRackEvent, meta| {
+            use FxOverlayMenuKind::*;
+            let (kind, anchor_x, anchor_y) = match *e {
+                FxRackEvent::ShowFxPicker(bus, target, x, y) => (Picker { bus, target }, x, y),
+                FxRackEvent::ShowFxUnitMenu(bus, pos, slot, x, y) => {
+                    (UnitContext { bus, pos, slot }, x, y)
+                }
+                FxRackEvent::ShowFxLaneMenu(bus, x, y) => (LaneContext { bus }, x, y),
+                FxRackEvent::HideFxOverlayMenu => (None, 0., 0.),
+                FxRackEvent::ClearConvIr(b, s) => {
+                    fx_rack::convolution_ops::set_ir(
+                        self.params.as_ref(),
+                        &self.host.bank,
+                        b,
+                        s,
+                        Option::None,
+                    );
+                    return;
+                }
+                FxRackEvent::SetConvIr(b, s, ref path) => {
+                    fx_rack::convolution_ops::set_ir(
+                        self.params.as_ref(),
+                        &self.host.bank,
+                        b,
+                        s,
+                        Some(path),
+                    );
+                    return;
+                }
+                _ => return,
+            };
+            self.fx_menu = FxOverlayMenuState {
+                kind,
+                anchor_x,
+                anchor_y,
+                rev: self.fx_menu.rev.wrapping_add(1),
+            };
+            meta.consume();
+        });
+    }
+}
+fn button<'a>(
+    cx: &'a mut Context,
+    title: impl Into<String>,
+    w: f32,
+    action: impl Fn(&mut EventContext) + 'static,
+) -> Handle<'a, Button> {
+    let title = title.into();
+    Button::new(cx, action, move |cx| {
+        bold_label(cx, title.as_str(), "tab-btn-label")
+    })
+    .class("tab-btn")
+    .width(Pixels(w))
+    .height(Pixels(CONTROL_H))
+    .opacity(1.)
+}
+fn row(cx: &mut Context, build: impl FnOnce(&mut Context)) {
+    HStack::new(cx, build)
+        .height(Pixels(CONTROL_H * 2.))
+        .col_between(Pixels(SPACE_SM))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.));
+}
+pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
+    let wave = plugin.wave.clone();
+    let host = Arc::new(ShynkickFxRackHost::new(plugin));
+    let params = plugin.params.clone();
+    let live = plugin.engine.telemetry.clone();
+    let audition = plugin.audition.clone();
+    create_standalone_fx_editor(
+        expanded_standalone_default_state(SHYNKICK_WINDOW_W, SHYNKICK_WINDOW_H),
+        move |cx, gui, theme, scale| {
+            jishyn_ui::shell::UiShellState::new(theme, scale).install(cx);
+            Ui {
+                wave: wave.clone(),
+                params: params.clone(),
+                gui: gui.clone(),
+                host: host.clone(),
+                live: live.clone(),
+                audition: audition.clone(),
+                layer_tabs_rev: 0,
+                mseg_val_rev: 0,
+                fx_menu: Default::default(),
+                focus: 0,
+                curve: 0,
+                snap: 0,
+                zoom: false,
+                picker: false,
+                clipboard: [None; 3],
+                node: 0,
+                snapped: false,
+            }
+            .build(cx);
+            Binding::new(
+                cx,
+                Ui::params.map(|p| {
+                    p.layers()
+                        .iter()
+                        .fold(0usize, |key, l| key * 4 + l.kind.value().to_index())
+                }),
+                |cx, _| cx.emit(Action::Sync),
+            );
+            ZStack::new(cx, |cx| {
+                HStack::new(cx, |cx| {
+                    VStack::new(cx, |cx| {
+                        header::top(cx);
+                        Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                            layer_tabs::build(cx);
+                            mseg_canvas::controls(cx);
+                            mseg_canvas::build(cx);
+                            Binding::new(cx, Ui::focus, |cx, l| source_strip::build(cx, l.get(cx)));
+                        });
+                        header::footer(cx);
+                    })
+                    .child_space(Pixels(SPACE_LG))
+                    .row_between(Stretch(1.));
+                    VStack::new(cx, |cx| {
+                        fx_rack::build_fx_rack_wing(
+                            cx,
+                            gui.clone(),
+                            host.clone(),
+                            FxRackLayoutMode::SingleLaneTabbed,
+                        )
+                    })
+                    .width(Pixels(SHYNKICK_FX_WING_W))
+                    .child_space(Pixels(SPACE_SM));
+                });
+                jishyn_ui::build_tooltip_overlay(
+                    cx,
+                    SHYNKICK_WINDOW_W as f32,
+                    SHYNKICK_WINDOW_H as f32,
+                );
+                fx_rack::picker_menu::build_fx_overlay_menu(cx, host.clone(), gui.clone());
+                fx_rack::drag_overlay::FxDragOverlay::new(cx, host.drag.clone());
+            })
+            .class("plugin-root");
+        },
+    )
+}
