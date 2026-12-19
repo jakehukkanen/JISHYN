@@ -397,9 +397,11 @@ impl View for FxInsertSeam {
 }
 
 /// Empty lane area below the last FX card:
-/// - Invisible at rest (zero visual clutter)
-/// - Hovering the empty lane displays a single lit-up rounded box with translucent `"Insert FX..."`
-///   text whose vertical center tracks the mouse cursor (clamped inside the empty lane bounds)
+/// - In multi-lane mode (`!show_prompt`), invisible at rest (zero visual clutter)
+/// - In single-lane empty mode (`show_prompt`), renders a subtle resting `"+ Add FX Unit"` card
+///   that brightens on hover for clear pointer feedback
+/// - Hovering the empty lane displays a lit-up rounded box (`"+ Add FX Unit"` or `"Insert FX..."`)
+///   whose vertical center tracks the mouse cursor (clamped inside the empty lane bounds)
 /// - Left-click anywhere in the empty lane opens the categorized FX Picker; right-click opens the Lane Menu.
 struct FxEmptyLaneZone {
     bus_idx: usize,
@@ -533,9 +535,14 @@ impl View for FxEmptyLaneZone {
         let (ar, ag, ab) = pal.accent_rgb();
         let (fr, fg, fb) = theme::lerp_rgb(base_rgb, (ar, ag, ab), 0.22);
 
-        let fill_col = vg::Color::rgba(fr, fg, fb, 155);
-        let border_col = vg::Color::rgba(ar, ag, ab, 215);
-        let text_col = theme::vg_color(&pal.text_bright, 195);
+        let (fill_a, border_a, text_a) = if self.hovered_zone {
+            (155, 215, 195)
+        } else {
+            (42, 95, 140)
+        };
+        let fill_col = vg::Color::rgba(fr, fg, fb, fill_a);
+        let border_col = vg::Color::rgba(ar, ag, ab, border_a);
+        let text_col = theme::vg_color(&pal.text_bright, text_a);
 
         let mut rect = vg::Path::new();
         rect.rounded_rect(bx, by, bw, bh, 5.0 * dpx);

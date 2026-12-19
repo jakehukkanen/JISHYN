@@ -348,29 +348,42 @@ struct Readout<P> {
 }
 impl<P: Param + 'static> View for Readout<P> {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
-        event.map(|e: &WindowEvent, _| {
+        use nih_plug_vizia::widgets::util::ModifiersExt;
+        event.map(|e: &WindowEvent, meta| {
             let params = Ui::params.get(cx);
             let p = (self.pick)(&params);
             let gui = Ui::gui.get(cx);
             let setter = ParamSetter::new(gui.as_ref());
             let y = cx.mouse().cursory;
             match e {
+                WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+                    self.drag = None;
+                    cx.release();
+                    setter.begin_set_parameter(p);
+                    setter.set_parameter_normalized(p, p.default_normalized_value());
+                    setter.end_set_parameter(p);
+                    meta.consume();
+                }
                 WindowEvent::MouseDown(MouseButton::Left) => {
                     self.drag = Some((y, p.unmodulated_normalized_value()));
                     cx.capture();
                     setter.begin_set_parameter(p);
+                    meta.consume();
                 }
                 WindowEvent::MouseMove(..) => {
                     if let Some((start, v)) = self.drag {
-                        setter.set_parameter_normalized(
-                            p,
-                            (v + (start - y) / (200. * cx.scale_factor())).clamp(0., 1.),
-                        );
+                        let scale = if cx.modifiers().shift() { 0.12 } else { 1. };
+                        let next =
+                            (v + (start - y) * scale / (200. * cx.scale_factor())).clamp(0., 1.);
+                        self.drag = Some((y, next));
+                        setter.set_parameter_normalized(p, next);
+                        meta.consume();
                     }
                 }
                 WindowEvent::MouseUp(MouseButton::Left) if self.drag.take().is_some() => {
                     setter.end_set_parameter(p);
                     cx.release();
+                    meta.consume();
                 }
                 _ => {}
             }
@@ -479,9 +492,14 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                             });
                             Binding::new(cx, Ui::route, |cx, l| {
                                 if l.get(cx) {
-                                    Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                        routing_tab::build(cx)
-                                    });
+                                    VStack::new(cx, |cx| {
+                                        Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                            routing_tab::build(cx)
+                                        });
+                                    })
+                                    .class("hardware-module")
+                                    .height(Stretch(1.))
+                                    .child_space(Pixels(CARD_PAD));
                                 } else {
                                     VStack::new(cx, |cx| {
                                         mseg_canvas::controls(cx);

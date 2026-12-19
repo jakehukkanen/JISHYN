@@ -132,14 +132,14 @@ pub fn phase(cx: &mut Context, i: usize) {
             bold_label(
                 cx,
                 Ui::params.map(move |p| format!("{:.1}°", p.layers()[i].phase.value())),
-                "tab-btn-label",
+                "knob-readout-text",
             )
             .width(Stretch(1.))
             .height(Stretch(1.))
             .child_space(Stretch(1.))
             .hoverable(false);
         })
-        .class("param-readout")
+        .class("knob-readout-box")
         .width(Pixels(62.))
         .height(Pixels(CONTROL_H))
         .hoverable(false);
