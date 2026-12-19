@@ -380,7 +380,7 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         "Forbidden cx.add_timer() calls (vizia_baseview never calls process_timers(); use FrameSyncView + Binding on FrameSyncToken instead): {timer_hits:?}"
     );
 
-    // 2. Zero .z_index( inside fx_rack/ or jishyn-ui/src/fx_units/ (ScrollView clip bug)
+    // 2. Positive z-index escapes the lane ScrollView clip. Only root overlays are exempt.
     let mut fx_ui_files = Vec::new();
     collect_rs_files(
         &root.join("crates/jishyn/src/editor/fx_rack"),
@@ -390,7 +390,13 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         &root.join("crates/jishyn-ui/src/fx_units"),
         &mut fx_ui_files,
     );
+    let rack = root.join("crates/jishyn-ui/src/fx_rack");
+    collect_rs_files(&rack, &mut fx_ui_files);
+    let root_overlays = [rack.join("picker_menu.rs"), rack.join("drag_overlay.rs")];
     for path in &fx_ui_files {
+        if root_overlays.contains(path) {
+            continue;
+        }
         let src = std::fs::read_to_string(path).expect("read fx ui file");
         let prod_src = src.split("#[cfg(test)]").next().unwrap_or(&src);
         for (idx, line) in prod_src.lines().enumerate() {

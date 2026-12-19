@@ -32,8 +32,11 @@ use crate::JishynPluginParams;
 mod context_menu;
 mod controls;
 mod filter_panel;
-mod fx_drag_overlay;
-mod fx_picker_menu;
+use jishyn_ui::fx_rack::{
+    FxRackEvent, FxRackLayoutMode, build_fx_rack_wing, drag_overlay as fx_drag_overlay,
+    picker_menu as fx_picker_menu,
+};
+
 mod fx_rack;
 mod fx_scopes;
 mod header_bar;
@@ -61,10 +64,8 @@ use context_menu::build_mod_context_menu_overlay;
 use controls::build_center_tab_button;
 use filter_panel::build_dual_filter_section;
 use fx_drag_overlay::FxDragOverlay;
-use fx_picker_menu::{
-    FxOverlayMenuKind, FxOverlayMenuState, FxPickerTarget, build_fx_overlay_menu,
-};
-use fx_rack::build_three_lane_fx_rack;
+use fx_picker_menu::{FxOverlayMenuKind, FxOverlayMenuState, build_fx_overlay_menu};
+use fx_rack::JishynFxRackHost;
 use header_bar::build_header_bar;
 use insert_panel::build_insert_card;
 use jishyn_dsp::NUM_MODSEQS;
@@ -195,23 +196,13 @@ pub(crate) enum UiEvent {
     RescanDirectories,
     ToggleWtFolder(String),
     TogglePresetFolder(String),
-    ToggleIrFolder(String),
     OpenWtFolder(String),
     OpenPresetFolder(String),
-    OpenIrFolder(String),
-    SetConvIr(usize, usize, String),
-    ClearConvIr(usize, usize),
-    BrowseConvIr(usize, usize),
-    StepConvIr(usize, usize, i32),
     SyncExternalState,
     PresetDirtyChanged,
     ToggleModMenuPicker,
     HideModContextMenu,
     ModMenuRefresh,
-    ShowFxPicker(usize, FxPickerTarget, f32, f32),
-    ShowFxUnitMenu(usize, usize, usize, f32, f32),
-    ShowFxLaneMenu(usize, f32, f32),
-    HideFxOverlayMenu,
 }
 
 #[derive(Lens)]
@@ -669,30 +660,6 @@ impl Model for UiData {
                 cx.emit(UiKitEvent::ReloadThemes);
                 meta.consume();
             }
-            UiEvent::ToggleIrFolder(folder) => {
-                fx_rack::convolution_ops::toggle_ir_folder(self, folder);
-                meta.consume();
-            }
-            UiEvent::OpenIrFolder(folder) => {
-                fx_rack::convolution_ops::open_ir_folder(self, folder);
-                meta.consume();
-            }
-            UiEvent::SetConvIr(bus_idx, slot_idx, path_str) => {
-                fx_rack::convolution_ops::set_conv_ir(self, *bus_idx, *slot_idx, path_str);
-                meta.consume();
-            }
-            UiEvent::ClearConvIr(bus_idx, slot_idx) => {
-                fx_rack::convolution_ops::clear_conv_ir(self, *bus_idx, *slot_idx);
-                meta.consume();
-            }
-            UiEvent::BrowseConvIr(bus_idx, slot_idx) => {
-                fx_rack::convolution_ops::browse_conv_ir(self, *bus_idx, *slot_idx);
-                meta.consume();
-            }
-            UiEvent::StepConvIr(bus_idx, slot_idx, delta) => {
-                fx_rack::convolution_ops::step_conv_ir(self, *bus_idx, *slot_idx, *delta);
-                meta.consume();
-            }
             UiEvent::ToggleWtFolder(folder) => {
                 if self.expanded_wt_folder.as_deref() == Some(folder.as_str()) {
                     self.expanded_wt_folder = folder
@@ -818,7 +785,33 @@ impl Model for UiData {
                 self.mod_menu.rev = self.mod_menu.rev.wrapping_add(1);
                 meta.consume();
             }
-            UiEvent::ShowFxPicker(bus, target, x, y) => {
+        });
+        event.map(|event, meta| match event {
+            FxRackEvent::ToggleIrFolder(folder) => {
+                fx_rack::convolution_ops::toggle_ir_folder(self, folder);
+                meta.consume();
+            }
+            FxRackEvent::OpenIrFolder(folder) => {
+                fx_rack::convolution_ops::open_ir_folder(self, folder);
+                meta.consume();
+            }
+            FxRackEvent::SetConvIr(bus_idx, slot_idx, path_str) => {
+                fx_rack::convolution_ops::set_conv_ir(self, *bus_idx, *slot_idx, path_str);
+                meta.consume();
+            }
+            FxRackEvent::ClearConvIr(bus_idx, slot_idx) => {
+                fx_rack::convolution_ops::clear_conv_ir(self, *bus_idx, *slot_idx);
+                meta.consume();
+            }
+            FxRackEvent::BrowseConvIr(bus_idx, slot_idx) => {
+                fx_rack::convolution_ops::browse_conv_ir(self, *bus_idx, *slot_idx);
+                meta.consume();
+            }
+            FxRackEvent::StepConvIr(bus_idx, slot_idx, delta) => {
+                fx_rack::convolution_ops::step_conv_ir(self, *bus_idx, *slot_idx, *delta);
+                meta.consume();
+            }
+            FxRackEvent::ShowFxPicker(bus, target, x, y) => {
                 cx.emit(UiKitEvent::HideTooltip);
                 self.mod_menu.visible = false;
                 self.fx_menu = FxOverlayMenuState {
@@ -832,7 +825,7 @@ impl Model for UiData {
                 };
                 meta.consume();
             }
-            UiEvent::ShowFxUnitMenu(bus, pos, slot, x, y) => {
+            FxRackEvent::ShowFxUnitMenu(bus, pos, slot, x, y) => {
                 cx.emit(UiKitEvent::HideTooltip);
                 self.mod_menu.visible = false;
                 self.fx_menu = FxOverlayMenuState {
@@ -847,7 +840,7 @@ impl Model for UiData {
                 };
                 meta.consume();
             }
-            UiEvent::ShowFxLaneMenu(bus, x, y) => {
+            FxRackEvent::ShowFxLaneMenu(bus, x, y) => {
                 cx.emit(UiKitEvent::HideTooltip);
                 self.mod_menu.visible = false;
                 self.fx_menu = FxOverlayMenuState {
@@ -858,7 +851,7 @@ impl Model for UiData {
                 };
                 meta.consume();
             }
-            UiEvent::HideFxOverlayMenu => {
+            FxRackEvent::HideFxOverlayMenu => {
                 self.fx_menu.kind = FxOverlayMenuKind::None;
                 meta.consume();
             }
@@ -989,14 +982,14 @@ fn build_center_wing(
     .height(Stretch(1.0));
 }
 
-fn build_right_wing(
-    cx: &mut Context,
-    params: Arc<JishynPluginParams>,
-    gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
-) {
+fn build_right_wing(cx: &mut Context, gui_context: Arc<dyn GuiContext>, mod_ui: Arc<ModUiState>) {
     VStack::new(cx, move |cx| {
-        build_three_lane_fx_rack(cx, params, gui_context, mod_ui);
+        build_fx_rack_wing(
+            cx,
+            gui_context,
+            Arc::new(JishynFxRackHost(mod_ui)),
+            FxRackLayoutMode::ThreeLane,
+        );
     })
     .width(Pixels(tokens::RIGHT_WING_W))
     .height(Stretch(1.0));
@@ -1149,7 +1142,6 @@ fn build_jishyn_ui_inner(
     let gui_ctx_for_ui = gui_context;
     let params_menu = params_for_ui.clone();
     let gui_ctx_menu = gui_ctx_for_ui.clone();
-    let params_fx_menu = params_for_ui.clone();
     let gui_ctx_fx_menu = gui_ctx_for_ui.clone();
     let mod_ui_for_ui = mod_ui.clone();
     let mod_ui_fx_menu = mod_ui.clone();
@@ -1172,7 +1164,7 @@ fn build_jishyn_ui_inner(
                         cx.emit(UiEvent::ModValChanged);
                         cx.needs_redraw();
                     }
-                    cx.emit(UiEvent::HideFxOverlayMenu);
+                    cx.emit(FxRackEvent::HideFxOverlayMenu);
                     cx.emit(UiEvent::HideModContextMenu);
                     meta.consume();
                 }
@@ -1218,7 +1210,7 @@ fn build_jishyn_ui_inner(
                                 gui_c.clone(),
                                 mod_ui_c.clone(),
                             );
-                            build_right_wing(cx, params_c, gui_c, mod_ui_c);
+                            build_right_wing(cx, gui_c, mod_ui_c);
                         })
                         .col_between(Pixels(tokens::SPACE_MD))
                         .width(Stretch(1.0))
@@ -1244,7 +1236,11 @@ fn build_jishyn_ui_inner(
         jishyn_ui::build_tooltip_overlay(cx, BASE_WIDTH as f32, BASE_HEIGHT as f32);
 
         build_mod_context_menu_overlay(cx, mod_ui.clone(), params_menu, gui_ctx_menu);
-        build_fx_overlay_menu(cx, mod_ui_fx_menu, params_fx_menu, gui_ctx_fx_menu);
+        build_fx_overlay_menu(
+            cx,
+            Arc::new(JishynFxRackHost(mod_ui_fx_menu)),
+            gui_ctx_fx_menu,
+        );
         FxDragOverlay::new(cx, fx_drag_overlay_state);
         mod_drag_overlay::ModDragOverlay::new(cx, mod_ui);
     })
