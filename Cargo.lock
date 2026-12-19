@@ -4016,15 +4016,11 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "shynkick"
 version = "0.4.1"
 dependencies = [
- "arc-swap",
  "assert_no_alloc",
  "jishyn-dsp",
  "jishyn-ui",
  "nih_plug",
  "nih_plug_vizia",
- "rfd",
- "serde",
- "serde_json",
 ]
 
 [[package]]

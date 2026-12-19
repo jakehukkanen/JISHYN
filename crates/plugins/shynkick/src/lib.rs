@@ -84,8 +84,10 @@ impl ShynkickPlugin {
     }
 
     fn trigger(&mut self, note: u8, velocity: f32) {
-        self.engine
-            .trigger(note, velocity, &self.params.mseg_bank.reader.snapshot());
+        // A host can start rendering on a thread that never ran reset(). Only the
+        // ArcSwap snapshot needs permission to initialize thread-local bookkeeping.
+        let bank = nih_plug::util::permit_alloc(|| self.params.mseg_bank.reader.snapshot());
+        self.engine.trigger(note, velocity, &bank);
     }
 
     fn render(&mut self, tempo: f32, delay: usize) -> [f32; 2] {
@@ -100,9 +102,9 @@ impl ShynkickPlugin {
         }
         let [a, b, c, direct] = buses;
         let (l, r) = self.rack.process_buses_sample(
-            c.into(),
-            b.into(),
             a.into(),
+            b.into(),
+            c.into(),
             &self.fx,
             &[0.; NUM_MOD_DESTS],
             tempo,
@@ -201,7 +203,6 @@ impl Plugin for ShynkickPlugin {
         self.rack.reset();
         self.direct.fill([0.; 2]);
         self.gain = util::db_to_gain(self.params.out_gain.value());
-        let _ = self.params.mseg_bank.reader.snapshot();
     }
     fn process(
         &mut self,

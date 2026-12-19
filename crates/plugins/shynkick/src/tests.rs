@@ -1,5 +1,5 @@
 use super::*;
-use jishyn_dsp::{FxBusTopology::*, LayerKind::*};
+use jishyn_dsp::LayerKind::*;
 use std::cell::Cell;
 
 #[test]
@@ -54,40 +54,52 @@ fn loop_boundaries() {
 }
 
 #[test]
-fn lane_routes() {
-    let mut p = ShynkickPlugin::default();
-    p.refresh();
-    // Mute one downstream bus at a time to identify the path from each source.
-    for (topology, b_to_a, c_to_b, c_to_a) in [
-        (Parallel, false, false, false),
-        (Serial, false, true, false),
-        (SerialAll, true, true, true),
-        (ABToC, true, false, true),
-        (AToC, false, false, true),
-        (BToC, true, false, false),
-    ] {
-        p.fx.topology = topology;
-        for (source, mute, blocked) in [
-            (0, 1, c_to_b),
-            (0, 2, c_to_a),
-            (1, 2, b_to_a),
-            (2, 0, false),
+fn sampler_ranges_match_dsp() {
+    for layer in ShynkickParams::default().layers() {
+        for (param, min, max) in [
+            (&layer.smp_fi, 0., 20.),
+            (&layer.smp_fo, 0., 50.),
+            (&layer.smp_hp, 20., 2000.),
+            (&layer.smp_lp, 1000., 20000.),
         ] {
-            p.rack.reset();
-            p.fx.buses[mute].muted = true;
-            let mut x = [(0., 0.); 3];
-            x[source] = (0.25, 0.25);
-            let out = p.rack.process_buses_sample(
-                x[0],
-                x[1],
-                x[2],
-                &p.fx,
-                &[0.; NUM_MOD_DESTS],
-                120.,
-                None,
-            );
-            assert_eq!(out.0 == 0., blocked, "{topology:?} {source} {mute}");
-            p.fx.buses[mute].muted = false;
+            assert_eq!(param.preview_plain(0.), min);
+            assert_eq!(param.preview_plain(1.), max);
+        }
+    }
+}
+
+#[test]
+fn lane_routes() {
+    use jishyn_ui::fx_rack::params::FxBusTopologyParam::*;
+    use params::LayerBusDestParam::{BusA, BusB, BusC};
+    let mut p = ShynkickPlugin::default();
+    // Exercise both parameter mapping and audio inputs through the plugin.
+    for (topology, a_to_b, a_to_c, b_to_c) in [
+        (Parallel, false, false, false),
+        (Serial, true, false, false),
+        (SerialAll, true, true, true),
+        (ABToC, false, true, true),
+        (AToC, false, true, false),
+        (BToC, false, false, true),
+    ] {
+        for (source, mute, blocked) in [
+            (BusA, BusB, a_to_b),
+            (BusA, BusC, a_to_c),
+            (BusB, BusC, b_to_c),
+            (BusC, BusA, false),
+        ] {
+            let params = Arc::get_mut(&mut p.params).unwrap();
+            params.l0.bus = EnumParam::new("Bus", source);
+            let routing = &mut params.routing;
+            routing.fx_topo = EnumParam::new("Routing", topology);
+            routing.bus_a.muted = BoolParam::new("Mute", mute == BusA);
+            routing.bus_b.muted = BoolParam::new("Mute", mute == BusB);
+            routing.bus_c.muted = BoolParam::new("Mute", mute == BusC);
+            p.refresh();
+            p.reset();
+            p.trigger(36, 1.);
+            let audible = (0..128).any(|_| p.render(120., 0)[0].abs() > 1e-5);
+            assert_eq!(audible, !blocked, "{topology:?} {source:?} {mute:?}");
         }
     }
 }
@@ -196,7 +208,13 @@ fn headless_process_and_pdc() {
             }
         }
     };
-    render(&mut plugin, &mut host, true);
+    // Hosts may initialize on a control thread and render the first note elsewhere.
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| render(&mut plugin, &mut host, true))
+            .join()
+            .unwrap();
+    });
     assert_eq!(host.latency.take(), None);
     // Simulate a host replacing the parameter bank with a zero-offset patch.
     plugin.params = Default::default();

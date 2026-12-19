@@ -229,12 +229,12 @@ impl LayerPluginParams {
             humanize: float("Humanize", 0., 0., 1.),
             smp_start: float("Start", 0., 0., 1.),
             smp_end: float("End", 1., 0., 1.),
-            smp_fi: float("Fade in", 0., 0., 500.),
-            smp_fo: float("Fade out", 0., 0., 500.),
+            smp_fi: float("Fade in", 0., 0., 20.),
+            smp_fo: float("Fade out", 0., 0., 50.),
             smp_off: float("Offset ms", 0., -50., 100.),
             smp_inv: BoolParam::new("Invert", false),
-            smp_hp: float("High pass", 20., 20., 20000.),
-            smp_lp: float("Low pass", 20000., 20., 20000.),
+            smp_hp: float("High pass", 20., 20., 2000.),
+            smp_lp: float("Low pass", 20000., 1000., 20000.),
             smp_tilt: float("Tilt", 0., -12., 12.),
             flt_mode: EnumParam::new("Filter", DrumFilterModeParam::Bypass),
             flt_res: float("Resonance", 0., 0., 1.),
@@ -321,9 +321,8 @@ impl Default for LaneRoutingParams {
     }
 }
 impl LaneRoutingParams {
-    /// Rack edges run forward, so physical lanes 0,1,2 correspond to C,B,A.
     pub fn rack_order(&self) -> [&FxBusPluginParams; 3] {
-        [&self.bus_c, &self.bus_b, &self.bus_a]
+        [&self.bus_a, &self.bus_b, &self.bus_c]
     }
 }
 #[derive(Params)]
