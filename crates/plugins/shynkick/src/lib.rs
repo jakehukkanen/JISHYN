@@ -18,6 +18,9 @@ use worker::FxProvisionWorker;
 const ALIGN_FRAMES: usize = 8192;
 
 pub struct ShynkickPlugin {
+    reference: Arc<worker::ReferenceSession>,
+    offline: bool,
+    playback: jishyn_dsp::ReferenceAuditionState,
     worker: Option<FxProvisionWorker>,
     params: Arc<ShynkickParams>,
     engine: ShynkickEngine,
@@ -38,6 +41,9 @@ pub struct ShynkickPlugin {
 impl Default for ShynkickPlugin {
     fn default() -> Self {
         Self {
+            reference: Default::default(),
+            offline: false,
+            playback: Default::default(),
             worker: None,
             params: Default::default(),
             engine: Default::default(),
@@ -171,6 +177,8 @@ impl Plugin for ShynkickPlugin {
         ctx: &mut impl InitContext<Self>,
     ) -> bool {
         self.worker = None;
+        self.playback = Default::default();
+        self.offline = cfg.process_mode == ProcessMode::Offline;
         self.rate = cfg.sample_rate;
         self.params
             .rate
@@ -187,6 +195,8 @@ impl Plugin for ShynkickPlugin {
             self.rack.swap_queue(),
             self.engine.sample_queue(),
             self.rack.convolution_bank(),
+            self.reference.clone(),
+            self.playback.queue(),
         )
         .ok();
         self.reset();
@@ -194,6 +204,7 @@ impl Plugin for ShynkickPlugin {
     }
     fn reset(&mut self) {
         self.engine.set_sample_rate(self.rate * self.factor as f32);
+        self.playback.begin_block(false, false);
         self.rack.reset();
         self.direct.fill([0.; 2]);
         self.gain = util::db_to_gain(self.params.out_gain.value());
@@ -211,6 +222,11 @@ impl Plugin for ShynkickPlugin {
         {
             ctx.set_latency_samples(latency);
         }
+        let ab = self.reference.audition.load(Ordering::Acquire);
+        // Fail closed when disarmed, including hosts without a transport.
+        let blocked = !ab || self.offline || ctx.transport().playing;
+        self.playback.begin_block(blocked, ab);
+        let reference_gain = self.reference.gain();
         let mode = self.params.loop_mode.value();
         let (tempo, start) = if active || mode != LoopPreviewParam::Off {
             let t = ctx.transport();
@@ -227,9 +243,15 @@ impl Plugin for ShynkickPlugin {
         let smoothing = 1. - (-200. / self.rate).exp();
         let mut next = ctx.next_event();
         for (i, mut frame) in buffer.iter_samples().enumerate() {
-            if (i == 0 && self.audition.swap(false, Ordering::AcqRel))
-                || start.is_some_and(|b| loop_hit(mode, b + i as f64 * step, step))
-            {
+            if i == 0 && self.audition.swap(false, Ordering::AcqRel) {
+                if !ab {
+                    self.trigger(root, 1.);
+                } else if !blocked {
+                    self.playback
+                        .trigger(self.reference.offset(), reference_gain);
+                }
+            }
+            if start.is_some_and(|b| loop_hit(mode, b + i as f64 * step, step)) {
                 self.trigger(root, 1.);
             }
             while let Some(event) = next {
@@ -246,10 +268,16 @@ impl Plugin for ShynkickPlugin {
             self.gain += (gain - self.gain) * smoothing;
             let [l, r] = self.render(tempo as f32, delay as usize);
             if self.wave_frame < self.wave_len {
-                self.wave
-                    .push(self.wave_frame, self.wave_len, (l + r) * 0.5);
+                self.wave.push(self.wave_frame, self.wave_len, [l, r]);
                 self.wave_frame += 1;
             }
+            // Bypass the rack to keep reference tails out of subsequent host playback.
+            let [l, r] = if self.playback.active() {
+                self.playback
+                    .process_sample(blocked, reference_gain, smoothing)
+            } else {
+                [l, r]
+            };
             *frame.get_mut(0).unwrap() = l;
             *frame.get_mut(1).unwrap() = r;
         }

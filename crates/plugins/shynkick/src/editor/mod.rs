@@ -2,7 +2,10 @@ mod fx_host;
 mod header;
 mod layer_tabs;
 pub(crate) mod mseg_canvas;
+mod ref_bar;
 mod source_strip;
+#[cfg(target_os = "linux")]
+mod x11_drop;
 use crate::params::*;
 use fx_host::ShynkickFxRackHost;
 use jishyn_dsp::shynkick::*;
@@ -29,6 +32,7 @@ struct ShynkickUiData {
     params: Arc<ShynkickParams>,
     gui: Arc<dyn GuiContext>,
     host: Arc<ShynkickFxRackHost>,
+    reference: Arc<crate::worker::ReferenceSession>,
     wave: Arc<mseg_canvas::Wave>,
     live: Arc<ShynkickTelemetry>,
     audition: Arc<AtomicBool>,
@@ -239,6 +243,7 @@ fn row(cx: &mut Context, build: impl FnOnce(&mut Context)) {
         .child_bottom(Stretch(1.));
 }
 pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
+    let reference = plugin.reference.clone();
     let wave = plugin.wave.clone();
     let host = Arc::new(ShynkickFxRackHost::new(plugin));
     let params = plugin.params.clone();
@@ -249,6 +254,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
         move |cx, gui, theme, scale| {
             jishyn_ui::shell::UiShellState::new(theme, scale).install(cx);
             Ui {
+                reference: reference.clone(),
                 wave: wave.clone(),
                 params: params.clone(),
                 gui: gui.clone(),
@@ -287,6 +293,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                             layer_tabs::build(cx);
                         });
                         mseg_canvas::controls(cx);
+                        ref_bar::build(cx);
                         mseg_canvas::build(cx);
                         Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
                             Binding::new(cx, Ui::focus, |cx, l| source_strip::build(cx, l.get(cx)));
@@ -317,4 +324,10 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
             .class("plugin-root");
         },
     )
+    .map(|editor| {
+        #[cfg(target_os = "linux")]
+        let editor =
+            Box::new(x11_drop::DropEditor(editor, plugin.reference.clone())) as Box<dyn Editor>;
+        editor
+    })
 }

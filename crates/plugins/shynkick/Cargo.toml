@@ -13,6 +13,7 @@ default = []
 ui-inspector = ["jishyn-ui/ui-inspector"]
 
 [dependencies]
+rfd = "0.15"
 jishyn-dsp = { path = "../../jishyn-dsp" }
 jishyn-ui = { path = "../../jishyn-ui" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs", "standalone"] }
@@ -20,3 +21,7 @@ nih_plug_vizia = { git = "https://github.com/robbert-vdh/nih-plug.git" }
 
 [dev-dependencies]
 assert_no_alloc = { git = "https://github.com/robbert-vdh/rust-assert-no-alloc.git", branch = "feature/nested-permit-forbid", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+url = "2"

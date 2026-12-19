@@ -245,15 +245,14 @@ impl SamplerState {
 const FREE: u8 = 0;
 const READY: u8 = 1;
 const RETIRED: u8 = 2;
-#[derive(Default)]
-struct Slot {
+struct Slot<T> {
     state: AtomicU8,
-    command: UnsafeCell<(usize, Option<Arc<LoadedSample>>)>,
+    command: UnsafeCell<(usize, Option<Arc<T>>)>,
 }
 // SAFETY: Only the mutex-serialized producer accesses FREE/RETIRED data.
 // The sole engine consumer accesses READY data. Release/acquire transitions
 // transfer exclusive ownership in both directions.
-unsafe impl Sync for Slot {}
+unsafe impl<T: Send + Sync> Sync for Slot<T> {}
 /// Live replacement retains the last strong reference until worker cleanup.
 ///
 /// ```rust,standalone_crate
@@ -284,19 +283,24 @@ unsafe impl Sync for Slot {}
 /// queue.drain_garbage();
 /// assert_eq!(weak.strong_count(),0);
 /// ```
-
-#[derive(Default)]
-pub struct SampleSwapQueue {
-    slots: [Slot; 16],
+pub struct SampleSwapQueue<T = LoadedSample> {
+    slots: [Slot<T>; 16],
     writer: Mutex<usize>,
 }
-impl SampleSwapQueue {
+impl<T> Default for SampleSwapQueue<T> {
+    fn default() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| Slot {
+                state: AtomicU8::new(FREE),
+                command: UnsafeCell::new((0, None)),
+            }),
+            writer: Mutex::new(0),
+        }
+    }
+}
+impl<T> SampleSwapQueue<T> {
     /// Background thread. A full ring or invalid layer returns ownership.
-    pub fn enqueue(
-        &self,
-        layer: usize,
-        sample: Option<Arc<LoadedSample>>,
-    ) -> Result<(), Option<Arc<LoadedSample>>> {
+    pub fn enqueue(&self, layer: usize, sample: Option<Arc<T>>) -> Result<(), Option<Arc<T>>> {
         let mut index = self.writer.lock().unwrap();
         let slot = &self.slots[*index];
         if layer >= SHYNKICK_MAX_LAYERS || slot.state.load(Ordering::Acquire) != FREE {
@@ -320,16 +324,23 @@ impl SampleSwapQueue {
     }
 }
 
-#[derive(Default)]
-pub(super) struct SampleReceiver {
-    queue: Arc<SampleSwapQueue>,
+pub(super) struct SampleReceiver<T = LoadedSample> {
+    queue: Arc<SampleSwapQueue<T>>,
     index: usize,
 }
-impl SampleReceiver {
-    pub fn queue(&self) -> Arc<SampleSwapQueue> {
+impl<T> Default for SampleReceiver<T> {
+    fn default() -> Self {
+        Self {
+            queue: Arc::default(),
+            index: 0,
+        }
+    }
+}
+impl<T> SampleReceiver<T> {
+    pub fn queue(&self) -> Arc<SampleSwapQueue<T>> {
         self.queue.clone()
     }
-    pub fn install(&mut self, mut swap: impl FnMut(usize, &mut Option<Arc<LoadedSample>>)) {
+    pub fn install(&mut self, mut swap: impl FnMut(usize, &mut Option<Arc<T>>)) {
         for _ in 0..self.queue.slots.len() {
             let slot = &self.queue.slots[self.index];
             if slot.state.load(Ordering::Acquire) != READY {

@@ -9,6 +9,7 @@ pub(crate) struct Wave {
     samples: Vec<AtomicU32>,
     end: AtomicUsize,
     step_ms: AtomicU32,
+    stereo_peak: AtomicU32,
 }
 impl Wave {
     pub(crate) fn new() -> Self {
@@ -22,9 +23,18 @@ impl Wave {
             (len / frames.clamp(1, POINTS) as f32).to_bits(),
             Ordering::Relaxed,
         );
+        self.stereo_peak.store(0, Ordering::Relaxed);
         self.end.store(0, Ordering::Release);
     }
-    pub(crate) fn push(&self, i: usize, total: usize, value: f32) {
+    pub(super) fn peak(&self) -> f32 {
+        f32::from_bits(self.stereo_peak.load(Ordering::Relaxed))
+    }
+    pub(crate) fn push(&self, i: usize, total: usize, [l, r]: [f32; 2]) {
+        let peak = l.abs().max(r.abs());
+        if peak > self.peak() {
+            self.stereo_peak.store(peak.to_bits(), Ordering::Relaxed);
+        }
+        let value = (l + r) * 0.5;
         let j = i * POINTS.min(total) / total;
         let sample = &self.samples[j];
         if j >= self.end.load(Ordering::Relaxed)
@@ -34,7 +44,7 @@ impl Wave {
             self.end.store(j + 1, Ordering::Release);
         }
     }
-    fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+    pub(super) fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
         let n = self.end.load(Ordering::Acquire);
         let step = f32::from_bits(self.step_ms.load(Ordering::Relaxed));
         self.samples[..n]
@@ -241,7 +251,8 @@ pub fn build(cx: &mut Context) {
         drag: None,
     }
     .build(cx, |_| {})
-    .height(Pixels(SHYNKICK_MSEG_H));
+    .on_drop(ref_bar::drop_file)
+    .height(Pixels(SHYNKICK_MSEG_H - CONTROL_H - SPACE_SM));
     row(cx, |cx| {
         bold_label(
             cx,
@@ -400,10 +411,56 @@ impl View for FrameSyncView {
             text(c, b.x + 4. * d, y + 3. * d, label(g.k, v));
         }
         stroke(c, &grid, &pal.scope_grid, 200, 1.);
+        #[cfg(target_os = "linux")]
+        {
+            let top = b.y - (CONTROL_H + SPACE_SM + SPACE_LG) * d;
+            *ui.reference.drop_bounds.lock().unwrap() =
+                [b.x as i32, top as i32, b.w as i32, (b.y + b.h - top) as i32];
+        }
+        let mode = ui.reference.mode.load(Ordering::Relaxed);
+        let reference = ui.reference.loaded();
+        let split = mode == 1 && reference.is_some();
+        let amplitude = if split { 0.225 } else { 0.45 };
+        if let Some(r) = reference.filter(|_| mode != 2) {
+            let offset = ui.reference.offset();
+            let gain = ui.reference.gain();
+            let mut path = vg::Path::new();
+            let mut started = false;
+            let step = r.sample.samples_l.len() as f32 * 1000.
+                / (r.sample.sample_rate * r.waveform_bins.len() as f32);
+            for (i, &v) in r.waveform_bins.iter().enumerate() {
+                let t = i as f32 * step + offset;
+                if !(0. ..=g.len).contains(&t) {
+                    continue;
+                }
+                let center = if split { 0.25 } else { 0.5 };
+                let y = g.y + g.h * (center - amplitude * (v * gain).clamp(-1., 1.));
+                if started {
+                    path.line_to(g.x(t), y);
+                } else {
+                    path.move_to(g.x(t), y);
+                    started = true;
+                }
+            }
+            stroke(c, &path, &pal.accent_gold, 150, 1.);
+            if g.k == 0 && ui.reference.trace.load(Ordering::Relaxed) {
+                let mut dots = vg::Path::new();
+                for &(t, hz) in &r.pitch_trace {
+                    if (0. ..=g.len).contains(&(t + offset)) {
+                        dots.circle(g.x(t + offset), g.y(hz), 1.4 * d);
+                    }
+                }
+                c.fill_path(
+                    &dots,
+                    &vg::Paint::color(theme::vg_color(&pal.accent_gold, 165)),
+                );
+            }
+        }
         let mut wave = vg::Path::new();
-        wave.move_to(g.x, g.y + g.h * 0.5);
+        let center = if split { 0.75 } else { 0.5 };
+        wave.move_to(g.x, g.y + g.h * center);
         for (t, v) in ui.wave.points().take_while(|(t, _)| *t <= g.len) {
-            wave.line_to(g.x(t), g.y + g.h * (0.5 - 0.45 * v.clamp(-1., 1.)));
+            wave.line_to(g.x(t), g.y + g.h * (center - amplitude * v.clamp(-1., 1.)));
         }
         stroke(c, &wave, &pal.accent_secondary, 130, 1.);
         let mut bank = p.mseg_bank.reader.snapshot();
@@ -496,12 +553,13 @@ fn waveform_tracks_transient_and_discards_previous_hit() {
     let wave = Wave::new();
     wave.reset(420., 20160);
     for i in 0..20160 {
-        wave.push(i, 20160, if i == 96 { -0.9 } else { 0.1 });
+        wave.push(i, 20160, [if i == 96 { -0.9 } else { 0.1 }; 2]);
     }
     assert!((wave.target() - 2.).abs() < 0.21);
     wave.reset(20., 960);
-    wave.push(0, 960, 0.);
-    wave.push(1, 960, 0.5);
+    wave.push(0, 960, [0.8, -0.8]);
+    wave.push(1, 960, [0.5; 2]);
+    assert_eq!(wave.peak(), 0.8);
     assert_eq!(wave.points().count(), 2);
     assert!((wave.target() - 20. / 960.).abs() < 0.0001);
 }

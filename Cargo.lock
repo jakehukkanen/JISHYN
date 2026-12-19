@@ -4021,6 +4021,9 @@ dependencies = [
  "jishyn-ui",
  "nih_plug",
  "nih_plug_vizia",
+ "rfd",
+ "url",
+ "x11rb 0.13.2",
 ]
 
 [[package]]

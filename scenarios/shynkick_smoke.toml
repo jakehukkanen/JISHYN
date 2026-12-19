@@ -12,7 +12,7 @@ scale = 1.0
 
 [[steps]]
 action = "step"
-ms = 350.0
+ms = 900.0
 realtime_pacing = true
 
 [[steps]]
@@ -31,6 +31,71 @@ id = "shynkick_idle"
 [[steps]]
 action = "assert_not_blank"
 screenshot_id = "shynkick_idle"
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:ref_bar"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:test_ir.wav[0]"
+expect_visible = true
+
+# Test the transport guard before any synth output enters the audio history.
+[[steps]]
+action = "ui_click"
+selector = "text:REF A/B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+playing = true
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:AUDITION[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+playing = true
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:AUDITION[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+playing = false
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "ui_click"
+selector = "text:REF A/B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+playing = true
+realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
@@ -52,6 +117,115 @@ action = "step"
 ms = 500.0
 realtime_pacing = true
 
+
+[[steps]]
+action = "ui_click"
+selector = "text:Pitch Trace[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Overlay[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "ref_Overlay"
+
+[[steps]]
+action = "ui_click"
+selector = "text:Split[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "ref_Split"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "ref_Overlay"
+after_id = "ref_Split"
+region = { x = 110, y = 195, width = 620, height = 190 }
+min_changed_pixels = 500
+
+[[steps]]
+action = "ui_click"
+selector = "text:Match[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:REF A/B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:AUDITION[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+playing = false
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "ui_click"
+selector = "text:REF A/B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Overlay[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
 
 [[steps]]
 action = "send_note"

@@ -21,7 +21,7 @@ pub mod oscillator;
 pub mod oversample;
 pub mod serde_lenient;
 pub mod shynkick;
-// Includes sampler playback, latency calculation and offline sample library tools.
+// Includes reference analysis, audition, sampler playback, latency calculation and offline sample library tools.
 pub use shynkick::*;
 pub mod voice;
 pub mod waveshaper;
