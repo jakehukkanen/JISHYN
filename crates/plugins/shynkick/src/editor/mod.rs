@@ -7,6 +7,7 @@ use crate::params::*;
 use fx_host::ShynkickFxRackHost;
 use jishyn_dsp::shynkick::*;
 use jishyn_ui::{
+    UiKitEvent,
     controls::*,
     fx_rack::{
         self, FxRackEvent, FxRackLayoutMode,
@@ -33,6 +34,8 @@ struct ShynkickUiData {
     audition: Arc<AtomicBool>,
     layer_tabs_rev: u64,
     mseg_val_rev: u64,
+    fx_ui_rev: u64,
+    fx_val_rev: u64,
     fx_menu: FxOverlayMenuState,
     focus: usize,
     curve: usize,
@@ -74,6 +77,18 @@ fn set<P: Param>(gui: &dyn GuiContext, p: &P, value: P::Plain) {
 }
 impl Model for Ui {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|kit_event, meta| match kit_event {
+            UiKitEvent::ModUiChanged => {
+                self.fx_ui_rev = self.fx_ui_rev.wrapping_add(1);
+                self.fx_val_rev = self.fx_val_rev.wrapping_add(1);
+                meta.consume();
+            }
+            UiKitEvent::ModValChanged => {
+                self.fx_val_rev = self.fx_val_rev.wrapping_add(1);
+                meta.consume();
+            }
+            _ => {}
+        });
         event.map(|a: &Action, meta| {
             meta.consume();
             let layers = self.params.layers();
@@ -173,6 +188,8 @@ impl Model for Ui {
                         s,
                         Option::None,
                     );
+                    self.fx_val_rev = self.fx_val_rev.wrapping_add(1);
+                    meta.consume();
                     return;
                 }
                 FxRackEvent::SetConvIr(b, s, ref path) => {
@@ -183,6 +200,8 @@ impl Model for Ui {
                         s,
                         Some(path),
                     );
+                    self.fx_val_rev = self.fx_val_rev.wrapping_add(1);
+                    meta.consume();
                     return;
                 }
                 _ => return,
@@ -238,6 +257,8 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 audition: audition.clone(),
                 layer_tabs_rev: 0,
                 mseg_val_rev: 0,
+                fx_ui_rev: 0,
+                fx_val_rev: 0,
                 fx_menu: Default::default(),
                 focus: 0,
                 curve: 0,
@@ -264,8 +285,10 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                         header::top(cx);
                         Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
                             layer_tabs::build(cx);
-                            mseg_canvas::controls(cx);
-                            mseg_canvas::build(cx);
+                        });
+                        mseg_canvas::controls(cx);
+                        mseg_canvas::build(cx);
+                        Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
                             Binding::new(cx, Ui::focus, |cx, l| source_strip::build(cx, l.get(cx)));
                         });
                         header::footer(cx);

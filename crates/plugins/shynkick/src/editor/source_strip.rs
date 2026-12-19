@@ -71,7 +71,7 @@ pub fn build(cx: &mut Context, i: usize) {
                 LayerKindParam::Osc => {
                     mseg_canvas::phase(cx, i);
                     knob!(harm, "Harm", false);
-                    knob!(harm_tilt, "Tilt", false);
+                    knob!(harm_tilt, "Tilt", true);
                     knob!(fm_ratio, "Ratio", false);
                     knob!(fm_idx, "Index", false);
                 }

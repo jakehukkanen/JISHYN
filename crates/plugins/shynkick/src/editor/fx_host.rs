@@ -45,13 +45,13 @@ impl FxRackParams for ShynkickParams {
         ShynkickUiData::params
     }
     fn mod_ui_rev_lens() -> impl Lens<Target = u64> + Clone {
-        ShynkickUiData::layer_tabs_rev
+        ShynkickUiData::fx_ui_rev
     }
     fn mod_val_rev_lens() -> impl Lens<Target = u64> + Clone {
-        ShynkickUiData::mseg_val_rev
+        ShynkickUiData::fx_val_rev
     }
     fn impulses_dir_rev_lens() -> impl Lens<Target = u64> + Clone {
-        ShynkickUiData::layer_tabs_rev
+        ShynkickUiData::fx_ui_rev
     }
     fn fx_menu_lens() -> impl Lens<Target = FxOverlayMenuState> + Clone {
         ShynkickUiData::fx_menu
