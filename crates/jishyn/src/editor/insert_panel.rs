@@ -155,9 +155,12 @@ pub(super) fn build_insert_card(
             let m_drv = mod_ui.clone();
             let p_mix = params.clone();
             move |cx| {
-                Binding::new(cx, UiData::mod_ui_rev, move |cx, _| {
-                    let is_fs = p_drv.routing.inserts[slot_idx].mode.value()
-                        == InsertModeParam::FreqShifter;
+                let p_fs = p_drv.clone();
+                let is_freq_shifter = UiData::mod_ui_rev.map(move |_| {
+                    p_fs.routing.inserts[slot_idx].mode.value() == InsertModeParam::FreqShifter
+                });
+                Binding::new(cx, is_freq_shifter, move |cx, is_fs_lens| {
+                    let is_fs = is_fs_lens.get(cx);
                     let title = if is_fs { "FREQ" } else { "DRIVE" };
                     let p_drv_fmt = p_drv.clone();
                     let p_drv_en = p_drv.clone();
