@@ -69,16 +69,24 @@ pub(super) fn build(cx: &mut Context) {
         Button::new(
             cx,
             |cx| {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Reference WAV", &["wav", "WAV"])
-                    .pick_file()
-                {
-                    Ui::reference.get(cx).request(Some(path));
+                let reference = Ui::reference.get(cx);
+                if reference.picking.swap(true, Ordering::AcqRel) {
+                    return;
                 }
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Reference WAV", &["wav", "WAV"])
+                        .pick_file()
+                    {
+                        reference.request(Some(path));
+                    }
+                    reference.picking.store(false, Ordering::Release);
+                });
             },
             |cx| bold_label(cx, Ui::reference.map(|r| r.label()), "tab-btn-label"),
         )
         .class("tab-btn")
+        .checked(Ui::reference.map(|r| r.drop_hover.load(Ordering::Acquire)))
         .height(Pixels(CONTROL_H))
         .width(Stretch(1.));
         build_segmented_tab_bar(
@@ -114,9 +122,11 @@ pub(super) fn build(cx: &mut Context) {
                                 format!("OFF {v:+.1} ms")
                             }
                         }),
-                        "tab-btn-label",
+                        "knob-readout-text",
                     )
-                    .height(Pixels(CONTROL_H))
+                    .width(Stretch(1.))
+                    .child_space(Stretch(1.))
+                    .height(Stretch(1.))
                     .hoverable(false);
                 })
                 .class("knob-readout-box")

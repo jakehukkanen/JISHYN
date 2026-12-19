@@ -17,45 +17,85 @@ pub fn build(cx: &mut Context, i: usize) {
             mini(cx, "ROUTE");
             build_segmented_tab_bar(
                 cx,
-                &[0, 1, 2, 3],
-                Ui::params
-                    .map(move |p| routing_tab::destination(p.layers()[i].bus.value().to_index())),
-                |n| ["A", "B", "C", "D"][n],
-                move |cx, n| {
+                &routing_tab::DESTINATIONS,
+                Ui::params.map(move |p| p.layers()[i].bus.value()),
+                routing_tab::destination_label,
+                move |cx, dest| {
                     set(
                         Ui::gui.get(cx).as_ref(),
                         &Ui::params.get(cx).layers()[i].bus,
-                        LayerBusDestParam::from_index(routing_tab::destination(n)),
+                        dest,
                     )
                 },
             )
-            .width(Pixels(120.))
+            .width(Pixels(CONTROL_H * 6.))
             .height(Pixels(CONTROL_H));
-            macro_rules! pill {
-                ($field:ident,$label:literal,$steps:literal) => {
-                    build_inline_pill_cell(
+            macro_rules! led {
+                ($field:ident, $label:literal) => {
+                    LedToggleSwitch::new(
                         cx,
                         Ui::params,
                         move |p| &p.layers()[i].$field,
                         $label,
-                        $steps,
-                        1.,
-                    );
+                        $label,
+                    )
+                    .width(Pixels(CONTROL_H * 3.2))
+                    .height(Pixels(CONTROL_H));
                 };
             }
-            pill!(solo, "SOLO", 2);
-            pill!(pitch_en, "PITCH", 2);
-            pill!(flt_mode, "FILTER", 7);
+            macro_rules! menu {
+                ($field:ident, $label:literal, $ty:ident, $($v:ident),+) => {
+                    mini(cx, $label);
+                    build_enum_dropdown(
+                        cx, Ui::params, Ui::params.get(cx), Ui::gui.get(cx),
+                        move |p| &p.layers()[i].$field,
+                        &[$((stringify!($v), $ty::$v)),+],
+                    )
+                    .width(Pixels(CONTROL_H * 4.))
+                    .height(Pixels(CONTROL_H));
+                };
+            }
+            led!(pitch_en, "PITCH");
+            menu!(
+                flt_mode,
+                "FILTER",
+                DrumFilterModeParam,
+                Bypass,
+                LP12,
+                LP24,
+                HP12,
+                HP24,
+                BP12,
+                Notch
+            );
             match kind {
                 LayerKindParam::Osc => {
-                    pill!(osc_mode, "MODE", 5);
+                    menu!(
+                        osc_mode,
+                        "MODE",
+                        OscModeParam,
+                        Sine,
+                        Harmonic,
+                        Triangle,
+                        Saw,
+                        FmPair
+                    );
                 }
                 LayerKindParam::NoiseClap => {
-                    pill!(nc_mode, "MODE", 2);
-                    pill!(noise_col, "COLOR", 5);
+                    menu!(nc_mode, "MODE", NoiseClapModeParam, Noise, Clap);
+                    menu!(
+                        noise_col,
+                        "COLOR",
+                        NoiseColorParam,
+                        White,
+                        Pink,
+                        Brown,
+                        Velvet,
+                        Crackle
+                    );
                 }
                 LayerKindParam::Sampler => {
-                    pill!(smp_inv, "INVERT", 2);
+                    led!(smp_inv, "INVERT");
                     ArrowButton::new(cx, |cx| sample_browser::step(cx, -1), ArrowDir::Left)
                         .size(Pixels(CONTROL_H));
                     button(cx, "BROWSE", CONTROL_H * 3.5, |cx| cx.emit(Action::Browser));

@@ -25,6 +25,8 @@ struct Workspace {
 /// Editor and loader share the workspace. Audio only reads the atomics.
 #[derive(Default)]
 pub struct ReferenceSession {
+    pub drop_hover: AtomicBool,
+    pub picking: AtomicBool,
     workspace: Mutex<Workspace>,
     pub audition: AtomicBool,
     pub mode: AtomicUsize,
@@ -57,7 +59,7 @@ impl ReferenceSession {
         if w.path.is_some() {
             "Loading…".into()
         } else {
-            "Drop Ref WAV".into()
+            "DROP REF WAV".into()
         }
     }
     pub fn gain(&self) -> f32 {
@@ -68,7 +70,10 @@ impl ReferenceSession {
     }
 }
 pub struct Library {
-    pub compare: Mutex<Option<crate::presets::Compare>>,
+    pub baseline: Mutex<Option<crate::presets::ShynkickPreset>>,
+    pub pending: Mutex<Option<(bool, crate::presets::ShynkickPreset)>>,
+    pub dialog_open: AtomicBool,
+    pub dialog_rev: AtomicUsize,
     pub config: Mutex<ShynkickConfig>,
     pub index: Mutex<Option<Arc<SampleLibraryIndex>>>,
     pub status: Mutex<String>,
@@ -83,7 +88,10 @@ impl Library {
     pub fn new(config: ShynkickConfig) -> Self {
         Self {
             config: Mutex::new(config),
-            compare: Default::default(),
+            baseline: Default::default(),
+            pending: Default::default(),
+            dialog_open: Default::default(),
+            dialog_rev: Default::default(),
             index: Default::default(),
             status: Mutex::new("Scanning...".into()),
             scan: AtomicBool::new(true),

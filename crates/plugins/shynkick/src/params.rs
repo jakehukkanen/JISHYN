@@ -130,8 +130,86 @@ impl From<DrumFilterModeParam> for DrumFilterMode {
         }
     }
 }
-fn float(name: &str, value: f32, min: f32, max: f32) -> FloatParam {
+#[derive(Clone, Copy)]
+enum Unit {
+    Db,
+    Pan,
+    Percent,
+    Tilt,
+    Degrees,
+    Semitones,
+    Cents,
+    Ratio,
+    Index,
+    Ms,
+    Fade,
+    Offset,
+    Hz,
+}
+pub(crate) fn frequency(v: f32) -> String {
+    if v < 1000. {
+        format!("{v:.0} Hz")
+    } else if v < 10000. {
+        format!("{:.2} kHz", v / 1000.)
+    } else {
+        format!("{:.1} kHz", v / 1000.)
+    }
+}
+impl Unit {
+    fn format(self, v: f32) -> String {
+        use Unit::*;
+        match self {
+            Db => format!("{v:+.1} dB"),
+            Pan if v.abs() < 0.005 => "C".into(),
+            Pan => format!(
+                "{}{}",
+                (v.abs() * 100.).round(),
+                if v < 0. { "L" } else { "R" }
+            ),
+            Percent => format!("{:.0}%", 100. * v),
+            Tilt => format!("{:+.0}%", 100. * v),
+            Degrees => format!("{v:.0}°"),
+            Semitones => format!("{v:+.0} st"),
+            Cents => format!("{v:+.0} ct"),
+            Ratio => format!("{v:.2}"),
+            Index => format!("{v:.1}"),
+            Ms if v >= 10. => format!("{v:.0} ms"),
+            Ms | Fade => format!("{v:.1} ms"),
+            Offset => format!("{v:+.1} ms"),
+            Hz => frequency(v),
+        }
+    }
+    fn parse(self, s: &str) -> Option<f32> {
+        use Unit::*;
+        let s = s.trim().to_ascii_lowercase();
+        let (suffix, factor) = match self {
+            Pan if s == "c" => return Some(0.),
+            Pan if s.ends_with('l') => ("l", -0.01),
+            Pan => ("r", 0.01),
+            Percent | Tilt => ("%", 0.01),
+            Db => ("db", 1.),
+            Degrees => ("°", 1.),
+            Semitones => ("st", 1.),
+            Cents => ("ct", 1.),
+            Ms | Fade | Offset => ("ms", 1.),
+            Hz if s.ends_with("khz") => ("khz", 1000.),
+            Hz => ("hz", 1.),
+            Ratio | Index => ("", 1.),
+        };
+        let value = s
+            .strip_suffix(suffix)
+            .unwrap_or(&s)
+            .trim()
+            .parse::<f32>()
+            .ok()?
+            * factor;
+        value.is_finite().then_some(value)
+    }
+}
+fn float(unit: Unit, name: &str, value: f32, min: f32, max: f32) -> FloatParam {
     FloatParam::new(name, value, FloatRange::Linear { min, max })
+        .with_value_to_string(std::sync::Arc::new(move |v| unit.format(v)))
+        .with_string_to_value(std::sync::Arc::new(move |s| unit.parse(s)))
 }
 #[derive(Params)]
 pub struct LayerPluginParams {
@@ -210,34 +288,34 @@ impl LayerPluginParams {
             kind: EnumParam::new("Layer", kind),
             mute: BoolParam::new("Mute", false),
             solo: BoolParam::new("Solo", false),
-            gain: float("Gain", 0., -48., 12.),
-            pan: float("Pan", 0., -1., 1.),
+            gain: float(Unit::Db, "Gain", 0., -48., 12.),
+            pan: float(Unit::Pan, "Pan", 0., -1., 1.),
             bus: EnumParam::new("Bus", LayerBusDestParam::BusA),
             osc_mode: EnumParam::new("Oscillator", OscModeParam::Sine),
-            harm: float("Harmonics", 0., 0., 1.),
-            harm_tilt: float("Harmonic tilt", 0., -1., 1.),
-            phase: float("Phase", 0., 0., 360.),
-            tune_st: float("Semitones", 0., -48., 48.),
-            fine_ct: float("Cents", 0., -100., 100.),
-            fm_ratio: float("FM ratio", 1., 0.25, 16.),
-            fm_idx: float("FM index", 0., 0., 10.),
+            harm: float(Unit::Percent, "Harmonics", 0., 0., 1.),
+            harm_tilt: float(Unit::Tilt, "Harmonic tilt", 0., -1., 1.),
+            phase: float(Unit::Degrees, "Phase", 0., 0., 360.),
+            tune_st: float(Unit::Semitones, "Semitones", 0., -48., 48.),
+            fine_ct: float(Unit::Cents, "Cents", 0., -100., 100.),
+            fm_ratio: float(Unit::Ratio, "FM ratio", 1., 0.25, 16.),
+            fm_idx: float(Unit::Index, "FM index", 0., 0., 10.),
             nc_mode: EnumParam::new("Noise mode", NoiseClapModeParam::Noise),
             noise_col: EnumParam::new("Noise color", NoiseColorParam::White),
-            clap_spr: float("Spread", 14., 2., 40.),
-            clap_jit: float("Jitter", 0., 0., 1.),
-            clap_dec: float("Decay", 100., 20., 800.),
-            humanize: float("Humanize", 0., 0., 1.),
-            smp_start: float("Start", 0., 0., 1.),
-            smp_end: float("End", 1., 0., 1.),
-            smp_fi: float("Fade in", 0., 0., 20.),
-            smp_fo: float("Fade out", 0., 0., 50.),
-            smp_off: float("Offset ms", 0., -50., 100.),
+            clap_spr: float(Unit::Ms, "Spread", 14., 2., 40.),
+            clap_jit: float(Unit::Percent, "Jitter", 0., 0., 1.),
+            clap_dec: float(Unit::Ms, "Decay", 100., 20., 800.),
+            humanize: float(Unit::Percent, "Humanize", 0., 0., 1.),
+            smp_start: float(Unit::Percent, "Start", 0., 0., 1.),
+            smp_end: float(Unit::Percent, "End", 1., 0., 1.),
+            smp_fi: float(Unit::Fade, "Fade in", 0., 0., 20.),
+            smp_fo: float(Unit::Fade, "Fade out", 0., 0., 50.),
+            smp_off: float(Unit::Offset, "Offset ms", 0., -50., 100.),
             smp_inv: BoolParam::new("Invert", false),
-            smp_hp: float("High pass", 20., 20., 2000.),
-            smp_lp: float("Low pass", 20000., 1000., 20000.),
-            smp_tilt: float("Tilt", 0., -12., 12.),
+            smp_hp: float(Unit::Hz, "High pass", 20., 20., 2000.),
+            smp_lp: float(Unit::Hz, "Low pass", 20000., 1000., 20000.),
+            smp_tilt: float(Unit::Db, "Tilt", 0., -12., 12.),
             flt_mode: EnumParam::new("Filter", DrumFilterModeParam::Bypass),
-            flt_res: float("Resonance", 0., 0., 1.),
+            flt_res: float(Unit::Percent, "Resonance", 0., 0., 1.),
             pitch_en: BoolParam::new("Pitch", kind == LayerKindParam::Osc),
             pitch_link: BoolParam::new("Link pitch", false),
             clap_taps: IntParam::new("Taps", 4, IntRange::Linear { min: 1, max: 6 }),
@@ -379,17 +457,17 @@ impl Default for ShynkickParams {
 impl ShynkickParams {
     pub fn with_live_os(factor: usize) -> Self {
         Self {
-            audition_vel: float("Audition velocity", 1., 0.01, 1.),
+            audition_vel: float(Unit::Percent, "Audition velocity", 1., 0.01, 1.),
             rate: std::sync::atomic::AtomicU32::new(44100f32.to_bits()),
             order: Default::default(),
             ir: Default::default(),
-            len_ms: float("Length ms", 420., 20., 4000.),
+            len_ms: float(Unit::Ms, "Length ms", 420., 20., 4000.),
             keytrack: BoolParam::new("Keytrack", true),
             os: EnumParam::new(
                 "Oversampling",
                 OversampleParam::from_index(factor.trailing_zeros() as usize),
             ),
-            out_gain: float("Output dB", 0., -24., 12.),
+            out_gain: float(Unit::Db, "Output dB", 0., -24., 12.),
             loop_mode: EnumParam::new("Loop", LoopPreviewParam::Off),
             sub_snap: BoolParam::new("Snap to zero", false),
             root_midi: IntParam::new("Root", 36, IntRange::Linear { min: 0, max: 127 })
@@ -522,5 +600,55 @@ impl<'a> nih_plug::params::persist::PersistentField<'a, Curves> for CurveBank {
                     .collect()
             })
         }))
+    }
+}
+
+#[test]
+fn float_display_roundtrips() {
+    let p = ShynkickParams::default();
+    for l in p.layers() {
+        for param in [
+            &l.gain,
+            &l.smp_tilt,
+            &p.out_gain,
+            &l.pan,
+            &l.harm,
+            &l.clap_jit,
+            &l.humanize,
+            &l.smp_start,
+            &l.smp_end,
+            &l.flt_res,
+            &p.audition_vel,
+            &l.harm_tilt,
+            &l.phase,
+            &l.tune_st,
+            &l.fine_ct,
+            &l.fm_ratio,
+            &l.fm_idx,
+            &p.len_ms,
+            &l.clap_spr,
+            &l.clap_dec,
+            &l.smp_fi,
+            &l.smp_fo,
+            &l.smp_off,
+            &l.smp_lp,
+            &l.smp_hp,
+        ] {
+            for n in [0., 0.123, 0.5, 0.876, 1., param.default_normalized_value()] {
+                let text = param.normalized_value_to_string(n, true);
+                let parsed = param.string_to_normalized_value(&text).unwrap();
+                assert!(
+                    (n - parsed).abs() < 0.014,
+                    "{} {text}: {n} -> {parsed}",
+                    param.name()
+                );
+                assert_eq!(
+                    text,
+                    param.normalized_value_to_string(parsed, true),
+                    "{}",
+                    param.name()
+                );
+            }
+        }
     }
 }

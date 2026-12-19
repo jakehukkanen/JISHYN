@@ -540,8 +540,16 @@ impl View for FxEmptyLaneZone {
         } else {
             (42, 95, 140)
         };
-        let fill_col = vg::Color::rgba(fr, fg, fb, fill_a);
-        let border_col = vg::Color::rgba(ar, ag, ab, border_a);
+        let fill_col = if self.hovered_zone {
+            vg::Color::rgba(fr, fg, fb, fill_a)
+        } else {
+            theme::vg_color(&pal.surface_mid, fill_a)
+        };
+        let border_col = if self.hovered_zone {
+            vg::Color::rgba(ar, ag, ab, border_a)
+        } else {
+            theme::vg_color(&pal.border_mid, border_a)
+        };
         let text_col = theme::vg_color(&pal.text_bright, text_a);
 
         let mut rect = vg::Path::new();
@@ -1128,18 +1136,10 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
             for (bus, label) in ["A", "B", "C"].into_iter().enumerate() {
                 let index = bus;
                 let bus = P::display_lane(index);
+                if index > 0 {
+                    Element::new(cx).class("seg-tab-sep").width(Pixels(1.));
+                }
                 HStack::new(cx, |cx| {
-                    let _tab = Button::new(
-                        cx,
-                        move |cx| cx.emit(SelectLane(bus)),
-                        move |cx| bold_label(cx, label, "tab-btn-label"),
-                    )
-                    .class("tab-btn")
-                    .checked(LaneSelection::active.map(move |lane| *lane == bus))
-                    .width(Stretch(1.0))
-                    .height(Pixels(tokens::CONTROL_H));
-                    #[cfg(feature = "ui-inspector")]
-                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][index]);
                     LedToggleSwitch::new(
                         cx,
                         P::params_lens(),
@@ -1147,13 +1147,43 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
                         "",
                         "",
                     )
-                    .width(Pixels(tokens::FX_UNIT_LED_W))
-                    .height(Pixels(tokens::CONTROL_H));
-                    build_lane_mute_button(cx, bus, params.clone(), gui_context.clone());
+                    .size(Pixels(tokens::FX_UNIT_LED_W));
+                    let _tab = Button::new(
+                        cx,
+                        move |cx| cx.emit(SelectLane(bus)),
+                        move |cx| {
+                            bold_label(cx, label, "seg-tab-label")
+                                .hoverable(false)
+                                .opacity(P::params_lens().map(move |p| {
+                                    if p.fx_bus_muted_param(bus).value() {
+                                        0.55
+                                    } else {
+                                        1.
+                                    }
+                                }))
+                        },
+                    )
+                    .class("seg-tab-item")
+                    .toggle_class(
+                        "seg-tab-active",
+                        LaneSelection::active.map(move |lane| *lane == bus),
+                    )
+                    .width(Stretch(1.))
+                    .height(Stretch(1.));
+                    #[cfg(feature = "ui-inspector")]
+                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][index]);
                 })
-                .width(Stretch(1.0));
+                .class("seg-tab-item")
+                .toggle_class(
+                    "seg-tab-active",
+                    LaneSelection::active.map(move |lane| *lane == bus),
+                )
+                .child_left(Pixels(tokens::SPACE_SM))
+                .child_right(Pixels(tokens::SPACE_SM))
+                .width(Stretch(1.));
             }
         })
+        .class("seg-tab-bar")
         .height(Pixels(tokens::CONTROL_H));
         Binding::new(cx, LaneSelection::active, move |cx, lens| {
             let bus = lens.get(cx);
