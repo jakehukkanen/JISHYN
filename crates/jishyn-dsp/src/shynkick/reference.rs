@@ -13,11 +13,19 @@ pub fn analyze_reference_wav(path: &Path, target_sr: u32) -> Result<ReferenceAna
     let sample = decode_wav_file(path, Some(target_sr))?;
     let mut waveform_bins = [0f32; 1024];
     let n = sample.samples_l.len();
-    for (i, (&l, &r)) in sample.samples_l.iter().zip(&sample.samples_r).enumerate() {
-        let v = (l + r) * 0.5;
-        let bin = &mut waveform_bins[i * 1024 / n];
-        if v.abs() > bin.abs() {
-            *bin = v;
+    let bin_count = waveform_bins.len();
+    let mono = |i: usize| (sample.samples_l[i] + sample.samples_r[i]) * 0.5;
+    if n < bin_count {
+        for (b, bin) in waveform_bins.iter_mut().enumerate() {
+            *bin = mono(b * n / bin_count);
+        }
+    } else {
+        for i in 0..n {
+            let v = mono(i);
+            let bin = &mut waveform_bins[i * bin_count / n];
+            if v.abs() > bin.abs() {
+                *bin = v;
+            }
         }
     }
     let peak_linear = sample.preview_peaks.iter().copied().fold(0., f32::max);
@@ -146,6 +154,32 @@ impl ReferenceAuditionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_wav_fills_every_waveform_bin() {
+        let path = std::env::temp_dir().join(format!("reference-short-{}.wav", std::process::id()));
+        let mut writer = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 48000,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
+        for _ in 0..480 {
+            writer.write_sample(-0.25f32).unwrap();
+            writer.write_sample(-0.75f32).unwrap();
+        }
+        writer.finalize().unwrap();
+        let analysis = analyze_reference_wav(&path, 48000).unwrap();
+        std::fs::remove_file(path).unwrap();
+        for (i, bin) in analysis.waveform_bins.iter().enumerate() {
+            assert_eq!(*bin, -0.5, "bin {i}");
+        }
+    }
+
     #[test]
     fn sweep_wav() {
         let path = std::env::temp_dir().join(format!("reference-{}.wav", std::process::id()));
