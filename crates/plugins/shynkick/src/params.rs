@@ -362,6 +362,10 @@ pub struct ShynkickParams {
     pub l5: LayerPluginParams,
     #[nested]
     pub routing: LaneRoutingParams,
+    #[persist = "preset-name"]
+    pub preset_name: Mutex<String>,
+    #[persist = "embedded-wav"]
+    pub embedded: Mutex<[Option<std::sync::Arc<String>>; 6]>,
     #[persist = "sample-paths"]
     pub sample_paths: Mutex<[PathBuf; 6]>,
     #[persist = "mseg-bank"]
@@ -399,6 +403,8 @@ impl ShynkickParams {
             l5: LayerPluginParams::new(LayerKindParam::Off),
             routing: Default::default(),
             sample_paths: Default::default(),
+            preset_name: Mutex::new(crate::presets::NAMES[0].into()),
+            embedded: Default::default(),
             mseg_bank: Default::default(),
         }
     }
@@ -421,7 +427,7 @@ impl ShynkickParams {
 }
 
 // Each layer stores pitch, amplitude and cutoff nodes as [time_ms, value, tension].
-type Curves = [[Vec<[f32; 3]>; 3]; 6];
+pub(crate) type Curves = [[Vec<[f32; 3]>; 3]; 6];
 pub struct CurveBank {
     writer: Mutex<MsegPublisher>,
     pub reader: MsegReader,

@@ -134,7 +134,10 @@ impl ProcessContext<ShynkickPlugin> for Host {
         unreachable!()
     }
     fn transport(&self) -> &Transport {
-        unreachable!("no tempo-dependent FX or preview")
+        // SAFETY: the pinned framework has a private constructor. Transport only
+        // contains bool, f32 and optional primitives or pairs with valid zero bits.
+        static STOPPED: Transport = unsafe { std::mem::zeroed() };
+        &STOPPED
     }
     fn next_event(&mut self) -> Option<PluginNoteEvent<ShynkickPlugin>> {
         self.event.take()
@@ -226,4 +229,65 @@ fn headless_process_and_pdc() {
     assert_eq!(host.latency.take(), Some(0));
     assert!(left.iter().chain(&right).all(|x| x.is_finite()));
     assert!(left.iter().any(|x| x.abs() > 1e-5));
+}
+
+#[test]
+fn factory_bank_assert_process_allocs() {
+    for (i, name) in presets::NAMES.iter().enumerate() {
+        let params = Arc::new(presets::factory(i));
+        assert_eq!(&*params.preset_name.lock().unwrap(), name);
+        assert!(
+            params
+                .sample_paths
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|p| p.as_os_str().is_empty())
+        );
+        let mut plugin = ShynkickPlugin::new(params, Default::default());
+        let mut host = Host::default();
+        let cfg = BufferConfig {
+            sample_rate: 48000.,
+            min_buffer_size: None,
+            max_buffer_size: 2048,
+            process_mode: ProcessMode::Realtime,
+        };
+        assert!(plugin.initialize(&ShynkickPlugin::AUDIO_IO_LAYOUTS[0], &cfg, &mut host));
+        for note in [36, 41] {
+            plugin.reset();
+            host.event = Some(NoteEvent::NoteOn {
+                timing: 0,
+                voice_id: None,
+                channel: 0,
+                note,
+                velocity: 1.,
+            });
+            let mut left = [0.; 2048];
+            let mut right = [0.; 2048];
+            let mut buf = Buffer::default();
+            // SAFETY: disjoint channel buffers outlive buf.
+            unsafe {
+                buf.set_slices(2048, |channels| {
+                    channels.push(&mut left);
+                    channels.push(&mut right);
+                });
+            }
+            let mut aux = AuxiliaryBuffers {
+                inputs: &mut [],
+                outputs: &mut [],
+            };
+            assert_no_alloc::assert_no_alloc(|| {
+                plugin.process(&mut buf, &mut aux, &mut host);
+            });
+            let mut peak = 0f32;
+            for sample in left.iter().chain(&right) {
+                assert!(sample.is_finite(), "{name} {note}");
+                peak = peak.max(sample.abs());
+            }
+            assert!(
+                peak > 1e-5 && peak <= util::db_to_gain(0.5),
+                "{name} {note} peak {peak}"
+            );
+        }
+    }
 }

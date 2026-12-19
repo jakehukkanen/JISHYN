@@ -19,7 +19,7 @@ use worker::FxProvisionWorker;
 // Match the rack alignment history.
 const ALIGN_FRAMES: usize = 8192;
 
-const PRESET_NAME: &str = "Init";
+mod presets;
 
 pub struct ShynkickPlugin {
     library: Arc<worker::Library>,

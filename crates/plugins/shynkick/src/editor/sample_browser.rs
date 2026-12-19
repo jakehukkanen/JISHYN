@@ -6,6 +6,7 @@ fn select(cx: &mut EventContext, path: PathBuf) {
     if p.layers()[i].kind.value() != LayerKindParam::Sampler {
         return;
     }
+    p.embedded.lock().unwrap()[i] = None;
     p.sample_paths.lock().unwrap()[i] = path;
     Ui::reference
         .get(cx)
