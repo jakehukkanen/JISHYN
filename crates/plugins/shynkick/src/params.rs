@@ -329,7 +329,7 @@ impl LaneRoutingParams {
 pub struct ShynkickParams {
     pub rate: std::sync::atomic::AtomicU32,
     #[persist = "fx_order"]
-    pub order: Mutex<jishyn_dsp::FxRackOrder>,
+    pub order: PersistedOrder,
     #[persist = "fx_ir"]
     pub ir: Mutex<std::collections::BTreeMap<String, String>>,
     #[id = "len_ms"]
@@ -423,6 +423,48 @@ impl ShynkickParams {
             global_len_ms: self.len_ms.value(),
             layers,
         }
+    }
+}
+
+/// Lock-free `FxRackOrder` wrapper matching JISHYN's `PersistedArcSwap<FxRackOrder>`,
+/// retiring displaced snapshots off the audio thread so `process()` never touches a
+/// `std::sync::Mutex` (which lazily allocates 64 bytes on macOS on first lock) or drops heap data.
+pub struct PersistedOrder {
+    current: arc_swap::ArcSwap<jishyn_dsp::FxRackOrder>,
+    retired: Mutex<Vec<std::sync::Arc<jishyn_dsp::FxRackOrder>>>,
+}
+impl Default for PersistedOrder {
+    fn default() -> Self {
+        Self {
+            current: arc_swap::ArcSwap::from_pointee(Default::default()),
+            retired: Mutex::new(Vec::new()),
+        }
+    }
+}
+impl PersistedOrder {
+    #[inline]
+    pub fn snapshot(&self) -> jishyn_dsp::FxRackOrder {
+        **self.current.load()
+    }
+    pub fn store(&self, order: jishyn_dsp::FxRackOrder) {
+        let prev = self.current.swap(std::sync::Arc::new(order));
+        let mut retired = self.retired.lock().unwrap();
+        retired.push(prev);
+        retired.retain(|o| std::sync::Arc::strong_count(o) > 1);
+    }
+}
+impl<'a> nih_plug::params::persist::PersistentField<'a, jishyn_dsp::FxRackOrder>
+    for PersistedOrder
+{
+    fn set(&self, order: jishyn_dsp::FxRackOrder) {
+        self.store(order);
+    }
+    fn map<F, R>(&self, f: F) -> R
+    where
+        F: Fn(&jishyn_dsp::FxRackOrder) -> R,
+    {
+        let guard = self.current.load();
+        f(&guard)
     }
 }
 

@@ -78,7 +78,7 @@ impl ShynkickPreset {
                 .map(|(id, ptr, _)| (id, unsafe { ptr.unmodulated_plain_value() }))
                 .collect(),
             mseg_bank: p.mseg_bank.map(Clone::clone),
-            fx_order: *p.order.lock().unwrap(),
+            fx_order: p.order.snapshot(),
             fx_ir: p.ir.lock().unwrap().clone(),
             sample_paths: p.sample_paths.lock().unwrap().clone(),
             embedded_wav: p.embedded.lock().unwrap().clone(),
@@ -140,7 +140,7 @@ impl ShynkickPreset {
     }
     fn restore_fields(&self, p: &ShynkickParams) {
         *p.preset_name.lock().unwrap() = self.name.clone();
-        *p.order.lock().unwrap() = self.fx_order;
+        p.order.store(self.fx_order);
         *p.ir.lock().unwrap() = self.fx_ir.clone();
         p.mseg_bank.set(self.mseg_bank.clone());
         *p.embedded.lock().unwrap() = self.embedded_wav.clone();
@@ -158,7 +158,7 @@ impl ShynkickPreset {
             // SAFETY: the closure owns p, which owns every watched parameter.
             let changed = watch.iter().any(|(ptr, v)| unsafe {
                 (ptr.unmodulated_plain_value() - v).abs() > 1e-5 * v.abs().max(1.)
-            }) || *p.order.lock().unwrap() != baseline.fx_order
+            }) || p.order.snapshot() != baseline.fx_order
                 || *p.sample_paths.lock().unwrap() != baseline.sample_paths
                 || *p.ir.lock().unwrap() != baseline.fx_ir
                 || p.mseg_bank
@@ -290,10 +290,9 @@ pub fn factory(i: usize) -> ShynkickParams {
     {
         value(param, v);
     }
-    p.order
-        .lock()
-        .unwrap()
-        .reconcile_with_active_mask([1, 0, 0]);
+    let mut order = p.order.snapshot();
+    order.reconcile_with_active_mask([1, 0, 0]);
+    p.order.store(order);
     p
 }
 

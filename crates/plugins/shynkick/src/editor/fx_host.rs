@@ -84,7 +84,7 @@ impl FxRackParams for ShynkickParams {
         f32::from_bits(self.rate.load(Ordering::Relaxed))
     }
     fn reconciled_fx_rack_order(&self) -> FxRackOrder {
-        let mut order = *self.order.lock().unwrap();
+        let mut order = self.order.snapshot();
         order.reconcile_with_active_mask(self.routing.rack_order().map(|lane| {
             lane.slots.iter().enumerate().fold(0, |mask, (i, s)| {
                 mask | (u32::from(
@@ -95,7 +95,7 @@ impl FxRackParams for ShynkickParams {
         order
     }
     fn store_order(&self, order: FxRackOrder) {
-        *self.order.lock().unwrap() = order
+        self.order.store(order)
     }
 }
 impl FxRackHost for ShynkickFxRackHost {

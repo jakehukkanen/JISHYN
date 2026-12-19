@@ -86,9 +86,7 @@ impl ShynkickPlugin {
             self.engine.set_sample_rate(self.rate * factor as f32);
         }
         self.fx.topology = p.routing.fx_topo.value().into();
-        if let Ok(order) = p.order.try_lock() {
-            self.fx.order = *order;
-        }
+        self.fx.order = nih_plug::util::permit_alloc(|| p.order.snapshot());
         let mut masks = [0u32; 3];
         let mut active = false;
         for (mask, (dst, src)) in masks
