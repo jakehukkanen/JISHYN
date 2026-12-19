@@ -114,6 +114,48 @@ where
     }
 }
 
+/// DAW restores replace a whole array, invalidating every baseline of this kind.
+pub struct PersistedCurvePresetField<T> {
+    value: Mutex<T>,
+    baselines: Arc<[AtomicBool; NUM_MODSEQS]>,
+    restored: Arc<AtomicBool>,
+}
+
+impl<T> PersistedCurvePresetField<T> {
+    fn new(
+        initial: T,
+        baselines: &Arc<[AtomicBool; NUM_MODSEQS]>,
+        restored: &Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            value: Mutex::new(initial),
+            baselines: baselines.clone(),
+            restored: restored.clone(),
+        }
+    }
+
+    pub fn lock(&self) -> std::sync::MutexGuard<'_, T> {
+        self.value.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl<'a, T: Serialize + DeserializeOwned + Send + 'static> PersistentField<'a, T>
+    for PersistedCurvePresetField<T>
+{
+    fn set(&self, value: T) {
+        let mut guard = self.lock();
+        *guard = value;
+        for flag in self.baselines.iter() {
+            flag.store(false, Ordering::Release);
+        }
+        self.restored.store(true, Ordering::Release);
+    }
+
+    fn map<F: Fn(&T) -> R, R>(&self, f: F) -> R {
+        f(&self.lock())
+    }
+}
+
 pub(super) fn env_time_param(name: &str, default_val: f32, min: f32, max: f32) -> FloatParam {
     FloatParam::new(
         name,
@@ -283,6 +325,22 @@ pub struct JishynPluginParams {
     #[persist = "preset_dirty"]
     pub preset_dirty: PersistedPresetField<bool>,
 
+    pub mod_curve_restored: Arc<AtomicBool>,
+
+    #[persist = "modseq_preset_names"]
+    pub modseq_preset_names: PersistedCurvePresetField<[String; NUM_MODSEQS]>,
+    #[persist = "modseq_preset_dirty"]
+    pub modseq_preset_dirty: PersistedCurvePresetField<[bool; NUM_MODSEQS]>,
+    pub modseq_baseline_hashes: Arc<[AtomicU64; NUM_MODSEQS]>,
+    pub modseq_has_baseline: Arc<[AtomicBool; NUM_MODSEQS]>,
+
+    #[persist = "lfo_preset_names"]
+    pub lfo_preset_names: PersistedCurvePresetField<[String; NUM_MODSEQS]>,
+    #[persist = "lfo_preset_dirty"]
+    pub lfo_preset_dirty: PersistedCurvePresetField<[bool; NUM_MODSEQS]>,
+    pub lfo_baseline_hashes: Arc<[AtomicU64; NUM_MODSEQS]>,
+    pub lfo_has_baseline: Arc<[AtomicBool; NUM_MODSEQS]>,
+
     pub preset_baseline_hash: Arc<AtomicU64>,
     pub preset_has_baseline: Arc<AtomicBool>,
     pub preset_loading: Arc<AtomicBool>,
@@ -385,6 +443,9 @@ impl MacroPluginParams {
 
 impl Default for JishynPluginParams {
     fn default() -> Self {
+        let mod_curve_restored = Arc::new(AtomicBool::new(false));
+        let modseq_has_baseline = Arc::new(Default::default());
+        let lfo_has_baseline = Arc::new(Default::default());
         let preset_has_baseline = Arc::new(AtomicBool::new(false));
         Self {
             editor_state: editor::default_state(),
@@ -478,6 +539,31 @@ impl Default for JishynPluginParams {
                 Arc::clone(&preset_has_baseline),
             ),
             preset_dirty: PersistedPresetField::new(false, Arc::clone(&preset_has_baseline)),
+            modseq_preset_names: PersistedCurvePresetField::new(
+                std::array::from_fn(|_| "INIT".into()),
+                &modseq_has_baseline,
+                &mod_curve_restored,
+            ),
+            modseq_preset_dirty: PersistedCurvePresetField::new(
+                [false; NUM_MODSEQS],
+                &modseq_has_baseline,
+                &mod_curve_restored,
+            ),
+            modseq_baseline_hashes: Arc::new(Default::default()),
+            modseq_has_baseline,
+            lfo_preset_names: PersistedCurvePresetField::new(
+                std::array::from_fn(|_| "INIT".into()),
+                &lfo_has_baseline,
+                &mod_curve_restored,
+            ),
+            lfo_preset_dirty: PersistedCurvePresetField::new(
+                [false; NUM_MODSEQS],
+                &lfo_has_baseline,
+                &mod_curve_restored,
+            ),
+            lfo_baseline_hashes: Arc::new(Default::default()),
+            lfo_has_baseline,
+            mod_curve_restored,
             preset_baseline_hash: Arc::new(AtomicU64::new(0)),
             preset_has_baseline,
             preset_loading: Arc::new(AtomicBool::new(false)),

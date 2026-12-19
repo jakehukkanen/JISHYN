@@ -569,10 +569,6 @@ pub(super) fn build_performer_bottom_bar(
                         *step = ModSeqStep::default();
                     }
                     p_clr.modseq_steps.store_value(bank);
-                    cx.emit(UiEvent::ClearModCurvePresetLabel(
-                        seq_idx,
-                        crate::presets::ModCurvePresetKind::ModSeq,
-                    ));
                     cx.needs_redraw();
                 })
                 .width(Stretch(1.0))

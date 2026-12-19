@@ -80,8 +80,9 @@ impl UiData {
     fn reset_mod_curve_labels(&mut self) {
         self.mod_ui.take_pending_mod_curve_load();
         self.mod_ui.take_pending_mod_curve_saved();
-        self.modseq_preset_names.fill("Presets".into());
-        self.lfo_preset_names.fill("Presets".into());
+        self.mod_ui.clear_all_mod_curve_baselines();
+        self.modseq_preset_names.fill("INIT".into());
+        self.lfo_preset_names.fill("INIT".into());
     }
 
     pub(super) fn set_mod_curve_label(
@@ -103,6 +104,11 @@ impl UiData {
         let mut bank = self.params.modseq_steps.snapshot();
         if load.preset.apply_to(&mut bank, load.seq_idx) {
             self.params.modseq_steps.store_value(bank);
+            self.mod_ui.capture_mod_curve_baseline(
+                load.seq_idx,
+                load.preset.kind(),
+                &load.display_name,
+            );
             self.set_mod_curve_label(load.seq_idx, load.preset.kind(), load.display_name);
             self.mod_ui_rev = self.mod_ui_rev.wrapping_add(1);
         }
