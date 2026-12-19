@@ -1,0 +1,69 @@
+name = "global_coarse_matrix"
+description = "Add a Global Coarse route directly from the empty matrix."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "ui_click"
+selector = "text:MATRIX"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:matrix_add_slot_btn"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:GLOBAL COARSE"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:+25%[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

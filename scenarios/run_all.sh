@@ -15,6 +15,7 @@ else
         "scenarios/mpe_pitch_bend_scope.toml"
         "scenarios/modseq_drag_to_knob.toml"
         "scenarios/insert_drive_mod_arc.toml"
+        "scenarios/global_coarse_matrix.toml"
         "scenarios/lfo_sync_mode.toml"
         "scenarios/ui_lint_scale.toml"
         "scenarios/settings_view.toml"

@@ -518,6 +518,26 @@ pub(crate) fn build_matrix_view(cx: &mut Context, mod_ui: Arc<ModUiState>) {
 
             Element::new(cx).width(Stretch(1.0));
 
+            let ui_add = ui_header.clone();
+            let _add = Button::new(
+                cx,
+                move |cx| {
+                    if ui_add.add_matrix_slot().is_some() {
+                        cx.emit(UiEvent::ModUiChanged);
+                    }
+                },
+                |cx| {
+                    bold_label(cx, "+ ADD", "matrix-btn-text")
+                        .child_space(Stretch(1.0))
+                        .hoverable(false)
+                },
+            )
+            .class("matrix-btn")
+            .width(Pixels(68.0))
+            .height(Pixels(jishyn_ui::tokens::CONTROL_H));
+            #[cfg(feature = "ui-inspector")]
+            let _ = _add.name("matrix_add_slot_btn");
+
             let ui_clear = ui_header.clone();
             Button::new(
                 cx,
@@ -599,7 +619,7 @@ pub(crate) fn build_matrix_view(cx: &mut Context, mod_ui: Arc<ModUiState>) {
                     VStack::new(cx, |cx| {
                         bold_label(
                             cx,
-                            "NO ACTIVE MODULATIONS — DRAG A SOURCE PILL BELOW ONTO ANY KNOB IN MAIN VIEW, OR RIGHT-CLICK A KNOB TO ASSIGN",
+                            "NO ACTIVE MODULATIONS — CLICK + ADD, OR DRAG A SOURCE TO A KNOB IN MAIN VIEW",
                             "matrix-empty-hint",
                         )
                         .width(Stretch(1.0))

@@ -17,6 +17,18 @@ use crate::wavetable::Wavetable;
 
 use self::routing::process_voice_bus;
 
+pub const GLOBAL_COARSE_MAX_SEMITONES: f32 = 48.0;
+
+#[inline]
+pub(crate) fn global_coarse_semitones(offsets: &[f32]) -> f32 {
+    let offset = offsets[ModDestination::GlobalCoarse.index()];
+    if offset.is_nan() {
+        return 0.0;
+    }
+    (offset * GLOBAL_COARSE_MAX_SEMITONES)
+        .clamp(-GLOBAL_COARSE_MAX_SEMITONES, GLOBAL_COARSE_MAX_SEMITONES)
+}
+
 /// Pre-allocated polyphonic voice.
 #[derive(Debug, Clone)]
 pub struct Voice {
@@ -323,8 +335,11 @@ impl Voice {
         } else {
             0.0
         };
-        let effective_note =
-            self.current_midi_note + pitch_bend_semitones + mpe_pb_semi + self.poly_tuning_smoothed;
+        let effective_note = self.current_midi_note
+            + pitch_bend_semitones
+            + mpe_pb_semi
+            + self.poly_tuning_smoothed
+            + global_coarse_semitones(&self.mod_offsets);
         let out = process_voice_bus(
             &mut self.oscillators,
             &mut self.osc_out,
@@ -475,7 +490,9 @@ impl TailVoice {
             self.active = false;
         }
 
-        let effective_note = self.current_midi_note + pitch_bend_semitones;
+        let effective_note = self.current_midi_note
+            + pitch_bend_semitones
+            + global_coarse_semitones(&self.mod_offsets);
         let out = process_voice_bus(
             &mut self.oscillators,
             &mut self.osc_out,
@@ -495,5 +512,87 @@ impl TailVoice {
 
         let gain = self.amp_at_steal * fade_gain;
         out.scale(gain)
+    }
+}
+
+#[cfg(test)]
+mod global_coarse_tests {
+    use super::*;
+    use crate::oscillator::OscPitchMode;
+    use crate::wavetable::FRAME_LEN;
+
+    fn test_voice(offset: f32) -> Voice {
+        let mut voice = Voice::new();
+        voice.active = true;
+        voice.velocity = 1.0;
+        voice.amp_env.trigger();
+        voice.mod_offsets[ModDestination::GlobalCoarse.index()] = offset;
+        voice
+    }
+
+    #[test]
+    fn global_coarse_transposes_keytracked_oscillators_and_clamps_to_48_st() {
+        let table = Wavetable::from_frames("test", vec![[0.0; FRAME_LEN]]);
+        let mut params = SynthParams::default();
+        for (offset, factor) in [
+            (0.0, 1.0),
+            (0.25, 2.0),
+            (-0.5, 0.25),
+            (2.0, 16.0),
+            (-2.0, 1.0 / 16.0),
+        ] {
+            for mode in [OscPitchMode::Semitones, OscPitchMode::Ratio] {
+                for tracked in [true, false] {
+                    params.oscs[0].pitch_mode = mode;
+                    params.oscs[0].keytrack = tracked;
+                    params.oscs[0].ratio = 1.5;
+                    let mut voice = test_voice(offset);
+                    voice.process_sample(&params, [&table; 4], 48000.0, 0.0);
+                    let hz = 261.62558
+                        * if tracked { factor } else { 1.0 }
+                        * if mode == OscPitchMode::Ratio {
+                            1.5
+                        } else {
+                            1.0
+                        };
+                    let phase = voice.oscillators[0].phases[0];
+                    assert!(
+                        (phase * 48000.0 - hz).abs() < 0.01,
+                        "{mode:?} {offset} {tracked}: expected {hz}, got {}",
+                        phase * 48000.0
+                    );
+                    let mut tail = TailVoice::new();
+                    tail.steal_from(&voice, 64, 1);
+                    tail.process_sample(&params, [&table; 4], 48000.0, 0.0);
+                    assert!(((tail.oscillators[0].phases[0] - phase) * 48000.0 - hz).abs() < 0.01);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn global_coarse_tracks_both_filters_like_pitch_bend() {
+        let table = Wavetable::from_frames("test", vec![[0.5; FRAME_LEN]]);
+        for i in 0..2 {
+            let mut params = SynthParams::default();
+            params.oscs[0].keytrack = false;
+            params.filters[i] = crate::filter::FilterParams::default_filter_1();
+            params.filters[i].enabled = true;
+            params.filters[i].keytrack = 1.0;
+            params.filters[i].cutoff_hz = 500.0;
+            params.filters[1 - i].enabled = false;
+            let render = |offset, bend| {
+                let mut voice = test_voice(offset);
+                voice.filters[i] = FilterState::new(500.0);
+                std::array::from_fn::<_, 64, _>(|_| {
+                    voice
+                        .process_sample(&params, [&table; 4], 48000.0, bend)
+                        .bus_a_l
+                })
+            };
+            let shifted = render(0.25, 0.0);
+            assert_ne!(shifted, render(0.0, 0.0), "filter {i}");
+            assert_eq!(shifted, render(0.0, 12.0));
+        }
     }
 }
