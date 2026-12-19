@@ -1,13 +1,14 @@
+use crate::config::ShynkickConfig;
 use crate::params::ShynkickParams;
 use jishyn_dsp::{
-    ConvolutionBank, FxEngineSwapQueue, ReferenceAnalysis, SampleSwapQueue, analyze_reference_wav,
-    decode_wav_file, resolve_sample_path,
+    ConvolutionBank, FxEngineSwapQueue, ReferenceAnalysis, SampleFolderNode, SampleLibraryIndex,
+    SampleSwapQueue, analyze_reference_wav, decode_wav_file,
 };
 use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -66,6 +67,63 @@ impl ReferenceSession {
         self.offset_tenths.load(Ordering::Relaxed) as f32 / 10.
     }
 }
+pub struct Library {
+    pub config: Mutex<ShynkickConfig>,
+    pub index: Mutex<Option<Arc<SampleLibraryIndex>>>,
+    pub status: Mutex<String>,
+    pub scan: AtomicBool,
+    dirty: AtomicBool,
+    pub browse: AtomicBool,
+    pub preview: Mutex<Option<usize>>,
+    pub export: Mutex<Option<bool>>,
+    pub tempo: AtomicU32,
+}
+impl Library {
+    pub fn new(config: ShynkickConfig) -> Self {
+        Self {
+            config: Mutex::new(config),
+            index: Default::default(),
+            status: Mutex::new("Scanning...".into()),
+            scan: AtomicBool::new(true),
+            dirty: Default::default(),
+            browse: Default::default(),
+            preview: Default::default(),
+            export: Default::default(),
+            tempo: AtomicU32::new(120f32.to_bits()),
+        }
+    }
+    pub fn update(&self, f: impl FnOnce(&mut ShynkickConfig)) {
+        f(&mut self.config.lock().unwrap());
+        self.dirty.store(true, Ordering::Release);
+    }
+    fn scan_root(&self, root: Option<&std::path::Path>) {
+        fn count(node: &SampleFolderNode) -> usize {
+            1 + node.folders.iter().map(count).sum::<usize>()
+        }
+        *self.status.lock().unwrap() = "Scanning...".into();
+        let index = root
+            .and_then(|r| SampleLibraryIndex::scan(r).ok())
+            .map(Arc::new);
+        let status = match &index {
+            Some(i) => format!(
+                "{} samples indexed across {} folders",
+                i.entries.len(),
+                count(&i.tree)
+            ),
+            None => "Select a readable sample folder".into(),
+        };
+        *self.index.lock().unwrap() = index;
+        *self.status.lock().unwrap() = status;
+    }
+    fn save(&self) {
+        if self.dirty.swap(false, Ordering::AcqRel) {
+            let config = self.config.lock().unwrap().clone();
+            if config.save().is_err() {
+                *self.status.lock().unwrap() = "Could not save settings".into();
+            }
+        }
+    }
+}
 pub struct FxProvisionWorker {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
@@ -78,13 +136,19 @@ impl FxProvisionWorker {
         conv: Arc<ConvolutionBank>,
         reference: Arc<ReferenceSession>,
         queue: Arc<SampleSwapQueue<ReferenceAnalysis>>,
+        library: Arc<Library>,
+        audition: Arc<AtomicBool>,
     ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let done = stop.clone();
         let handle = thread::Builder::new()
             .name("shynkick-loader".into())
             .spawn(move || {
-                let root = std::env::home_dir().map(|p| p.join("Documents/JISHYN/Samples"));
+                let mut job: Option<JoinHandle<()>> = None;
+                let mut root = None;
+                let mut loaded: [Option<Arc<jishyn_dsp::LoadedSample>>; 6] = Default::default();
+                let mut preview = None;
+                library.scan.store(true, Ordering::Release);
                 let mut current: [Option<PathBuf>; 6] = Default::default();
                 let mut revision = None;
                 let mut pending = None;
@@ -136,23 +200,79 @@ impl FxProvisionWorker {
                         }
                     }
                     // The persisted paths double as requests from the editor and host state restore.
+                    library.save();
+                    if library.scan.swap(false, Ordering::AcqRel) {
+                        root = library.config.lock().unwrap().root();
+                        library.scan_root(root.as_deref());
+                        current = Default::default();
+                    }
+                    if let Some(i) = library.preview.lock().unwrap().take() {
+                        preview = Some(i);
+                    }
+                    let index = library.index.lock().unwrap().clone();
                     let paths = params.sample_paths.lock().unwrap().clone();
                     for (i, path) in paths.into_iter().enumerate() {
                         if current[i].as_ref() == Some(&path) {
                             continue;
                         }
+                        current[i] = None;
                         let sample = root
                             .as_ref()
                             .filter(|_| !path.as_os_str().is_empty())
-                            .and_then(|root| resolve_sample_path(root, &path))
+                            .and_then(|root| index.as_ref()?.resolve_sample_path(root, &path))
                             .and_then(|file| decode_wav_file(&file, None).ok())
                             .map(Arc::new);
-                        if samples.enqueue(i, sample).is_ok() {
+                        if samples.enqueue(i, sample.clone()).is_ok() {
+                            loaded[i] = sample;
                             current[i] = Some(path);
+                        }
+                    }
+                    if let Some(i) = preview
+                        && current[i].is_some()
+                    {
+                        if loaded[i].is_some() {
+                            audition.store(true, Ordering::Release);
+                        }
+                        preview = None;
+                    }
+                    if job.as_ref().is_some_and(JoinHandle::is_finished) {
+                        let _ = job.take().unwrap().join();
+                    }
+                    if job.is_none() && library.browse.swap(false, Ordering::AcqRel) {
+                        let library = library.clone();
+                        job = Some(thread::spawn(move || {
+                            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                                library.update(|c| c.sample_root_dir = Some(path));
+                                library.scan.store(true, Ordering::Release);
+                            }
+                        }));
+                    }
+                    if job.is_none()
+                        && current
+                            .iter()
+                            .zip(params.sample_paths.lock().unwrap().iter())
+                            .all(|(a, b)| a.as_ref() == Some(b))
+                    {
+                        let request = library.export.lock().unwrap().take();
+                        if let Some(drag) = request {
+                            let config = library.config.lock().unwrap().clone();
+                            let tempo = f32::from_bits(library.tempo.load(Ordering::Relaxed));
+                            let params = params.clone();
+                            let samples = loaded.clone();
+                            let library = library.clone();
+                            job = Some(thread::spawn(move || {
+                                if export_hit(params, &samples, config, tempo, drag).is_err() {
+                                    *library.status.lock().unwrap() = "Export failed".into();
+                                }
+                            }));
                         }
                     }
                     thread::park_timeout(Duration::from_millis(5));
                 }
+                if let Some(job) = job {
+                    let _ = job.join();
+                }
+                library.save();
             })?;
         Ok(Self {
             stop,
@@ -168,4 +288,45 @@ impl Drop for FxProvisionWorker {
             let _ = h.join();
         }
     }
+}
+
+fn export_hit(
+    params: Arc<ShynkickParams>,
+    samples: &[Option<Arc<jishyn_dsp::LoadedSample>>; 6],
+    config: ShynkickConfig,
+    tempo: f32,
+    drag: bool,
+) -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!(
+        "shynkick-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let path = crate::export::render_offline_wav(
+        &dir,
+        crate::PRESET_NAME,
+        params,
+        samples,
+        &config,
+        tempo,
+    )?;
+    #[cfg(target_os = "linux")]
+    if drag && crate::editor::x11_drop::drag_file(&path).unwrap_or(false) {
+        return Ok(());
+    }
+    let _ = drag;
+    if let Some(dest) = rfd::FileDialog::new()
+        .add_filter("WAV", &["wav"])
+        .set_file_name(path.file_name().unwrap().to_string_lossy())
+        .save_file()
+    {
+        std::fs::copy(&path, dest).map_err(|e| e.to_string())?;
+    }
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
 }

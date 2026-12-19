@@ -168,6 +168,10 @@ for fmt in clap vst3; do
             printf '%s\n' '{"kind":"lfo","name":"Curve One","curve":{"num_nodes":2,"nodes":[{"level_y":1},{"time_x":1}]}}' > "${library}/LFO/Curve File.json"
         fi
         if [[ "${scen}" == *"shynkick_smoke.toml" ]]; then
+            samples="${scenario_home}/Documents/JISHYN/Samples"
+            mkdir -p "${samples}/Drums"
+            cp "${IR_DIR}/test_ir.wav" "${samples}/Drums/kick.wav"
+            cp "${IR_DIR}/test_ir.wav" "${samples}/preview.wav"
             python3 scenarios/drop_reference.py "${IR_DIR}/test_ir.wav" &
             drop_pid=$!
         fi

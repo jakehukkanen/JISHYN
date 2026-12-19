@@ -344,6 +344,8 @@ pub struct ShynkickParams {
     pub loop_mode: EnumParam<LoopPreviewParam>,
     #[id = "sub_snap"]
     pub sub_snap: BoolParam,
+    #[id = "audition_vel"]
+    pub audition_vel: FloatParam,
     #[id = "root_midi"]
     pub root_midi: IntParam,
     #[nested(id_prefix = "l0", group = "Layer 1")]
@@ -367,13 +369,22 @@ pub struct ShynkickParams {
 }
 impl Default for ShynkickParams {
     fn default() -> Self {
+        Self::with_live_os(2)
+    }
+}
+impl ShynkickParams {
+    pub fn with_live_os(factor: usize) -> Self {
         Self {
+            audition_vel: float("Audition velocity", 1., 0.01, 1.),
             rate: std::sync::atomic::AtomicU32::new(44100f32.to_bits()),
             order: Default::default(),
             ir: Default::default(),
             len_ms: float("Length ms", 420., 20., 4000.),
             keytrack: BoolParam::new("Keytrack", true),
-            os: EnumParam::new("Oversampling", OversampleParam::X2),
+            os: EnumParam::new(
+                "Oversampling",
+                OversampleParam::from_index(factor.trailing_zeros() as usize),
+            ),
             out_gain: float("Output dB", 0., -24., 12.),
             loop_mode: EnumParam::new("Loop", LoopPreviewParam::Off),
             sub_snap: BoolParam::new("Snap to zero", false),

@@ -1,4 +1,6 @@
+mod config;
 mod editor;
+mod export;
 pub mod params;
 mod worker;
 
@@ -17,7 +19,10 @@ use worker::FxProvisionWorker;
 // Match the rack alignment history.
 const ALIGN_FRAMES: usize = 8192;
 
+const PRESET_NAME: &str = "Init";
+
 pub struct ShynkickPlugin {
+    library: Arc<worker::Library>,
     reference: Arc<worker::ReferenceSession>,
     offline: bool,
     playback: jishyn_dsp::ReferenceAuditionState,
@@ -40,12 +45,20 @@ pub struct ShynkickPlugin {
 
 impl Default for ShynkickPlugin {
     fn default() -> Self {
+        let config = config::ShynkickConfig::load();
+        let params = ShynkickParams::with_live_os(config.default_os_live);
+        Self::new(Arc::new(params), config)
+    }
+}
+impl ShynkickPlugin {
+    fn new(params: Arc<ShynkickParams>, config: config::ShynkickConfig) -> Self {
         Self {
+            library: Arc::new(worker::Library::new(config)),
             reference: Default::default(),
             offline: false,
             playback: Default::default(),
             worker: None,
-            params: Default::default(),
+            params,
             engine: Default::default(),
             rack: FxRackState::new(44100.),
             fx: Box::default(),
@@ -197,6 +210,8 @@ impl Plugin for ShynkickPlugin {
             self.rack.convolution_bank(),
             self.reference.clone(),
             self.playback.queue(),
+            self.library.clone(),
+            self.audition.clone(),
         )
         .ok();
         self.reset();
@@ -237,6 +252,9 @@ impl Plugin for ShynkickPlugin {
         } else {
             (120., None)
         };
+        self.library
+            .tempo
+            .store((tempo as f32).to_bits(), Ordering::Relaxed);
         let step = tempo / (60. * self.rate as f64);
         let root = self.params.root_midi.value() as u8;
         let gain = util::db_to_gain(self.params.out_gain.value());
@@ -245,14 +263,14 @@ impl Plugin for ShynkickPlugin {
         for (i, mut frame) in buffer.iter_samples().enumerate() {
             if i == 0 && self.audition.swap(false, Ordering::AcqRel) {
                 if !ab {
-                    self.trigger(root, 1.);
+                    self.trigger(root, self.params.audition_vel.value());
                 } else if !blocked {
                     self.playback
                         .trigger(self.reference.offset(), reference_gain);
                 }
             }
             if start.is_some_and(|b| loop_hit(mode, b + i as f64 * step, step)) {
-                self.trigger(root, 1.);
+                self.trigger(root, self.params.audition_vel.value());
             }
             while let Some(event) = next {
                 if event.timing() > i as u32 {

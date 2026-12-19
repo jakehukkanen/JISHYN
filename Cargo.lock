@@ -4017,11 +4017,14 @@ name = "shynkick"
 version = "0.4.1"
 dependencies = [
  "assert_no_alloc",
+ "hound",
  "jishyn-dsp",
  "jishyn-ui",
  "nih_plug",
  "nih_plug_vizia",
  "rfd",
+ "serde",
+ "serde_json",
  "url",
  "x11rb 0.13.2",
 ]

@@ -3,9 +3,11 @@ mod header;
 mod layer_tabs;
 pub(crate) mod mseg_canvas;
 mod ref_bar;
+mod sample_browser;
+mod settings_modal;
 mod source_strip;
 #[cfg(target_os = "linux")]
-mod x11_drop;
+pub(crate) mod x11_drop;
 use crate::params::*;
 use fx_host::ShynkickFxRackHost;
 use jishyn_dsp::shynkick::*;
@@ -16,7 +18,7 @@ use jishyn_ui::{
         self, FxRackEvent, FxRackLayoutMode,
         picker_menu::{FxOverlayMenuKind, FxOverlayMenuState},
     },
-    fx_units::{create_standalone_fx_editor, expanded_standalone_default_state},
+    fx_units::create_standalone_fx_editor,
     theme,
     tokens::*,
 };
@@ -30,6 +32,11 @@ use std::sync::{
 #[derive(Lens)]
 struct ShynkickUiData {
     params: Arc<ShynkickParams>,
+    library: Arc<crate::worker::Library>,
+    settings: bool,
+    browser: bool,
+    search: String,
+    folder: Option<String>,
     gui: Arc<dyn GuiContext>,
     host: Arc<ShynkickFxRackHost>,
     reference: Arc<crate::worker::ReferenceSession>,
@@ -51,7 +58,7 @@ struct ShynkickUiData {
     snapped: bool,
 }
 use ShynkickUiData as Ui;
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ShynkickUiEvent {
     Focus(usize),
     Picker,
@@ -68,7 +75,9 @@ enum ShynkickUiEvent {
     Preset(i8),
     Save,
     Compare,
-    Export,
+    Browser,
+    Search(String),
+    Folder(Option<String>),
     Settings,
     Route,
 }
@@ -167,11 +176,14 @@ impl Model for Ui {
                 Action::Preset(direction) => {
                     let _ = direction;
                 }
-                Action::Save
-                | Action::Compare
-                | Action::Export
-                | Action::Settings
-                | Action::Route => {}
+                Action::Save | Action::Compare | Action::Route => {}
+                Action::Settings => {
+                    self.browser = false;
+                    self.settings = !self.settings;
+                }
+                Action::Browser => self.browser = !self.browser,
+                Action::Search(ref q) => self.search = q.clone(),
+                Action::Folder(ref path) => self.folder = path.clone(),
             }
             cx.needs_redraw();
         });
@@ -249,11 +261,30 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
     let params = plugin.params.clone();
     let live = plugin.engine.telemetry.clone();
     let audition = plugin.audition.clone();
+    let library = plugin.library.clone();
+    let scale = library.config.lock().unwrap().ui_scale;
     create_standalone_fx_editor(
-        expanded_standalone_default_state(SHYNKICK_WINDOW_W, SHYNKICK_WINDOW_H),
-        move |cx, gui, theme, scale| {
-            jishyn_ui::shell::UiShellState::new(theme, scale).install(cx);
+        nih_plug_vizia::ViziaState::new_with_default_scale_factor(
+            || (SHYNKICK_WINDOW_W, SHYNKICK_WINDOW_H),
+            scale as f64 / 100.,
+        ),
+        move |cx, gui, _, _| {
+            let config = library.config.lock().unwrap().clone();
+            let themes = library.clone();
+            let scales = library.clone();
+            jishyn_ui::shell::UiShellState::new(
+                theme::find_theme_by_name(&config.theme),
+                config.ui_scale,
+            )
+            .with_theme_callback(move |name| themes.update(|c| c.theme = name.into()))
+            .with_scale_callback(move |scale| scales.update(|c| c.ui_scale = scale))
+            .install(cx);
             Ui {
+                library: library.clone(),
+                settings: false,
+                browser: false,
+                search: String::new(),
+                folder: None,
                 reference: reference.clone(),
                 wave: wave.clone(),
                 params: params.clone(),
@@ -320,6 +351,8 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 );
                 fx_rack::picker_menu::build_fx_overlay_menu(cx, host.clone(), gui.clone());
                 fx_rack::drag_overlay::FxDragOverlay::new(cx, host.drag.clone());
+                settings_modal::mount(cx);
+                sample_browser::mount(cx);
             })
             .class("plugin-root");
         },
