@@ -225,6 +225,8 @@ impl ShynkickEngine {
             self.telemetry.peaks[i].store(0, Ordering::Relaxed);
             let p = &self.active.layers[i];
             if p.kind == LayerKind::Off {
+                // Linked layers still read layer zero's timing while it is off.
+                l.noise.timing = 1.;
                 continue;
             }
             l.filters = Default::default();
@@ -297,6 +299,27 @@ impl ShynkickEngine {
         self.cursor += 1;
         self.telemetry.cursor.store(self.cursor, Ordering::Release);
         buses
+    }
+}
+
+#[test]
+fn linked_pitch_ignores_previous_humanization_when_layer_zero_is_off() {
+    let mut engine = ShynkickEngine::default();
+    let bank = ShynkickMsegBank::default();
+    engine.params.layers[0].humanize = 1.;
+    engine.trigger(36, 1., &bank);
+    assert_ne!(engine.layers[0].noise.timing, 1.);
+
+    // Compare the linked oscillator with an identical, unlinked pitch sweep.
+    engine.params.layers[0].kind = LayerKind::Off;
+    engine.params.layers[1] = ShynkickLayerParams::new(LayerKind::Osc);
+    engine.params.layers[1].link_to_layer0 = true;
+    engine.params.layers[2] = ShynkickLayerParams::new(LayerKind::Osc);
+    engine.params.layers[2].bus = LayerBusDest::BusB;
+    engine.trigger(36, 1., &bank);
+    for _ in 0..512 {
+        let [linked, reference, ..] = engine.process_sample();
+        assert_eq!(linked, reference);
     }
 }
 
