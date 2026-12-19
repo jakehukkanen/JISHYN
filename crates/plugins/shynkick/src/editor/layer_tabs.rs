@@ -77,8 +77,15 @@ pub fn build(cx: &mut Context) {
                         )
                         .checked(Ui::focus.map(move |f| *f == i));
                         if count > 1 {
-                            CrossButton::new(cx, move |cx| cx.emit(Action::Remove(i)))
+                            let _close = CrossButton::new(cx, move |cx| cx.emit(Action::Remove(i)))
                                 .size(Pixels(CONTROL_H));
+                            #[cfg(feature = "ui-inspector")]
+                            let _ = _close.name(
+                                [
+                                    "remove_1", "remove_2", "remove_3", "remove_4", "remove_5",
+                                    "remove_6",
+                                ][i],
+                            );
                         }
                     })
                     .height(Pixels(CONTROL_H));
@@ -97,6 +104,6 @@ pub fn build(cx: &mut Context) {
             }
         });
         Element::new(cx);
-        button(cx, "ROUTE", 68., |cx| cx.emit(Action::Route));
+        button(cx, "ROUTE", 68., |cx| cx.emit(Action::Route)).checked(Ui::route);
     });
 }

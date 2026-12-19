@@ -3,6 +3,8 @@ mod header;
 mod layer_tabs;
 pub(crate) mod mseg_canvas;
 mod ref_bar;
+mod routing_tab;
+use crate::presets::{self, ShynkickPreset};
 mod sample_browser;
 mod settings_modal;
 mod source_strip;
@@ -33,6 +35,9 @@ use std::sync::{
 struct ShynkickUiData {
     params: Arc<ShynkickParams>,
     library: Arc<crate::worker::Library>,
+    route: bool,
+    compare: presets::Compare,
+    preset_rev: u64,
     settings: bool,
     browser: bool,
     search: String,
@@ -73,6 +78,8 @@ enum ShynkickUiEvent {
     Snapped(bool),
     Sync,
     Preset(i8),
+    Factory(usize),
+    Load,
     Save,
     Compare,
     Browser,
@@ -87,6 +94,37 @@ fn set<P: Param>(gui: &dyn GuiContext, p: &P, value: P::Plain) {
     setter.begin_set_parameter(p);
     setter.set_parameter(p, value);
     setter.end_set_parameter(p);
+}
+fn dialog() -> rfd::FileDialog {
+    rfd::FileDialog::new().add_filter("SHYNKICK preset", &["json"])
+}
+fn report(error: std::io::Error) {
+    rfd::MessageDialog::new()
+        .set_title("Preset error")
+        .set_description(error.to_string())
+        .show();
+}
+impl Ui {
+    fn select(&mut self, p: ShynkickPreset) {
+        self.restore(&p);
+        self.compare = presets::Compare::new(p);
+    }
+    fn restore(&mut self, p: &ShynkickPreset) {
+        p.apply(&self.params, self.gui.as_ref());
+        self.host.bank.request_sync();
+        self.node = 0;
+        self.focus = 0;
+        self.fx_ui_rev += 1;
+        self.fx_val_rev += 1;
+        self.layer_tabs_rev += 1;
+        self.mseg_val_rev += 1;
+        self.preset_rev += 1;
+    }
+}
+impl Drop for Ui {
+    fn drop(&mut self) {
+        *self.library.compare.lock().unwrap() = Some(self.compare.clone());
+    }
 }
 impl Model for Ui {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
@@ -108,11 +146,13 @@ impl Model for Ui {
             match *a {
                 Action::Picker => self.picker = !self.picker,
                 Action::Focus(i) => {
+                    self.route = false;
                     self.focus = i;
                     self.node = 0;
                     self.picker = false;
                 }
                 Action::Add(kind) => {
+                    self.route = false;
                     if let Some(i) = layers
                         .iter()
                         .position(|l| l.kind.value() == LayerKindParam::Off)
@@ -172,11 +212,49 @@ impl Model for Ui {
                     self.mseg_val_rev += 1;
                 }
                 Action::Snapped(v) => self.snapped = v,
-                // Presets, routing and file integration are provided by the follow-up editors.
+                Action::Route => self.route = !self.route,
                 Action::Preset(direction) => {
-                    let _ = direction;
+                    let i = presets::NAMES
+                        .iter()
+                        .position(|n| *n == self.compare.baseline.name)
+                        .unwrap_or(0);
+                    cx.emit(Action::Factory(
+                        (i as i8 + direction).rem_euclid(presets::NAMES.len() as i8) as usize,
+                    ));
                 }
-                Action::Save | Action::Compare | Action::Route => {}
+                Action::Factory(i) => self.select(ShynkickPreset::capture(&presets::factory(i))),
+                Action::Load => {
+                    if let Some(path) = dialog().pick_file() {
+                        match ShynkickPreset::load(&path) {
+                            Ok(p) => self.select(p),
+                            Err(e) => report(e),
+                        }
+                    }
+                }
+                Action::Save => {
+                    if let Some(path) = dialog()
+                        .set_file_name(format!("{}.json", self.compare.baseline.name))
+                        .save_file()
+                    {
+                        let mut p = ShynkickPreset::capture(&self.params);
+                        if let Some(name) = path.file_stem() {
+                            p.name = name.to_string_lossy().into_owned();
+                        }
+                        let cfg = self.library.config.lock().unwrap().clone();
+                        match p.save(&path, &cfg) {
+                            Ok(()) => {
+                                *self.params.preset_name.lock().unwrap() = p.name.clone();
+                                self.compare.baseline = p;
+                                self.preset_rev += 1;
+                            }
+                            Err(e) => report(e),
+                        }
+                    }
+                }
+                Action::Compare => {
+                    let current = self.compare.swap(&self.params);
+                    self.restore(&current);
+                }
                 Action::Settings => {
                     self.browser = false;
                     self.settings = !self.settings;
@@ -279,8 +357,18 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
             .with_theme_callback(move |name| themes.update(|c| c.theme = name.into()))
             .with_scale_callback(move |scale| scales.update(|c| c.ui_scale = scale))
             .install(cx);
+            let params_compare = library
+                .compare
+                .lock()
+                .unwrap()
+                .take()
+                .filter(|c| c.baseline.name == *params.preset_name.lock().unwrap())
+                .unwrap_or_else(|| presets::Compare::new(ShynkickPreset::capture(&params)));
             Ui {
                 library: library.clone(),
+                route: false,
+                compare: params_compare,
+                preset_rev: 0,
                 settings: false,
                 browser: false,
                 search: String::new(),
@@ -323,11 +411,21 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                         Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
                             layer_tabs::build(cx);
                         });
-                        mseg_canvas::controls(cx);
-                        ref_bar::build(cx);
-                        mseg_canvas::build(cx);
-                        Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                            Binding::new(cx, Ui::focus, |cx, l| source_strip::build(cx, l.get(cx)));
+                        Binding::new(cx, Ui::route, |cx, l| {
+                            if l.get(cx) {
+                                Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                    routing_tab::build(cx)
+                                });
+                            } else {
+                                mseg_canvas::controls(cx);
+                                ref_bar::build(cx);
+                                mseg_canvas::build(cx);
+                                Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                    Binding::new(cx, Ui::focus, |cx, l| {
+                                        source_strip::build(cx, l.get(cx))
+                                    });
+                                });
+                            }
                         });
                         header::footer(cx);
                     })

@@ -519,3 +519,388 @@ expect_visible = true
 [[steps]]
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Snap Ø[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:remove_3"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:OSCILLATOR[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:fx_insert"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Clipper[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:1/30[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:ROUTE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Source Routing Matrix[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FX Lane Topology[0]"
+expect_visible = true
+
+# Two source rows precede Lane A. Verify its wing M button and FX Unit
+# respond to ROUTE without a rack edit or tab change.
+[[steps]]
+action = "screenshot"
+id = "lane_a_active"
+
+[[steps]]
+action = "ui_click"
+selector = "text:Mute[2]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "lane_a_muted"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 869, y = 4, width = 22, height = 20 }
+min_changed_pixels = 80
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 866, y = 32, width = 44, height = 21 }
+min_changed_pixels = 80
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 823, y = 100, width = 180, height = 90 }
+min_changed_pixels = 500
+
+[[steps]]
+action = "ui_click"
+selector = "text:Mute[2]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "lane_a_restored"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 869, y = 4, width = 22, height = 20 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 866, y = 32, width = 44, height = 21 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 823, y = 100, width = 180, height = 90 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "ui_click"
+selector = "text:Init Kick *[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Punch Tech F1[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Punch Tech F1[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:ROUTE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Snap Ø[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Punch Tech F1 *[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:A | B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Punch Tech F1[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:A | B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Punch Tech F1 *[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Punch Tech F1 *[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Wide Room Clap[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Wide Room Clap[0]"
+expect_visible = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 36
+velocity = 1.0
+on = true
+
+[[steps]]
+action = "step"
+ms = 120.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "ui_click"
+selector = "text:ROUTE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:DIR[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Wide Room Clap *[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "close_gui"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 650.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Wide Room Clap *[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:A | B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Wide Room Clap[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

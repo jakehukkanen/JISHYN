@@ -45,12 +45,27 @@ impl LoadedSample {
 /// Offline only. Pass None to keep the file rate.
 pub fn decode_wav_file(path: &Path, target_sr: Option<u32>) -> Result<LoadedSample, String> {
     // Some malformed format chunks can panic inside the decoder.
-    std::panic::catch_unwind(|| decode(path, target_sr))
+    std::panic::catch_unwind(|| decode(path, target_sr, hound::WavReader::open(path)))
         .map_err(|_| "Malformed WAV header".to_owned())?
 }
 
-fn decode(path: &Path, target_sr: Option<u32>) -> Result<LoadedSample, String> {
-    let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+/// Decode a portable preset on the sample loader thread.
+pub fn decode_wav_bytes(path: &Path, bytes: &[u8]) -> Result<LoadedSample, String> {
+    std::panic::catch_unwind(|| {
+        decode(
+            path,
+            None,
+            hound::WavReader::new(std::io::Cursor::new(bytes)),
+        )
+    })
+    .map_err(|_| "Malformed WAV header".to_owned())?
+}
+fn decode<R: std::io::Read>(
+    path: &Path,
+    target_sr: Option<u32>,
+    reader: Result<hound::WavReader<R>, hound::Error>,
+) -> Result<LoadedSample, String> {
+    let mut reader = reader.map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let sr = target_sr.unwrap_or(spec.sample_rate);
     if !(1..=768000).contains(&spec.sample_rate)

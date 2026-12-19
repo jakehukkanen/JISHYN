@@ -40,6 +40,9 @@ impl ShynkickFxRackHost {
     }
 }
 impl FxRackParams for ShynkickParams {
+    fn display_lane(bus: usize) -> usize {
+        2 - bus
+    }
     const WINDOW_SIZE: (u32, u32) = (SHYNKICK_WINDOW_W, SHYNKICK_WINDOW_H);
     fn params_lens() -> impl Lens<Target = Arc<Self>> + Clone {
         ShynkickUiData::params

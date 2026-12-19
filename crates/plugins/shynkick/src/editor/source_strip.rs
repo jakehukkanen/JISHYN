@@ -16,6 +16,7 @@ pub fn build(cx: &mut Context, i: usize) {
             .width(Pixels(115.));
             bold_label(cx, "Route", "tab-btn-label").width(Pixels(50.));
             for (n, label) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                let n = routing_tab::destination(n);
                 button(cx, label, 30., move |cx| {
                     set(
                         Ui::gui.get(cx).as_ref(),

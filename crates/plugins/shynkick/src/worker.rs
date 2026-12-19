@@ -68,6 +68,7 @@ impl ReferenceSession {
     }
 }
 pub struct Library {
+    pub compare: Mutex<Option<crate::presets::Compare>>,
     pub config: Mutex<ShynkickConfig>,
     pub index: Mutex<Option<Arc<SampleLibraryIndex>>>,
     pub status: Mutex<String>,
@@ -82,6 +83,7 @@ impl Library {
     pub fn new(config: ShynkickConfig) -> Self {
         Self {
             config: Mutex::new(config),
+            compare: Default::default(),
             index: Default::default(),
             status: Mutex::new("Scanning...".into()),
             scan: AtomicBool::new(true),
@@ -149,6 +151,7 @@ impl FxProvisionWorker {
                 let mut loaded: [Option<Arc<jishyn_dsp::LoadedSample>>; 6] = Default::default();
                 let mut preview = None;
                 library.scan.store(true, Ordering::Release);
+                let mut embedded: [Option<Arc<String>>; 6] = Default::default();
                 let mut current: [Option<PathBuf>; 6] = Default::default();
                 let mut revision = None;
                 let mut pending = None;
@@ -210,20 +213,34 @@ impl FxProvisionWorker {
                         preview = Some(i);
                     }
                     let index = library.index.lock().unwrap().clone();
+                    let wav = params.embedded.lock().unwrap().clone();
                     let paths = params.sample_paths.lock().unwrap().clone();
                     for (i, path) in paths.into_iter().enumerate() {
-                        if current[i].as_ref() == Some(&path) {
+                        if current[i].as_ref() == Some(&path)
+                            && match (&embedded[i], &wav[i]) {
+                                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                                (None, None) => true,
+                                _ => false,
+                            }
+                        {
                             continue;
                         }
                         current[i] = None;
-                        let sample = root
+                        let sample = wav[i]
                             .as_ref()
-                            .filter(|_| !path.as_os_str().is_empty())
-                            .and_then(|root| index.as_ref()?.resolve_sample_path(root, &path))
-                            .and_then(|file| decode_wav_file(&file, None).ok())
+                            .and_then(|s| crate::presets::decode(&path, s))
+                            .or_else(|| {
+                                root.as_ref()
+                                    .filter(|_| !path.as_os_str().is_empty())
+                                    .and_then(|root| {
+                                        index.as_ref()?.resolve_sample_path(root, &path)
+                                    })
+                                    .and_then(|file| decode_wav_file(&file, None).ok())
+                            })
                             .map(Arc::new);
                         if samples.enqueue(i, sample.clone()).is_ok() {
                             loaded[i] = sample;
+                            embedded[i] = wav[i].clone();
                             current[i] = Some(path);
                         }
                     }
@@ -306,14 +323,8 @@ fn export_hit(
             .as_nanos()
     ));
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
-    let path = crate::export::render_offline_wav(
-        &dir,
-        crate::PRESET_NAME,
-        params,
-        samples,
-        &config,
-        tempo,
-    )?;
+    let name = params.preset_name.lock().unwrap().clone();
+    let path = crate::export::render_offline_wav(&dir, &name, params, samples, &config, tempo)?;
     #[cfg(target_os = "linux")]
     if drag && crate::editor::x11_drop::drag_file(&path).unwrap_or(false) {
         return Ok(());

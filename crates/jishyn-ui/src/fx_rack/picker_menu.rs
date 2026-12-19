@@ -270,10 +270,10 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
                 FxOverlayMenuKind::Picker { bus, target } => {
                     let header = match target {
                         FxPickerTarget::InsertAt(_) => {
-                            format!("ADD EFFECT  --  {}", lane_name(bus))
+                            format!("ADD EFFECT  --  {}", lane_name(P::display_lane(bus)))
                         }
                         FxPickerTarget::ReplaceSlot(_) => {
-                            format!("REPLACE EFFECT  --  {}", lane_name(bus))
+                            format!("REPLACE EFFECT  --  {}", lane_name(P::display_lane(bus)))
                         }
                     };
                     bold_label(cx, &header, "mod-context-header")
@@ -313,7 +313,11 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
                 FxOverlayMenuKind::UnitContext { bus, pos, slot } => {
                     let fx_ty =
                         jishyn_dsp::FxType::from(p_bind.fx_bus_slots(bus)[slot].fx_type.value());
-                    let hdr = format!("{}  ({})", fx_ty.label().to_uppercase(), lane_name(bus));
+                    let hdr = format!(
+                        "{}  ({})",
+                        fx_ty.label().to_uppercase(),
+                        lane_name(P::display_lane(bus))
+                    );
                     bold_label(cx, &hdr, "mod-context-header")
                         .width(Stretch(1.0))
                         .height(Pixels(HEADER_H))
@@ -383,7 +387,7 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
                         let p_mv = p_bind.clone();
                         let g_mv = g_bind.clone();
                         let m_mv = m_bind.clone();
-                        let lbl = format!("Move to {}", lane_name(target_bus));
+                        let lbl = format!("Move to {}", lane_name(P::display_lane(target_bus)));
                         build_ctx_item(cx, &lbl, false, move |cx| {
                             let end_pos = p_mv.reconciled_fx_rack_order().len(target_bus);
                             let _ = move_fx_across_lanes(
@@ -425,7 +429,7 @@ pub fn build_fx_overlay_menu<P: FxRackParams>(
                     });
                 }
                 FxOverlayMenuKind::LaneContext { bus } => {
-                    let hdr = format!("{}  ACTIONS", lane_name(bus));
+                    let hdr = format!("{}  ACTIONS", lane_name(P::display_lane(bus)));
                     bold_label(cx, &hdr, "mod-context-header")
                         .width(Stretch(1.0))
                         .height(Pixels(HEADER_H))

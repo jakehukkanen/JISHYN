@@ -62,6 +62,10 @@ use std::{
 /// Parameter storage and lenses are separate from transient editor state so a host
 /// can retain its original parameter nesting and persisted field names.
 pub trait FxRackParams: Sized + Send + Sync + 'static {
+    /// Map between processing and displayed lane order (an involution).
+    fn display_lane(bus: usize) -> usize {
+        bus
+    }
     const WINDOW_SIZE: (u32, u32);
     fn params_lens() -> impl Lens<Target = Arc<Self>> + Clone;
     fn mod_ui_rev_lens() -> impl Lens<Target = u64> + Clone;
@@ -590,7 +594,13 @@ fn build_lane_route_dropdown<P: FxRackParams>(
     const BUS_A_TARGETS: &[(&str, u8)] = &[("-> MST", 0), ("-> B", 1), ("-> C", 2)];
     const BUS_B_TARGETS: &[(&str, u8)] = &[("-> MST", 0), ("-> C", 2)];
 
-    let items: &'static [(&'static str, u8)] = if bus_idx == 0 {
+    let items: &'static [(&'static str, u8)] = if P::display_lane(2) == 0 {
+        if bus_idx == 0 {
+            &[("-> MST", 0), ("-> A", 2), ("-> B", 1)]
+        } else {
+            &[("-> MST", 0), ("-> A", 2)]
+        }
+    } else if bus_idx == 0 {
         BUS_A_TARGETS
     } else {
         BUS_B_TARGETS
@@ -643,7 +653,11 @@ fn build_lane_route_dropdown<P: FxRackParams>(
                             P::params_lens().map(move |p| {
                                 let topo: FxBusTopology = p.fx_bus_topology().value().into();
                                 let _ = &p_lbl;
-                                lane_target_label(cur_target(topo)).to_string()
+                                match cur_target(topo) {
+                                    2 if P::display_lane(2) == 0 => "-> A",
+                                    t => lane_target_label(t),
+                                }
+                                .to_string()
                             }),
                         );
                     })
@@ -685,12 +699,11 @@ fn build_lane_mute_button<P: FxRackParams>(
     params: Arc<P>,
     gui_context: Arc<dyn GuiContext>,
 ) {
-    let press_params = params.clone();
     Button::new(
         cx,
         move |cx| {
             let setter = ParamSetter::new(gui_context.as_ref());
-            let param = press_params.fx_bus_muted_param(bus_idx);
+            let param = params.fx_bus_muted_param(bus_idx);
             setter.begin_set_parameter(param);
             setter.set_parameter(param, !param.value());
             setter.end_set_parameter(param);
@@ -703,7 +716,7 @@ fn build_lane_mute_button<P: FxRackParams>(
         },
     )
     .class("fx-lane-mute-btn")
-    .checked(P::mod_ui_rev_lens().map(move |_| params.fx_bus_muted_param(bus_idx).value()))
+    .checked(P::params_lens().map(move |p| p.fx_bus_muted_param(bus_idx).value()))
     .width(Pixels(tokens::FX_LANE_MUTE_W))
     .height(Pixels(tokens::FX_LANE_MUTE_H))
     .top(Stretch(1.0))
@@ -717,7 +730,7 @@ fn build_lane_header<P: FxRackParams>(
     gui_context: Arc<dyn GuiContext>,
     mod_ui: Arc<dyn FxRackHost<Params = P>>,
 ) {
-    let title = lane_name(bus_idx);
+    let title = lane_name(P::display_lane(bus_idx));
     let (lvl_dest, pan_dest) = match bus_idx {
         0 => (ModDestination::BusALevel, ModDestination::BusAPan),
         1 => (ModDestination::BusBLevel, ModDestination::BusBPan),
@@ -934,9 +947,6 @@ fn build_lanes<P: FxRackParams>(
             let p_lane = params.clone();
             let g_lane = gui_context.clone();
             let m_lane = mod_ui.clone();
-            let p_byp = params.clone();
-            let p_mute = params.clone();
-            let p_opac = params.clone();
             VStack::new(cx, move |cx| {
                 build_lane_header(cx, bus_idx, p_lane.clone(), g_lane.clone(), m_lane.clone());
 
@@ -988,6 +998,12 @@ fn build_lanes<P: FxRackParams>(
                                         can_add,
                                         count == 0,
                                     );
+                                    #[cfg(feature = "ui-inspector")]
+                                    let zone = if single_lane {
+                                        zone.name("fx_insert")
+                                    } else {
+                                        zone
+                                    };
                                     if single_lane && count > 0 {
                                         // Keep the insertion target visible beneath two compact FX Units.
                                         zone.min_height(Pixels(
@@ -1008,10 +1024,10 @@ fn build_lanes<P: FxRackParams>(
                     .entity()
                 })
                 .class("fx-lane-viewport")
-                .opacity(P::mod_ui_rev_lens().map(move |_| {
-                    if p_opac.fx_bus_muted_param(bus_idx).value() {
+                .opacity(P::params_lens().map(move |p| {
+                    if p.fx_bus_muted_param(bus_idx).value() {
                         0.42
-                    } else if !p_opac.fx_bus_enabled_param(bus_idx).value() {
+                    } else if !p.fx_bus_enabled_param(bus_idx).value() {
                         0.58
                     } else {
                         1.0
@@ -1023,11 +1039,11 @@ fn build_lanes<P: FxRackParams>(
             .class("fx-lane")
             .toggle_class(
                 "fx-lane-bypassed",
-                P::mod_ui_rev_lens().map(move |_| !p_byp.fx_bus_enabled_param(bus_idx).value()),
+                P::params_lens().map(move |p| !p.fx_bus_enabled_param(bus_idx).value()),
             )
             .toggle_class(
                 "fx-lane-muted",
-                P::mod_ui_rev_lens().map(move |_| p_mute.fx_bus_muted_param(bus_idx).value()),
+                P::params_lens().map(move |p| p.fx_bus_muted_param(bus_idx).value()),
             )
             .row_between(Pixels(tokens::SPACE_SM))
             .width(Stretch(1.0))
@@ -1080,9 +1096,14 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
         return;
     }
     VStack::new(cx, move |cx| {
-        LaneSelection::default().build(cx);
+        LaneSelection {
+            active: P::display_lane(0),
+        }
+        .build(cx);
         HStack::new(cx, |cx| {
             for (bus, label) in ["A", "B", "C"].into_iter().enumerate() {
+                let index = bus;
+                let bus = P::display_lane(index);
                 HStack::new(cx, |cx| {
                     let _tab = Button::new(
                         cx,
@@ -1094,7 +1115,7 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::CONTROL_H));
                     #[cfg(feature = "ui-inspector")]
-                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][bus]);
+                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][index]);
                     LedToggleSwitch::new(
                         cx,
                         P::params_lens(),

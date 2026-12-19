@@ -2,17 +2,42 @@ use super::*;
 pub fn top(cx: &mut Context) {
     row(cx, |cx| {
         bold_label(cx, "SHYNKICK", "header-title")
-            .width(Pixels(140.))
+            .width(Pixels(115.))
             .height(Pixels(CONTROL_H * 1.5));
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(-1)), ArrowDir::Left)
             .size(Pixels(CONTROL_H));
-        button(cx, crate::PRESET_NAME, 120., |cx| {
-            cx.emit(Action::Preset(0))
+        Binding::new(cx, Ui::preset_rev, |cx, _| {
+            let ui = cx.data::<Ui>().unwrap();
+            let label = std::rc::Rc::new(ui.compare.baseline.label(ui.params.clone()));
+            Dropdown::new(
+                cx,
+                move |cx| {
+                    let label = label.clone();
+                    bold_label(cx, Ui::params.map(move |_| label()), "tab-btn-label")
+                        .width(Stretch(1.))
+                        .height(Pixels(CONTROL_H))
+                },
+                |cx| {
+                    for (i, name) in presets::NAMES.iter().enumerate() {
+                        bold_label(cx, *name, "dropdown-item").on_press(move |cx| {
+                            cx.emit(PopupEvent::Close);
+                            cx.emit(Action::Factory(i));
+                        });
+                    }
+                    bold_label(cx, "Load JSON…", "dropdown-item").on_press(|cx| {
+                        cx.emit(PopupEvent::Close);
+                        cx.emit(Action::Load);
+                    });
+                },
+            )
+            .width(Pixels(CONTROL_H * 10.))
+            .height(Pixels(CONTROL_H));
         });
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(1)), ArrowDir::Right)
             .size(Pixels(CONTROL_H));
         button(cx, "Save", 54., |cx| cx.emit(Action::Save));
-        button(cx, "A | B", 54., |cx| cx.emit(Action::Compare));
+        button(cx, "A | B", 54., |cx| cx.emit(Action::Compare))
+            .checked(Ui::compare.map(|c| c.side_b));
         Element::new(cx);
         ExportPad::default()
             .build(cx, |cx| {
