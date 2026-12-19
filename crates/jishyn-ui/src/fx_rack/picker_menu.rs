@@ -1,29 +1,29 @@
 //! Top-level floating overlays for the categorized 2-column FX Picker,
 //! FX Unit right-click context menu, and FX Lane header context menu.
 
+use super::{FxRackEvent, FxRackHost, FxRackParams};
 use std::sync::Arc;
 
 use nih_plug::prelude::GuiContext;
 use nih_plug_vizia::vizia::prelude::*;
 
-use super::controls::bold_label;
-use super::fx_rack::slot_ops::{
+use super::slot_ops::{
     FX_PICKER_LEFT_COL, FX_PICKER_RIGHT_COL, FxPickerCategory, add_fx_at, clear_lane,
     duplicate_fx_unit, lane_name, move_fx_across_lanes, remove_fx_slot, replace_fx_slot,
     reset_fx_slot_defaults, set_lane_all_bypassed,
 };
-use super::mod_bar::ModUiState;
-use super::{BASE_HEIGHT, BASE_WIDTH, UiData, UiEvent, tokens};
-use crate::JishynPluginParams;
+use crate::controls::bold_label;
+
+use crate::tokens;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FxPickerTarget {
+pub enum FxPickerTarget {
     InsertAt(usize),
     ReplaceSlot(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum FxOverlayMenuKind {
+pub enum FxOverlayMenuKind {
     #[default]
     None,
     Picker {
@@ -41,7 +41,7 @@ pub(crate) enum FxOverlayMenuKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct FxOverlayMenuState {
+pub struct FxOverlayMenuState {
     pub kind: FxOverlayMenuKind,
     pub anchor_x: f32,
     pub anchor_y: f32,
@@ -127,19 +127,17 @@ impl FxOverlayMenuState {
     }
 
     #[inline]
-    fn clamped_left(&self) -> f32 {
+    fn clamped_left(&self, width: u32) -> f32 {
         let w = self.menu_width();
         self.anchor_x
-            .clamp(6.0, (BASE_WIDTH as f32 - w - VIEWPORT_MARGIN_X).max(6.0))
+            .clamp(6.0, (width as f32 - w - VIEWPORT_MARGIN_X).max(6.0))
     }
 
     #[inline]
-    fn clamped_top(&self) -> f32 {
+    fn clamped_top(&self, height: u32) -> f32 {
         let h = self.est_height();
-        self.anchor_y.clamp(
-            6.0,
-            (BASE_HEIGHT as f32 - h - VIEWPORT_MARGIN_BOTTOM).max(6.0),
-        )
+        self.anchor_y
+            .clamp(6.0, (height as f32 - h - VIEWPORT_MARGIN_BOTTOM).max(6.0))
     }
 }
 
@@ -149,14 +147,14 @@ impl Data for FxOverlayMenuState {
     }
 }
 
-fn build_picker_column(
+fn build_picker_column<P: FxRackParams>(
     cx: &mut Context,
     categories: &'static [FxPickerCategory],
     bus: usize,
     target: FxPickerTarget,
-    params: Arc<JishynPluginParams>,
+    params: Arc<P>,
     gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
+    mod_ui: Arc<dyn FxRackHost<Params = P>>,
 ) {
     VStack::new(cx, move |cx| {
         for (cat_idx, cat) in categories.iter().enumerate() {
@@ -185,8 +183,8 @@ fn build_picker_column(
                                 replace_fx_slot(&p, g.as_ref(), &m, bus, slot, fx_ty);
                             }
                         }
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     },
                     move |cx| {
                         bold_label(cx, label, "fx-picker-item-text")
@@ -234,15 +232,14 @@ fn build_ctx_sep(cx: &mut Context) {
     Element::new(cx)
         .class("fx-ctx-sep")
         .width(Stretch(1.0))
-        .height(Pixels(1.0))
-        .top(Pixels(2.0))
-        .bottom(Pixels(2.0));
+        .height(Pixels(tokens::FX_MENU_RULE_H))
+        .top(Pixels(tokens::SPACE_XS))
+        .bottom(Pixels(tokens::SPACE_XS));
 }
 
-pub(crate) fn build_fx_overlay_menu(
+pub fn build_fx_overlay_menu<P: FxRackParams>(
     cx: &mut Context,
-    mod_ui: Arc<ModUiState>,
-    params: Arc<JishynPluginParams>,
+    mod_ui: Arc<dyn FxRackHost<Params = P>>,
     gui_context: Arc<dyn GuiContext>,
 ) {
     // Click-away transparent backdrop
@@ -252,13 +249,12 @@ pub(crate) fn build_fx_overlay_menu(
         .top(Pixels(0.0))
         .width(Stretch(1.0))
         .height(Stretch(1.0))
-        .z_index(355)
-        .display(UiData::fx_menu.map(FxOverlayMenuState::is_visible))
+        .display(P::fx_menu_lens().map(FxOverlayMenuState::is_visible))
         .on_press(|cx| {
-            cx.emit(UiEvent::HideFxOverlayMenu);
+            cx.emit(FxRackEvent::HideFxOverlayMenu);
         });
 
-    let p_root = params;
+    let p_root = mod_ui.params();
     let g_root = gui_context;
     let m_root = mod_ui;
 
@@ -266,7 +262,7 @@ pub(crate) fn build_fx_overlay_menu(
         let p_bind = p_root.clone();
         let g_bind = g_root.clone();
         let m_bind = m_root.clone();
-        Binding::new(cx, UiData::fx_menu, move |cx, menu_lens| {
+        Binding::new(cx, P::fx_menu_lens(), move |cx, menu_lens| {
             let menu = menu_lens.get(cx);
             match menu.kind {
                 FxOverlayMenuKind::None => {}
@@ -309,7 +305,7 @@ pub(crate) fn build_fx_overlay_menu(
                             m_col,
                         );
                     })
-                    .col_between(Pixels(8.0))
+                    .col_between(Pixels(tokens::SPACE_LG))
                     .width(Stretch(1.0))
                     .height(Auto);
                 }
@@ -337,14 +333,14 @@ pub(crate) fn build_fx_overlay_menu(
                             bus,
                             pos + 1,
                         );
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
 
                     let ax = menu.anchor_x;
                     let ay = menu.anchor_y;
                     build_ctx_item(cx, "Replace Effect...", false, move |cx| {
-                        cx.emit(UiEvent::ShowFxPicker(
+                        cx.emit(FxRackEvent::ShowFxPicker(
                             bus,
                             FxPickerTarget::ReplaceSlot(slot),
                             ax,
@@ -352,7 +348,7 @@ pub(crate) fn build_fx_overlay_menu(
                         ));
                     });
                     build_ctx_item(cx, "Insert Above...", false, move |cx| {
-                        cx.emit(UiEvent::ShowFxPicker(
+                        cx.emit(FxRackEvent::ShowFxPicker(
                             bus,
                             FxPickerTarget::InsertAt(pos),
                             ax,
@@ -360,7 +356,7 @@ pub(crate) fn build_fx_overlay_menu(
                         ));
                     });
                     build_ctx_item(cx, "Insert Below...", false, move |cx| {
-                        cx.emit(UiEvent::ShowFxPicker(
+                        cx.emit(FxRackEvent::ShowFxPicker(
                             bus,
                             FxPickerTarget::InsertAt(pos + 1),
                             ax,
@@ -373,8 +369,8 @@ pub(crate) fn build_fx_overlay_menu(
                     let m_rst = m_bind.clone();
                     build_ctx_item(cx, "Reset to Default", false, move |cx| {
                         reset_fx_slot_defaults(&p_rst, g_rst.as_ref(), &m_rst, bus, slot);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
 
                     build_ctx_sep(cx);
@@ -398,22 +394,22 @@ pub(crate) fn build_fx_overlay_menu(
                                 target_bus,
                                 end_pos,
                             );
-                            cx.emit(UiEvent::HideFxOverlayMenu);
-                            cx.emit(UiEvent::ModUiChanged);
+                            cx.emit(FxRackEvent::HideFxOverlayMenu);
+                            cx.emit(crate::UiKitEvent::ModUiChanged);
                         });
                     }
 
                     let m_ca = m_bind.clone();
                     build_ctx_item(cx, "Collapse All in Lane", false, move |cx| {
                         m_ca.set_lane_collapsed(bus, true);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
                     let m_ea = m_bind.clone();
                     build_ctx_item(cx, "Expand All in Lane", false, move |cx| {
                         m_ea.set_lane_collapsed(bus, false);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
 
                     build_ctx_sep(cx);
@@ -423,8 +419,8 @@ pub(crate) fn build_fx_overlay_menu(
                     let m_del = m_bind.clone();
                     build_ctx_item(cx, "Delete", true, move |cx| {
                         remove_fx_slot(&p_del, g_del.as_ref(), &m_del, bus, slot);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
                 }
                 FxOverlayMenuKind::LaneContext { bus } => {
@@ -441,7 +437,7 @@ pub(crate) fn build_fx_overlay_menu(
                     let p_add = p_bind.clone();
                     build_ctx_item(cx, "Add Effect...", false, move |cx| {
                         let end_pos = p_add.reconciled_fx_rack_order().len(bus);
-                        cx.emit(UiEvent::ShowFxPicker(
+                        cx.emit(FxRackEvent::ShowFxPicker(
                             bus,
                             FxPickerTarget::InsertAt(end_pos),
                             ax,
@@ -454,29 +450,29 @@ pub(crate) fn build_fx_overlay_menu(
                     let m_ca = m_bind.clone();
                     build_ctx_item(cx, "Collapse All", false, move |cx| {
                         m_ca.set_lane_collapsed(bus, true);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
                     let m_ea = m_bind.clone();
                     build_ctx_item(cx, "Expand All", false, move |cx| {
                         m_ea.set_lane_collapsed(bus, false);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
 
                     let p_byp = p_bind.clone();
                     let g_byp = g_bind.clone();
                     build_ctx_item(cx, "Bypass All FX", false, move |cx| {
                         set_lane_all_bypassed(&p_byp, g_byp.as_ref(), bus, true);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
                     let p_en = p_bind.clone();
                     let g_en = g_bind.clone();
                     build_ctx_item(cx, "Enable All FX", false, move |cx| {
                         set_lane_all_bypassed(&p_en, g_en.as_ref(), bus, false);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
 
                     build_ctx_sep(cx);
@@ -486,8 +482,8 @@ pub(crate) fn build_fx_overlay_menu(
                     let m_clr = m_bind.clone();
                     build_ctx_item(cx, "Clear Lane", true, move |cx| {
                         clear_lane(&p_clr, g_clr.as_ref(), &m_clr, bus);
-                        cx.emit(UiEvent::HideFxOverlayMenu);
-                        cx.emit(UiEvent::ModUiChanged);
+                        cx.emit(FxRackEvent::HideFxOverlayMenu);
+                        cx.emit(crate::UiKitEvent::ModUiChanged);
                     });
                 }
             }
@@ -495,18 +491,18 @@ pub(crate) fn build_fx_overlay_menu(
     })
     .class("fx-picker-popover")
     .position_type(PositionType::SelfDirected)
-    .left(UiData::fx_menu.map(|m| Pixels(m.clamped_left())))
-    .top(UiData::fx_menu.map(|m| Pixels(m.clamped_top())))
-    .width(UiData::fx_menu.map(|m| Pixels(m.menu_width())))
+    .left(P::fx_menu_lens().map(|m| Pixels(m.clamped_left(P::WINDOW_SIZE.0))))
+    .top(P::fx_menu_lens().map(|m| Pixels(m.clamped_top(P::WINDOW_SIZE.1))))
+    .width(P::fx_menu_lens().map(|m| Pixels(m.menu_width())))
     .height(Auto)
     .row_between(Pixels(OUTER_ROW_GAP))
-    .z_index(365)
-    .display(UiData::fx_menu.map(FxOverlayMenuState::is_visible));
+    .display(P::fx_menu_lens().map(FxOverlayMenuState::is_visible));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::{WINDOW_H as BASE_HEIGHT, WINDOW_W as BASE_WIDTH};
 
     #[test]
     fn overlay_menus_stay_strictly_inside_window_bounds() {
@@ -536,8 +532,8 @@ mod tests {
                 est_h >= exact_h + HEIGHT_SAFETY_CUSHION - 1e-4,
                 "est_height ({est_h}) must include safety cushion above exact_height ({exact_h})"
             );
-            let left = state.clamped_left();
-            let top = state.clamped_top();
+            let left = state.clamped_left(BASE_WIDTH);
+            let top = state.clamped_top(BASE_HEIGHT);
             assert!(
                 left >= 6.0
                     && left + state.menu_width() <= BASE_WIDTH as f32 - VIEWPORT_MARGIN_X + 1e-4

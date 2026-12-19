@@ -2,16 +2,16 @@
 //! (`FxRackOrder` splice), cross-lane move, Alt+Drag duplicate (with `ModMatrix` cloning),
 //! reset, and lane bulk actions.
 
+use super::{FxRackHost, FxRackParams};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource, ModSlot};
 use jishyn_dsp::{FxType, MB_BAND_LEVEL_DEFAULT_NORM, NUM_FX_BUSES, NUM_FX_SLOTS};
 use nih_plug::prelude::{GuiContext, ParamSetter};
 
-use super::super::mod_bar::ModUiState;
-use crate::{
+use super::params::{
     DiopserStagesParam, DistortionModeParam, FilterModeParam, FxBusTopologyParam,
-    FxFilterSlopeParam, FxSlotPluginParams, FxTypeParam, JishynPluginParams, PhaserPolesParam,
+    FxFilterSlopeParam, FxSlotPluginParams, FxTypeParam, PhaserPolesParam,
 };
 
 pub(crate) struct FxPickerCategory {
@@ -22,10 +22,7 @@ pub(crate) struct FxPickerCategory {
 pub(crate) const FX_PICKER_LEFT_COL: &[FxPickerCategory] = &[
     FxPickerCategory {
         title: "DYNAMICS",
-        items: &[
-            ("OTT", FxTypeParam::Ott),
-            ("Limiter", FxTypeParam::Limiter),
-        ],
+        items: &[("OTT", FxTypeParam::Ott), ("Limiter", FxTypeParam::Limiter)],
     },
     FxPickerCategory {
         title: "DISTORTION",
@@ -73,7 +70,11 @@ pub(crate) const FX_PICKER_RIGHT_COL: &[FxPickerCategory] = &[
 ];
 
 #[inline]
-pub(crate) fn slot_enabled_for_bus(p: &JishynPluginParams, bus_idx: usize, slot_idx: usize) -> bool {
+pub(crate) fn slot_enabled_for_bus<P: FxRackParams>(
+    p: &Arc<P>,
+    bus_idx: usize,
+    slot_idx: usize,
+) -> bool {
     p.fx_bus_slots(bus_idx)[slot_idx].enabled.value()
 }
 
@@ -421,8 +422,10 @@ fn write_slot_defaults_for_type(
     }
 }
 
-fn clear_mod_routes_for_slot(params: &JishynPluginParams, bus: usize, slot: usize) {
-    let mut mat = params.mod_matrix.snapshot();
+fn clear_mod_routes_for_slot<P: FxRackParams>(params: &Arc<P>, bus: usize, slot: usize) {
+    let Some(mut mat) = params.matrix() else {
+        return;
+    };
     let mut changed = false;
     for s in &mut mat.slots {
         if let Some((b, sl, _)) = s.destination.fx_slot_param_coords() {
@@ -434,18 +437,20 @@ fn clear_mod_routes_for_slot(params: &JishynPluginParams, bus: usize, slot: usiz
     }
     if changed {
         mat.rebuild_index();
-        params.mod_matrix.store_value(mat);
+        params.store_matrix(mat);
     }
 }
 
-fn remap_mod_routes(
-    params: &JishynPluginParams,
+fn remap_mod_routes<P: FxRackParams>(
+    params: &Arc<P>,
     from_bus: usize,
     from_slot: usize,
     to_bus: usize,
     to_slot: usize,
 ) {
-    let mut mat = params.mod_matrix.snapshot();
+    let Some(mut mat) = params.matrix() else {
+        return;
+    };
     let mut changed = false;
     for s in &mut mat.slots {
         if let Some((b, sl, p)) = s.destination.fx_slot_param_coords() {
@@ -457,18 +462,20 @@ fn remap_mod_routes(
     }
     if changed {
         mat.rebuild_index();
-        params.mod_matrix.store_value(mat);
+        params.store_matrix(mat);
     }
 }
 
-fn clone_mod_routes(
-    params: &JishynPluginParams,
+fn clone_mod_routes<P: FxRackParams>(
+    params: &Arc<P>,
     from_bus: usize,
     from_slot: usize,
     to_bus: usize,
     to_slot: usize,
 ) {
-    let mut mat = params.mod_matrix.snapshot();
+    let Some(mut mat) = params.matrix() else {
+        return;
+    };
     let to_clone: Vec<(ModSlot, usize)> = mat
         .slots
         .iter()
@@ -504,15 +511,15 @@ fn clone_mod_routes(
     }
     if changed {
         mat.rebuild_index();
-        params.mod_matrix.store_value(mat);
+        params.store_matrix(mat);
     }
 }
 
 /// Adds a new FX unit of type `val` into `bus` at visual insertion index `insert_pos`.
-pub(crate) fn add_fx_at(
-    params: &JishynPluginParams,
+pub(crate) fn add_fx_at<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus: usize,
     insert_pos: usize,
     val: FxTypeParam,
@@ -525,31 +532,31 @@ pub(crate) fn add_fx_at(
     let setter = ParamSetter::new(gui_context);
     write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot_idx], val, true);
     clear_mod_routes_for_slot(params, bus, slot_idx);
-    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-        guard.remove(&crate::conv_slot_key(bus, slot_idx));
+    if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
+        guard.remove(&super::params::conv_slot_key(bus, slot_idx));
     }
     mod_ui
-        .conv_bank
+        .conv_bank()
         .set_slot_impulse(bus * NUM_FX_SLOTS + slot_idx, None);
     mod_ui.set_fx_eq_subtab(bus, slot_idx, false);
     mod_ui.set_fx_mb_tab(bus, slot_idx, 0);
     mod_ui.set_fx_collapsed(bus, slot_idx, false);
     order.insert_at(bus, insert_pos, slot_idx);
-    params.fx_rack_order.store_value(order);
+    params.store_order(order);
     mod_ui
-        .fx_swap_queue
+        .fx_swap_queue()
         .provision_slot(bus, slot_idx, FxType::from(val), 1);
     if val == FxTypeParam::Convolution {
-        mod_ui.conv_bank.request_sync();
+        mod_ui.conv_bank().request_sync();
     }
     Some(slot_idx)
 }
 
 /// Replaces the effect in `(bus, slot)` while keeping its exact visual position in the lane.
-pub(crate) fn replace_fx_slot(
-    params: &JishynPluginParams,
+pub(crate) fn replace_fx_slot<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus: usize,
     slot: usize,
     val: FxTypeParam,
@@ -561,28 +568,28 @@ pub(crate) fn replace_fx_slot(
     let slot_params = &params.fx_bus_slots(bus)[slot];
     write_slot_defaults_for_type(&setter, slot_params, val, true);
     clear_mod_routes_for_slot(params, bus, slot);
-    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-        guard.remove(&crate::conv_slot_key(bus, slot));
+    if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
+        guard.remove(&super::params::conv_slot_key(bus, slot));
     }
     mod_ui
-        .conv_bank
+        .conv_bank()
         .set_slot_impulse(bus * NUM_FX_SLOTS + slot, None);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
     mod_ui.set_fx_mb_tab(bus, slot, 0);
     mod_ui.set_fx_collapsed(bus, slot, false);
     mod_ui
-        .fx_swap_queue
+        .fx_swap_queue()
         .provision_slot(bus, slot, FxType::from(val), 1);
     if val == FxTypeParam::Convolution {
-        mod_ui.conv_bank.request_sync();
+        mod_ui.conv_bank().request_sync();
     }
 }
 
 /// Resets an existing FX unit's parameters back to defaults for its current `FxType`.
-pub(crate) fn reset_fx_slot_defaults(
-    params: &JishynPluginParams,
+pub(crate) fn reset_fx_slot_defaults<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus: usize,
     slot: usize,
 ) {
@@ -601,10 +608,10 @@ pub(crate) fn reset_fx_slot_defaults(
 }
 
 /// Removes an FX unit from `bus`, freeing its backing slot, clearing its mod routes, and retiring its engine.
-pub(crate) fn remove_fx_slot(
-    params: &JishynPluginParams,
+pub(crate) fn remove_fx_slot<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus: usize,
     slot: usize,
 ) {
@@ -613,34 +620,41 @@ pub(crate) fn remove_fx_slot(
     }
     let mut order = params.reconciled_fx_rack_order();
     order.remove_slot(bus, slot);
-    params.fx_rack_order.store_value(order);
+    params.store_order(order);
 
     let setter = ParamSetter::new(gui_context);
-    write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot], FxTypeParam::Off, true);
+    write_slot_defaults_for_type(
+        &setter,
+        &params.fx_bus_slots(bus)[slot],
+        FxTypeParam::Off,
+        true,
+    );
     clear_mod_routes_for_slot(params, bus, slot);
-    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-        guard.remove(&crate::conv_slot_key(bus, slot));
+    if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
+        guard.remove(&super::params::conv_slot_key(bus, slot));
     }
     mod_ui
-        .conv_bank
+        .conv_bank()
         .set_slot_impulse(bus * NUM_FX_SLOTS + slot, None);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
     mod_ui.set_fx_mb_tab(bus, slot, 0);
     mod_ui.set_fx_collapsed(bus, slot, false);
-    mod_ui.fx_swap_queue.provision_slot(bus, slot, FxType::Off, 0);
+    mod_ui
+        .fx_swap_queue()
+        .provision_slot(bus, slot, FxType::Off, 0);
 }
 
 /// Reorders a card within the same lane by mutating ONLY `FxRackOrder` (zero param copies,
 /// zero ModMatrix remapping, DAW automation preserved!).
-pub(crate) fn reorder_fx_within_lane(
-    params: &JishynPluginParams,
+pub(crate) fn reorder_fx_within_lane<P: FxRackParams>(
+    params: &Arc<P>,
     bus: usize,
     from_pos: usize,
     to_pos: usize,
 ) -> bool {
     let mut order = params.reconciled_fx_rack_order();
     if order.move_within_lane(bus, from_pos, to_pos) {
-        params.fx_rack_order.store_value(order);
+        params.store_order(order);
         true
     } else {
         false
@@ -649,10 +663,10 @@ pub(crate) fn reorder_fx_within_lane(
 
 /// Moves an FX unit from `(from_bus, from_slot)` to `(to_bus, to_pos)`, copying all parameters,
 /// `STK`, UI state, and remapping `ModMatrix` routes.
-pub(crate) fn move_fx_across_lanes(
-    params: &JishynPluginParams,
+pub(crate) fn move_fx_across_lanes<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     from_bus: usize,
     from_slot: usize,
     to_bus: usize,
@@ -676,9 +690,9 @@ pub(crate) fn move_fx_across_lanes(
 
     let setter = ParamSetter::new(gui_context);
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
-    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-        let src_key = crate::conv_slot_key(from_bus, from_slot);
-        let dst_key = crate::conv_slot_key(to_bus, dst_slot);
+    if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
+        let src_key = super::params::conv_slot_key(from_bus, from_slot);
+        let dst_key = super::params::conv_slot_key(to_bus, dst_slot);
         if let Some(path) = guard.remove(&src_key) {
             guard.insert(dst_key, path);
         } else {
@@ -686,14 +700,14 @@ pub(crate) fn move_fx_across_lanes(
         }
     }
     mod_ui
-        .conv_bank
+        .conv_bank()
         .set_slot_impulse(from_bus * NUM_FX_SLOTS + from_slot, None);
     mod_ui.copy_fx_ui_state(from_bus, from_slot, to_bus, dst_slot);
     remap_mod_routes(params, from_bus, from_slot, to_bus, dst_slot);
 
     order.remove_slot(from_bus, from_slot);
     order.insert_at(to_bus, to_pos, dst_slot);
-    params.fx_rack_order.store_value(order);
+    params.store_order(order);
 
     write_slot_defaults_for_type(
         &setter,
@@ -705,22 +719,24 @@ pub(crate) fn move_fx_across_lanes(
     mod_ui.set_fx_mb_tab(from_bus, from_slot, 0);
     mod_ui.set_fx_collapsed(from_bus, from_slot, false);
 
-    mod_ui.fx_swap_queue.provision_slot(to_bus, dst_slot, ty, stk);
     mod_ui
-        .fx_swap_queue
+        .fx_swap_queue()
+        .provision_slot(to_bus, dst_slot, ty, stk);
+    mod_ui
+        .fx_swap_queue()
         .provision_slot(from_bus, from_slot, FxType::Off, 0);
     if ty == FxType::Convolution {
-        mod_ui.conv_bank.request_sync();
+        mod_ui.conv_bank().request_sync();
     }
     Some(dst_slot)
 }
 
 /// Duplicates an FX unit into `(to_bus, to_pos)`, cloning all parameters, `STK`, UI state,
 /// AND cloning all active `ModMatrix` routes targeting the source unit!
-pub(crate) fn duplicate_fx_unit(
-    params: &JishynPluginParams,
+pub(crate) fn duplicate_fx_unit<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     from_bus: usize,
     from_slot: usize,
     to_bus: usize,
@@ -740,9 +756,9 @@ pub(crate) fn duplicate_fx_unit(
 
     let setter = ParamSetter::new(gui_context);
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
-    if let Ok(mut guard) = params.fx_conv_ir_paths.lock() {
-        let src_key = crate::conv_slot_key(from_bus, from_slot);
-        let dst_key = crate::conv_slot_key(to_bus, dst_slot);
+    if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
+        let src_key = super::params::conv_slot_key(from_bus, from_slot);
+        let dst_key = super::params::conv_slot_key(to_bus, dst_slot);
         if let Some(path) = guard.get(&src_key).cloned() {
             guard.insert(dst_key, path);
         } else {
@@ -753,17 +769,19 @@ pub(crate) fn duplicate_fx_unit(
     clone_mod_routes(params, from_bus, from_slot, to_bus, dst_slot);
 
     order.insert_at(to_bus, to_pos, dst_slot);
-    params.fx_rack_order.store_value(order);
+    params.store_order(order);
 
-    mod_ui.fx_swap_queue.provision_slot(to_bus, dst_slot, ty, stk);
+    mod_ui
+        .fx_swap_queue()
+        .provision_slot(to_bus, dst_slot, ty, stk);
     if ty == FxType::Convolution {
-        mod_ui.conv_bank.request_sync();
+        mod_ui.conv_bank().request_sync();
     }
     Some(dst_slot)
 }
 
-pub(crate) fn set_lane_all_bypassed(
-    params: &JishynPluginParams,
+pub(crate) fn set_lane_all_bypassed<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
     bus: usize,
     bypassed: bool,
@@ -781,31 +799,35 @@ pub(crate) fn set_lane_all_bypassed(
     }
 }
 
-pub(crate) fn clear_lane(
-    params: &JishynPluginParams,
+pub(crate) fn clear_lane<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &dyn GuiContext,
-    mod_ui: &ModUiState,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus: usize,
 ) {
     if bus >= NUM_FX_BUSES {
         return;
     }
     let order = params.reconciled_fx_rack_order();
-    let active: Vec<usize> = order.active_slots(bus).iter().map(|&s| s as usize).collect();
+    let active: Vec<usize> = order
+        .active_slots(bus)
+        .iter()
+        .map(|&s| s as usize)
+        .collect();
     for slot in active {
         remove_fx_slot(params, gui_context, mod_ui, bus, slot);
     }
 }
 
-pub(crate) fn set_fx_bus_topology(
-    params: &JishynPluginParams,
+pub(crate) fn set_fx_bus_topology<P: FxRackParams>(
+    params: &Arc<P>,
     gui_context: &Arc<dyn GuiContext>,
     topo: FxBusTopologyParam,
 ) {
     let setter = ParamSetter::new(gui_context.as_ref());
-    setter.begin_set_parameter(&params.fx_bus_topology);
-    setter.set_parameter(&params.fx_bus_topology, topo);
-    setter.end_set_parameter(&params.fx_bus_topology);
+    setter.begin_set_parameter(params.fx_bus_topology());
+    setter.set_parameter(params.fx_bus_topology(), topo);
+    setter.end_set_parameter(params.fx_bus_topology());
 }
 
 #[inline]

@@ -10,14 +10,14 @@ use nih_plug_vizia::vizia::vg;
 use super::{theme, tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FxDragDropTarget {
+pub enum FxDragDropTarget {
     None,
     Insert { bus: usize, pos: usize },
     Remove,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ActiveFxDrag {
+pub struct ActiveFxDrag {
     pub from_bus: usize,
     pub from_pos: usize,
     pub from_slot: usize,
@@ -51,7 +51,7 @@ impl Default for FxDragInner {
 }
 
 /// Shared UI drag-and-drop coordinator for all 3 FX Rack lanes (`Bus A`, `Bus B`, `Bus C`).
-pub(crate) struct FxDragState {
+pub struct FxDragState {
     inner: Mutex<FxDragInner>,
 }
 
@@ -62,6 +62,11 @@ impl Default for FxDragState {
 }
 
 impl FxDragState {
+    pub(super) fn reset_lanes(&self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            *inner = FxDragInner::default();
+        }
+    }
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(FxDragInner::default()),
@@ -261,13 +266,13 @@ fn compute_drop_target_locked(
 
 /// Top-level non-hoverable `SelfDirected` overlay drawing the live horizontal insertion indicator
 /// and floating translucent FX card header ghost during drag-and-drop.
-pub(crate) struct FxDragOverlay {
+pub struct FxDragOverlay {
     drag_state: Arc<FxDragState>,
     bold_font: Cell<Option<vg::FontId>>,
 }
 
 impl FxDragOverlay {
-    pub(crate) fn new(cx: &mut Context, drag_state: Arc<FxDragState>) -> Handle<'_, Self> {
+    pub fn new(cx: &mut Context, drag_state: Arc<FxDragState>) -> Handle<'_, Self> {
         Self {
             drag_state,
             bold_font: Cell::new(None),
@@ -278,7 +283,6 @@ impl FxDragOverlay {
         .top(Pixels(0.0))
         .width(Stretch(1.0))
         .height(Stretch(1.0))
-        .z_index(380)
         .hoverable(false)
     }
 }
@@ -404,7 +408,7 @@ impl View for FxDragOverlay {
         };
 
         let mut text_paint = vg::Paint::color(text_col);
-        if let Some(font_id) = jishyn_ui::shell::ensure_canvas_bold_font(canvas, &self.bold_font) {
+        if let Some(font_id) = crate::shell::ensure_canvas_bold_font(canvas, &self.bold_font) {
             text_paint.set_font(&[font_id]);
         }
         text_paint.set_font_size(10.0 * dpx);

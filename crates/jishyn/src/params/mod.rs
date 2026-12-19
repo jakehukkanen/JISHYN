@@ -177,31 +177,6 @@ pub(super) fn percentage_param(name: &str, default_val: f32) -> FloatParam {
         .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
-pub(super) fn bipolar_percentage_param(name: &str, default_val: f32) -> FloatParam {
-    FloatParam::new(
-        name,
-        default_val,
-        FloatRange::Linear {
-            min: -1.0,
-            max: 1.0,
-        },
-    )
-    .with_unit(" %")
-    .with_value_to_string(formatters::v2s_f32_percentage(0))
-    .with_string_to_value(formatters::s2v_f32_percentage())
-}
-
-pub(super) fn fx_level_param(name: &str) -> FloatParam {
-    FloatParam::new(name, 1.0, FloatRange::Linear { min: 0.0, max: 2.0 })
-        .with_unit(" %")
-        .with_value_to_string(formatters::v2s_f32_percentage(0))
-        .with_string_to_value(formatters::s2v_f32_percentage())
-}
-
-pub fn conv_slot_key(bus_idx: usize, slot_idx: usize) -> String {
-    format!("{bus_idx}_{slot_idx}")
-}
-
 #[derive(Params)]
 pub struct JishynPluginParams {
     #[persist = "editor-state"]

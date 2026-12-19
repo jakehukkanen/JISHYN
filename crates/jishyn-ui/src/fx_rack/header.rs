@@ -1,35 +1,36 @@
 //! Minimalist FX Unit title bar:
 //! `[Bypass LED] [Title / Drag Handle] [STK Pill] [Collapse Chevron]`.
 
+use super::{FxRackEvent, FxRackHost, FxRackParams};
 use std::sync::Arc;
 
+use crate::widgets::{LedToggleSwitch, LedToggleSwitchExt};
 use jishyn_dsp::FxType;
-use jishyn_ui::widgets::{LedToggleSwitch, LedToggleSwitchExt};
 use nih_plug::prelude::GuiContext;
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
 use nih_plug_vizia::widgets::util::ModifiersExt;
 
-use super::super::controls::{bold_label, build_inline_pill_cell, CollapseButton};
-use super::super::fx_drag_overlay::FxDragDropTarget;
-use super::super::mod_bar::ModUiState;
-use super::super::{theme, tokens, UiData, UiEvent};
+use super::drag_overlay::FxDragDropTarget;
+use crate::controls::{CollapseButton, bold_label, build_inline_pill_cell};
+
+use super::params::FxTypeParam;
 use super::slot_ops::{
     duplicate_fx_unit, move_fx_across_lanes, remove_fx_slot, reorder_fx_within_lane,
 };
-use crate::{FxTypeParam, JishynPluginParams};
+use crate::{theme, tokens};
 
 #[inline]
-fn toggle_slot_collapse_if_active(
+fn toggle_slot_collapse_if_active<P: FxRackParams>(
     cx: &mut EventContext,
-    params: &JishynPluginParams,
-    mod_ui: &ModUiState,
+    params: &Arc<P>,
+    mod_ui: &Arc<dyn FxRackHost<Params = P>>,
     bus_idx: usize,
     slot_idx: usize,
 ) {
     if params.fx_bus_slots(bus_idx)[slot_idx].fx_type.value() != FxTypeParam::Off {
         mod_ui.toggle_fx_collapsed(bus_idx, slot_idx);
-        cx.emit(UiEvent::ModUiChanged);
+        cx.emit(crate::UiKitEvent::ModUiChanged);
     }
 }
 
@@ -37,13 +38,13 @@ fn toggle_slot_collapse_if_active(
 /// - Left-drag (`>= 4 px`) to reorder within lane, move across lanes, `Alt`-duplicate, or drop outside to remove
 /// - Double-click or `Cmd/Ctrl + Click` to collapse/expand card
 /// - Right-click to open the FX Unit context menu
-struct FxTitleDragHandle {
+struct FxTitleDragHandle<P: FxRackParams> {
     bus_idx: usize,
     visual_pos: usize,
     slot_idx: usize,
-    params: Arc<JishynPluginParams>,
+    params: Arc<P>,
     gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
+    mod_ui: Arc<dyn FxRackHost<Params = P>>,
     pressed: bool,
     dragging: bool,
     hovered: bool,
@@ -51,15 +52,15 @@ struct FxTitleDragHandle {
     start_y: f32,
 }
 
-impl FxTitleDragHandle {
+impl<P: FxRackParams> FxTitleDragHandle<P> {
     fn new<'a>(
         cx: &'a mut Context,
         bus_idx: usize,
         visual_pos: usize,
         slot_idx: usize,
-        params: Arc<JishynPluginParams>,
+        params: Arc<P>,
         gui_context: Arc<dyn GuiContext>,
-        mod_ui: Arc<ModUiState>,
+        mod_ui: Arc<dyn FxRackHost<Params = P>>,
     ) -> Handle<'a, Self> {
         let p_lbl = params.clone();
         Self {
@@ -76,14 +77,14 @@ impl FxTitleDragHandle {
             start_y: 0.0,
         }
         .build(cx, move |cx| {
-            let label_lens = UiData::mod_ui_rev.map(move |_| {
+            let label_lens = P::mod_ui_rev_lens().map(move |_| {
                 let ty = FxType::from(p_lbl.fx_bus_slots(bus_idx)[slot_idx].fx_type.value());
                 ty.label().to_string()
             });
             HStack::new(cx, move |cx| {
                 // Subtle grip indicator space (painted in `draw`) + bold effect name
                 Element::new(cx)
-                    .width(Pixels(6.0))
+                    .width(Pixels(tokens::SPACE_MD))
                     .height(Stretch(1.0))
                     .hoverable(false);
                 bold_label(cx, label_lens, "fx-title-text")
@@ -93,7 +94,7 @@ impl FxTitleDragHandle {
                     .child_bottom(Stretch(1.0))
                     .hoverable(false);
             })
-            .col_between(Pixels(2.0))
+            .col_between(Pixels(tokens::SPACE_XS))
             .width(Stretch(1.0))
             .height(Stretch(1.0))
             .hoverable(false);
@@ -103,7 +104,7 @@ impl FxTitleDragHandle {
     }
 }
 
-impl View for FxTitleDragHandle {
+impl<P: FxRackParams> View for FxTitleDragHandle<P> {
     fn element(&self) -> Option<&'static str> {
         Some("fx-title-handle")
     }
@@ -122,7 +123,7 @@ impl View for FxTitleDragHandle {
                 if self.pressed {
                     self.pressed = false;
                     self.dragging = false;
-                    self.mod_ui.fx_drag.cancel_drag();
+                    self.mod_ui.fx_drag().cancel_drag();
                     cx.release();
                     cx.unlock_cursor_icon();
                 }
@@ -171,7 +172,7 @@ impl View for FxTitleDragHandle {
                                     .fx_type
                                     .value(),
                             );
-                            self.mod_ui.fx_drag.start_drag(
+                            self.mod_ui.fx_drag().start_drag(
                                 self.bus_idx,
                                 self.visual_pos,
                                 self.slot_idx,
@@ -181,11 +182,11 @@ impl View for FxTitleDragHandle {
                                 alt,
                                 dpx,
                             );
-                            cx.emit(UiEvent::HideFxOverlayMenu);
-                            cx.emit(UiEvent::ModValChanged);
+                            cx.emit(FxRackEvent::HideFxOverlayMenu);
+                            cx.emit(crate::UiKitEvent::ModValChanged);
                         }
                     } else {
-                        self.mod_ui.fx_drag.update_drag(*x, *y, alt, dpx);
+                        self.mod_ui.fx_drag().update_drag(*x, *y, alt, dpx);
                     }
                     cx.needs_redraw();
                     meta.consume();
@@ -199,9 +200,12 @@ impl View for FxTitleDragHandle {
                     cx.release();
                     cx.unlock_cursor_icon();
                     if was_dragging {
-                        if let Some(drag) = self.mod_ui.fx_drag.finish_drag() {
+                        if let Some(drag) = self.mod_ui.fx_drag().finish_drag() {
                             match drag.drop_target {
-                                FxDragDropTarget::Insert { bus: to_bus, pos: to_pos } => {
+                                FxDragDropTarget::Insert {
+                                    bus: to_bus,
+                                    pos: to_pos,
+                                } => {
                                     if drag.alt_duplicate {
                                         let _ = duplicate_fx_unit(
                                             &self.params,
@@ -242,7 +246,7 @@ impl View for FxTitleDragHandle {
                                 }
                                 FxDragDropTarget::None => {}
                             }
-                            cx.emit(UiEvent::ModUiChanged);
+                            cx.emit(crate::UiKitEvent::ModUiChanged);
                         }
                     }
                     cx.needs_redraw();
@@ -253,17 +257,17 @@ impl View for FxTitleDragHandle {
                 if self.dragging || self.pressed {
                     self.pressed = false;
                     self.dragging = false;
-                    self.mod_ui.fx_drag.cancel_drag();
+                    self.mod_ui.fx_drag().cancel_drag();
                     cx.release();
                     cx.unlock_cursor_icon();
-                    cx.emit(UiEvent::ModValChanged);
+                    cx.emit(crate::UiKitEvent::ModValChanged);
                     cx.needs_redraw();
                     meta.consume();
                 }
             }
             WindowEvent::MouseDown(MouseButton::Right) => {
                 let scale = cx.scale_factor().max(0.01);
-                cx.emit(UiEvent::ShowFxUnitMenu(
+                cx.emit(FxRackEvent::ShowFxUnitMenu(
                     self.bus_idx,
                     self.visual_pos,
                     self.slot_idx,
@@ -290,7 +294,10 @@ impl View for FxTitleDragHandle {
         if self.hovered || self.pressed {
             let mut bg = vg::Path::new();
             bg.rounded_rect(b.x, b.y, b.w, b.h, tokens::RADIUS_PILL * dpx);
-            canvas.fill_path(&bg, &vg::Paint::color(theme::vg_color(&pal.surface_hover, 165)));
+            canvas.fill_path(
+                &bg,
+                &vg::Paint::color(theme::vg_color(&pal.surface_hover, 165)),
+            );
             let mut border = vg::Paint::color(theme::vg_color(&pal.border_light, 210));
             border.set_line_width(1.0 * dpx);
             canvas.stroke_path(&bg, &border);
@@ -319,21 +326,21 @@ impl View for FxTitleDragHandle {
     }
 }
 
-pub(super) fn build_fx_slot_header(
+pub(super) fn build_fx_slot_header<P: FxRackParams>(
     cx: &mut Context,
     bus_idx: usize,
     visual_pos: usize,
     slot_idx: usize,
-    params: Arc<JishynPluginParams>,
+    params: Arc<P>,
     gui_context: Arc<dyn GuiContext>,
-    mod_ui: Arc<ModUiState>,
+    mod_ui: Arc<dyn FxRackHost<Params = P>>,
 ) {
     HStack::new(cx, move |cx| {
         let p_led_cmd = params.clone();
         let m_led_cmd = mod_ui.clone();
         LedToggleSwitch::new(
             cx,
-            UiData::params,
+            P::params_lens(),
             move |p| &p.fx_bus_slots(bus_idx)[slot_idx].enabled,
             "",
             "",
@@ -361,7 +368,7 @@ pub(super) fn build_fx_slot_header(
         HStack::new(cx, move |cx| {
             build_inline_pill_cell(
                 cx,
-                UiData::params,
+                P::params_lens(),
                 move |p| &p.fx_bus_slots(bus_idx)[slot_idx].stack,
                 "STK",
                 4,
@@ -381,7 +388,7 @@ pub(super) fn build_fx_slot_header(
                 if cx.modifiers().contains(Modifiers::ALT) {
                     let target_collapsed = !m_col_press.fx_collapsed(bus_idx, slot_idx);
                     m_col_press.set_lane_collapsed(bus_idx, target_collapsed);
-                    cx.emit(UiEvent::ModUiChanged);
+                    cx.emit(crate::UiKitEvent::ModUiChanged);
                 } else {
                     toggle_slot_collapse_if_active(
                         cx,
@@ -392,7 +399,7 @@ pub(super) fn build_fx_slot_header(
                     );
                 }
             },
-            UiData::mod_ui_rev,
+            P::mod_ui_rev_lens(),
             move |_| m_col_state.fx_collapsed(bus_idx, slot_idx),
         )
         .class("fx-move-btn")
