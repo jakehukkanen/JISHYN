@@ -9,8 +9,8 @@ pub mod fx;
 pub mod henshyn;
 pub use henshyn::{
     HENSHYN_MAX_FFT, HENSHYN_SPECTRUM_BINS, HenshynMode, HenshynProcessParams, HenshynResolution,
-    HenshynStereo, HenshynTelemetry, HenshynScFilterType, HenshynScFilterSlope,
-    henshyn_lo_split_hz, henshyn_lo_split_norm, henshyn_hi_split_hz, henshyn_hi_split_norm,
+    HenshynScFilterSlope, HenshynScFilterType, HenshynStereo, HenshynTelemetry,
+    henshyn_hi_split_hz, henshyn_hi_split_norm, henshyn_lo_split_hz, henshyn_lo_split_norm,
     henshyn_sc_flt_hz, henshyn_sc_flt_norm,
 };
 pub mod insert;
@@ -20,6 +20,8 @@ pub mod noise;
 pub mod oscillator;
 pub mod oversample;
 pub mod serde_lenient;
+pub mod shynkick;
+pub use shynkick::*;
 pub mod voice;
 pub mod waveshaper;
 pub mod wavetable;
