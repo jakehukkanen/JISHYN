@@ -53,6 +53,7 @@ mod clap_noise;
 mod engine;
 mod mseg;
 mod osc;
+pub mod reference;
 mod sample_bank;
 mod sampler;
 
@@ -60,6 +61,7 @@ pub use clap_noise::*;
 pub use engine::*;
 pub use mseg::*;
 pub use osc::*;
+pub use reference::*;
 pub use sample_bank::*;
 pub use sampler::*;
 

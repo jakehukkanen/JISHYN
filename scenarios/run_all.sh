@@ -167,7 +167,14 @@ for fmt in clap vst3; do
             printf '%s\n' '{"kind":"modseq","name":"Sequence One","steps":[{"start_level":0.23}]}' > "${library}/ModSeq/Sequence File.json"
             printf '%s\n' '{"kind":"lfo","name":"Curve One","curve":{"num_nodes":2,"nodes":[{"level_y":1},{"time_x":1}]}}' > "${library}/LFO/Curve File.json"
         fi
+        if [[ "${scen}" == *"shynkick_smoke.toml" ]]; then
+            python3 scenarios/drop_reference.py "${IR_DIR}/test_ir.wav" &
+            drop_pid=$!
+        fi
         HOME="${scenario_home}" "${PLUGINCHAMBER_BIN}" run "${target_scen}"
+        if [[ "${scen}" == *"shynkick_smoke.toml" ]]; then
+            wait "${drop_pid}"
+        fi
         if [[ "${scen}" == *"settings_view.toml" ]]; then
             python3 - "${scenario_home}" <<'PYTHON'
 import json

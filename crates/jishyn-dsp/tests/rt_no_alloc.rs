@@ -156,7 +156,10 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
         slot.enabled = true;
         slot.stack = ((idx % MAX_FX_STACK) + 1) as u8;
         slot.params = FxSlotParams::default_params_for_type(fx_ty);
-        if matches!(fx_ty, FxType::Delay | FxType::Reverb | FxType::TubeResonator) {
+        if matches!(
+            fx_ty,
+            FxType::Delay | FxType::Reverb | FxType::TubeResonator
+        ) {
             slot.params[3] = 0.5;
         }
         slot.eq_params = FxSlotParams::default_eq_params_for_type(fx_ty);
@@ -325,7 +328,8 @@ fn phaser_filter_and_fx_polarity_zero_alloc() {
         for mode in [FilterMode::PhaserPos, FilterMode::PhaserNeg] {
             params.mode = mode;
             for i in 0..1024 {
-                let (l, r) = filter.process_stereo(0.1, -0.1, &params, 60., 48_000., EngineMode::Hq);
+                let (l, r) =
+                    filter.process_stereo(0.1, -0.1, &params, 60., 48_000., EngineMode::Hq);
                 let (l, r, _) = fx.process(l, r, p, eq, 5, i >= 512);
                 assert!(l.is_finite() && r.is_finite());
             }
@@ -377,4 +381,40 @@ fn henshyn_all_modes_and_resolutions_zero_alloc() {
             }
         }
     });
+}
+
+#[test]
+fn reference_playback_and_retirement() {
+    use jishyn_dsp::{LoadedSample, ReferenceAnalysis, ReferenceAuditionState};
+    use std::sync::Arc;
+    let mut state = ReferenceAuditionState::default();
+    let queue = state.queue();
+    let make = |x: f32| {
+        Arc::new(ReferenceAnalysis {
+            sample: LoadedSample::new(vec![x; 128], vec![x; 128], 48000., String::new()),
+            waveform_bins: [x; 1024],
+            peak_linear: x.abs(),
+            pitch_trace: vec![(0., 50.)],
+        })
+    };
+    let first = make(1.);
+    let weak = Arc::downgrade(&first);
+    queue.enqueue(0, Some(first)).unwrap();
+    assert_no_alloc(|| {
+        state.begin_block(false, true);
+        state.trigger(1., 1.);
+        for _ in 0..48 {
+            assert_eq!(state.process_sample(false, 1., 1.), [0.; 2]);
+        }
+        assert_eq!(state.process_sample(false, 1., 1.), [1.; 2]);
+    });
+    queue.enqueue(0, Some(make(-1.))).unwrap();
+    assert_no_alloc(|| {
+        state.begin_block(false, true);
+        state.trigger(-1., 0.5);
+        assert_eq!(state.process_sample(false, 0.5, 1.), [-0.5; 2]);
+    });
+    assert_eq!(weak.strong_count(), 1);
+    queue.drain_garbage();
+    assert_eq!(weak.strong_count(), 0);
 }
