@@ -192,6 +192,12 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
     (w, h)
 }
 
+pub const SHYNKICK_WINDOW_W: u32 = 1040;
+pub const SHYNKICK_WINDOW_H: u32 = 680;
+pub const SHYNKICK_FX_WING_W: f32 = 228.0;
+pub const SHYNKICK_MSEG_H: f32 = 280.0;
+pub const SHYNKICK_SOURCE_STRIP_H: f32 = 148.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;

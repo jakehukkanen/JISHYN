@@ -928,6 +928,7 @@ fn build_lanes<P: FxRackParams>(
     lanes: std::ops::Range<usize>,
 ) {
     let drag_wing = mod_ui.fx_drag().clone();
+    let single_lane = lanes.len() == 1;
     FxWingBoundsTracker::new(cx, drag_wing, move |cx| {
         for bus_idx in lanes {
             let p_lane = params.clone();
@@ -980,7 +981,19 @@ fn build_lanes<P: FxRackParams>(
                                     }
 
                                     let can_add = count < NUM_FX_SLOTS;
-                                    FxEmptyLaneZone::new(cx, bus_idx, count, can_add, count == 0);
+                                    let zone = FxEmptyLaneZone::new(
+                                        cx,
+                                        bus_idx,
+                                        count,
+                                        can_add,
+                                        count == 0,
+                                    );
+                                    if single_lane && count > 0 {
+                                        // Keep the insertion target visible beneath two compact FX Units.
+                                        zone.min_height(Pixels(
+                                            tokens::CONTROL_H * 2. + tokens::SPACE_SM,
+                                        ));
+                                    }
                                 },
                             );
                         })
@@ -1071,7 +1084,7 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
         HStack::new(cx, |cx| {
             for (bus, label) in ["A", "B", "C"].into_iter().enumerate() {
                 HStack::new(cx, |cx| {
-                    Button::new(
+                    let _tab = Button::new(
                         cx,
                         move |cx| cx.emit(SelectLane(bus)),
                         move |cx| bold_label(cx, label, "tab-btn-label"),
@@ -1080,6 +1093,8 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
                     .checked(LaneSelection::active.map(move |lane| *lane == bus))
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::CONTROL_H));
+                    #[cfg(feature = "ui-inspector")]
+                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][bus]);
                     LedToggleSwitch::new(
                         cx,
                         P::params_lens(),

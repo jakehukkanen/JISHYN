@@ -1,0 +1,507 @@
+use super::*;
+use std::{
+    cell::Cell,
+    sync::atomic::{AtomicU32, AtomicUsize},
+};
+const POINTS: usize = 2048;
+#[derive(Default)]
+pub(crate) struct Wave {
+    samples: Vec<AtomicU32>,
+    end: AtomicUsize,
+    step_ms: AtomicU32,
+}
+impl Wave {
+    pub(crate) fn new() -> Self {
+        Self {
+            samples: (0..POINTS).map(|_| AtomicU32::new(0)).collect(),
+            ..Default::default()
+        }
+    }
+    pub(crate) fn reset(&self, len: f32, frames: usize) {
+        self.step_ms.store(
+            (len / frames.clamp(1, POINTS) as f32).to_bits(),
+            Ordering::Relaxed,
+        );
+        self.end.store(0, Ordering::Release);
+    }
+    pub(crate) fn push(&self, i: usize, total: usize, value: f32) {
+        let j = i * POINTS.min(total) / total;
+        let sample = &self.samples[j];
+        if j >= self.end.load(Ordering::Relaxed)
+            || value.abs() > f32::from_bits(sample.load(Ordering::Relaxed)).abs()
+        {
+            sample.store(value.to_bits(), Ordering::Relaxed);
+            self.end.store(j + 1, Ordering::Release);
+        }
+    }
+    fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+        let n = self.end.load(Ordering::Acquire);
+        let step = f32::from_bits(self.step_ms.load(Ordering::Relaxed));
+        self.samples[..n]
+            .iter()
+            .enumerate()
+            .map(move |(i, s)| (i as f32 * step, f32::from_bits(s.load(Ordering::Relaxed))))
+    }
+    fn target(&self) -> f32 {
+        self.points()
+            .take_while(|(t, _)| *t <= 25.)
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .filter(|p| p.1.abs() > 1e-5)
+            .map_or(0., |p| p.0)
+    }
+}
+pub fn curve(set: &mut LayerMsegSet, k: usize) -> &mut DrumMsegCurve {
+    match k {
+        0 => &mut set.pitch,
+        1 => &mut set.amp,
+        _ => &mut set.cutoff,
+    }
+}
+fn rate(p: &ShynkickParams) -> f32 {
+    f32::from_bits(p.rate.load(Ordering::Relaxed)) * (1 << p.os.value().to_index()) as f32
+}
+fn scrub(c: &DrumMsegCurve, raw: f32, sr: f32, target: f32) -> Option<f32> {
+    ((first_zero_crossing_ms(c, raw, sr) - target).abs() <= 1.5)
+        .then(|| phase_for_zero_crossing_ms(c, target, sr))
+}
+struct Phase {
+    layer: usize,
+    start: Option<(f32, f32)>,
+}
+impl View for Phase {
+    fn event(&mut self, cx: &mut EventContext, e: &mut Event) {
+        e.map(|w: &WindowEvent, meta| {
+            let p = Ui::params.get(cx);
+            let gui = Ui::gui.get(cx);
+            let setter = ParamSetter::new(gui.as_ref());
+            let param = &p.layers()[self.layer].phase;
+            let cursor = cx.mouse().cursorx - cx.mouse().cursory;
+            match w {
+                WindowEvent::MouseDown(MouseButton::Left) => {
+                    self.start = Some((cursor, param.value()));
+                    setter.begin_set_parameter(param);
+                    cx.capture();
+                }
+                WindowEvent::MouseMove(..) if self.start.is_some() => {
+                    let (x, v) = self.start.unwrap();
+                    let raw = (v + (cursor - x) * 2. / cx.scale_factor()).clamp(0., 360.);
+                    let snapped = if self.layer == 0 && p.sub_snap.value() {
+                        scrub(
+                            &p.mseg_bank.reader.snapshot().layers[0].pitch,
+                            raw,
+                            rate(&p),
+                            Ui::wave.get(cx).target(),
+                        )
+                    } else {
+                        None
+                    };
+                    setter.set_parameter(param, snapped.unwrap_or(raw));
+                    cx.emit(Action::Snapped(snapped.is_some()));
+                }
+                WindowEvent::MouseUp(MouseButton::Left) if self.start.take().is_some() => {
+                    setter.end_set_parameter(param);
+                    cx.release();
+                    cx.emit(Action::Snapped(false));
+                }
+                _ => return,
+            }
+            meta.consume();
+        });
+    }
+}
+pub fn phase(cx: &mut Context, i: usize) {
+    Phase {
+        layer: i,
+        start: None,
+    }
+    .build(cx, |cx| {
+        bold_label(cx, "Phase", "knob-title")
+            .height(Pixels(CONTROL_H))
+            .hoverable(false);
+        bold_label(
+            cx,
+            Ui::params.map(move |p| format!("{:.1}°", p.layers()[i].phase.value())),
+            "tab-btn-label",
+        )
+        .height(Pixels(CONTROL_H))
+        .hoverable(false);
+        bold_label(
+            cx,
+            Ui::snapped.map(|s| if *s { "SNAP" } else { " " }),
+            "knob-title",
+        )
+        .height(Pixels(CONTROL_H))
+        .hoverable(false);
+    })
+    .layout_type(LayoutType::Column)
+    .width(Pixels(76.))
+    .height(Pixels(CONTROL_H * 3.))
+    .child_space(Stretch(1.))
+    .cursor(CursorIcon::NsResize);
+}
+pub fn controls(cx: &mut Context) {
+    row(cx, |cx| {
+        for (k, label) in ["PITCH", "AMP", "CUTOFF"].into_iter().enumerate() {
+            button(cx, label, 62., move |cx| cx.emit(Action::Curve(k)))
+                .checked(Ui::curve.map(move |v| *v == k));
+        }
+        bold_label(cx, "Snap", "tab-btn-label").width(Pixels(42.));
+        for (k, label) in ["Off", "Note", "Grid"].into_iter().enumerate() {
+            button(cx, label, 42., move |cx| cx.emit(Action::Snap(k)))
+                .checked(Ui::snap.map(move |v| *v == k));
+        }
+        bold_label(cx, "Len ms", "tab-btn-label").width(Pixels(55.));
+        nih_plug_vizia::widgets::ParamSlider::new(cx, Ui::params, |p| &p.len_ms)
+            .width(Pixels(86.))
+            .height(Pixels(CONTROL_H));
+        button(cx, "Zoom", 54., |cx| cx.emit(Action::Zoom)).checked(Ui::zoom);
+        button(cx, "Copy", 50., |cx| cx.emit(Action::Copy));
+        button(cx, "Paste", 52., |cx| cx.emit(Action::Paste));
+        button(cx, "Snap Ø", 68., |cx| {
+            let p = Ui::params.get(cx);
+            set(Ui::gui.get(cx).as_ref(), &p.sub_snap, !p.sub_snap.value())
+        })
+        .checked(Ui::params.map(|p| p.sub_snap.value()));
+    });
+}
+fn norm(k: usize, v: f32) -> f32 {
+    if k == 1 {
+        v.clamp(0., 1.)
+    } else {
+        (v.clamp(20., 20000.) / 20.).log10() / 3.
+    }
+}
+fn value(k: usize, y: f32) -> f32 {
+    if k == 1 { y } else { 20. * 10f32.powf(3. * y) }
+}
+fn label(k: usize, v: f32) -> String {
+    if k == 1 {
+        return format!("{:.2}  {:.1} dB", v, 20. * v.max(0.0001).log10());
+    }
+    if k == 0 {
+        let n = (69. + 12. * (v / 440.).log2()).round() as i32;
+        return format!(
+            "{v:.0} Hz {}",
+            nih_plug::prelude::formatters::v2s_i32_note_formatter()(n)
+        );
+    }
+    format!("{v:.0} Hz")
+}
+struct Plot {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    len: f32,
+    k: usize,
+}
+impl Plot {
+    fn new(b: BoundingBox, d: f32, ui: &Ui) -> Self {
+        Self {
+            x: b.x + 90. * d,
+            y: b.y + 12. * d,
+            w: (b.w - 102. * d).max(1.),
+            h: (b.h - 36. * d).max(1.),
+            len: ui.params.len_ms.value() / if ui.zoom { 4. } else { 1. },
+            k: ui.curve,
+        }
+    }
+    fn x(&self, t: f32) -> f32 {
+        self.x + t / self.len * self.w
+    }
+    fn y(&self, v: f32) -> f32 {
+        self.y + (1. - norm(self.k, v)) * self.h
+    }
+    fn point(&self, x: f32, y: f32, snap: usize) -> (f32, f32) {
+        let mut t = ((x - self.x) / self.w).clamp(0., 1.);
+        if snap == 2 {
+            t = (t * 16.).round() / 16.;
+        }
+        let mut v = value(self.k, (1. - (y - self.y) / self.h).clamp(0., 1.));
+        if snap == 1 && self.k != 1 {
+            v = (440. * 2f32.powf(((v / 440.).log2() * 12.).round() / 12.)).clamp(20., 20000.);
+        }
+        (t * self.len, v)
+    }
+    fn eval(&self, c: &DrumMsegCurve, t: f32) -> f32 {
+        match self.k {
+            0 => evaluate_pitch_hz(c, t),
+            1 => evaluate_amp(c, t),
+            _ => evaluate_cutoff_hz(c, t),
+        }
+    }
+}
+struct FrameSyncView {
+    bold_font: Cell<Option<vg::FontId>>,
+    drag: Option<(usize, bool, f32, f32)>,
+}
+pub fn build(cx: &mut Context) {
+    FrameSyncView {
+        bold_font: Cell::new(None),
+        drag: None,
+    }
+    .build(cx, |_| {})
+    .height(Pixels(SHYNKICK_MSEG_H));
+    row(cx, |cx| {
+        bold_label(
+            cx,
+            Ui::curve.map(|k| ["Pitch node", "Amp node", "Cutoff node"][*k]),
+            "tab-btn-label",
+        )
+        .width(Pixels(82.));
+        Binding::new(cx, Ui::focus, |cx, l| {
+            let i = l.get(cx);
+            if i > 0 {
+                build_inline_pill_cell(
+                    cx,
+                    Ui::params,
+                    move |p| &p.layers()[i].pitch_link,
+                    "Link pitch to L1",
+                    2,
+                    1.,
+                );
+            }
+        });
+        bold_label(
+            cx,
+            "Shift locks time    •    Alt locks value    •    Double click to add or remove",
+            "tab-btn-label",
+        )
+        .width(Pixels(460.));
+    });
+}
+impl View for FrameSyncView {
+    fn event(&mut self, cx: &mut EventContext, e: &mut Event) {
+        e.map(|w: &WindowEvent, meta| {
+            let ui = cx.data::<Ui>().unwrap();
+            let d = cx.scale_factor();
+            let g = Plot::new(cx.bounds(), d, ui);
+            let x = cx.mouse().cursorx;
+            let y = cx.mouse().cursory;
+            let i = ui.focus;
+            let k = g.k;
+            let bank = &ui.params.mseg_bank;
+            let c = *curve(&mut bank.reader.snapshot().layers[i], k);
+            let mut nodes = c.nodes().to_vec();
+            let hit = nodes
+                .iter()
+                .position(|n| (g.x(n.time_ms) - x).hypot(g.y(n.value) - y) < 9. * d);
+            let (t, v) = g.point(x, y, ui.snap);
+            let selected = match w {
+                WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+                    self.drag = None;
+                    cx.release();
+                    if let Some(j) = hit {
+                        if nodes.len() == 1 {
+                            return;
+                        }
+                        nodes.remove(j);
+                        j.min(nodes.len() - 1)
+                    } else {
+                        if nodes.len() >= MAX_SHYNKICK_MSEG_NODES {
+                            return;
+                        }
+                        let j = nodes.partition_point(|n| n.time_ms <= t);
+                        nodes.insert(
+                            j,
+                            DrumMsegNode {
+                                time_ms: t,
+                                value: v,
+                                tension: 0.,
+                            },
+                        );
+                        j
+                    }
+                }
+                WindowEvent::MouseDown(MouseButton::Left) => {
+                    let mid = nodes.windows(2).position(|pair| {
+                        let time = (pair[0].time_ms + pair[1].time_ms) * 0.5;
+                        (g.x(time) - x).hypot(g.y(g.eval(&c, time)) - y) < 10. * d
+                    });
+                    if let Some(j) = hit.or(mid) {
+                        self.drag = Some((j, hit.is_none(), y, nodes[j].tension));
+                        cx.capture();
+                        cx.emit(Action::Inspect(j));
+                    }
+                    return;
+                }
+                WindowEvent::MouseMove(..) => {
+                    let Some((j, tension, start, base)) = self.drag else {
+                        return;
+                    };
+                    if j >= nodes.len() {
+                        return;
+                    }
+                    if tension {
+                        nodes[j].tension = (base + (start - y) / g.h * 2.).clamp(-1., 1.);
+                    } else {
+                        if !cx.modifiers().contains(Modifiers::SHIFT) {
+                            let lo = if j == 0 { 0. } else { nodes[j - 1].time_ms };
+                            let hi = nodes.get(j + 1).map_or(4000., |n| n.time_ms);
+                            nodes[j].time_ms = t.clamp(lo, hi);
+                        }
+                        if !cx.modifiers().contains(Modifiers::ALT) {
+                            nodes[j].value = v;
+                        }
+                    }
+                    j
+                }
+                WindowEvent::MouseUp(MouseButton::Left) => {
+                    self.drag = None;
+                    cx.release();
+                    return;
+                }
+                _ => return,
+            };
+            Ui::params
+                .get(cx)
+                .mseg_bank
+                .edit(|b| *curve(&mut b.layers[i], k) = DrumMsegCurve::new(&nodes, 4000.));
+            cx.emit(Action::Inspect(selected));
+            meta.consume();
+        });
+    }
+    fn draw(&self, cx: &mut DrawContext, c: &mut Canvas) {
+        let ui = cx.data::<Ui>().unwrap();
+        let p = &ui.params;
+        let pal = theme::current_palette(cx);
+        let b = cx.bounds();
+        let d = cx.scale_factor();
+        let g = Plot::new(b, d, ui);
+        let Some(font) = jishyn_ui::shell::ensure_canvas_bold_font(c, &self.bold_font) else {
+            return;
+        };
+        let text = |c: &mut Canvas, x, y, s: String| {
+            let mut paint = vg::Paint::color(theme::vg_color(&pal.text_primary, 255));
+            paint.set_font(&[font]);
+            paint.set_font_size(10. * d);
+            let _ = c.fill_text(x, y, s, &paint);
+        };
+        let stroke = |c: &mut Canvas, path: &vg::Path, color: &str, a, w: f32| {
+            let mut paint = vg::Paint::color(theme::vg_color(color, a));
+            paint.set_line_width(w * d);
+            c.stroke_path(path, &paint);
+        };
+        let mut bg = vg::Path::new();
+        bg.rect(b.x, b.y, b.w, b.h);
+        c.fill_path(&bg, &vg::Paint::color(theme::vg_color(&pal.scope_bg, 255)));
+        let mut grid = vg::Path::new();
+        for i in 0..=16 {
+            let t = g.len * i as f32 / 16.;
+            let x = g.x(t);
+            grid.move_to(x, g.y);
+            grid.line_to(x, g.y + g.h);
+        }
+        for i in 0..=6 {
+            let v = value(g.k, i as f32 / 6.);
+            let y = g.y(v);
+            grid.move_to(g.x, y);
+            grid.line_to(g.x + g.w, y);
+            text(c, b.x + 4. * d, y + 3. * d, label(g.k, v));
+        }
+        stroke(c, &grid, &pal.scope_grid, 200, 1.);
+        let mut wave = vg::Path::new();
+        wave.move_to(g.x, g.y + g.h * 0.5);
+        for (t, v) in ui.wave.points().take_while(|(t, _)| *t <= g.len) {
+            wave.line_to(g.x(t), g.y + g.h * (0.5 - 0.45 * v.clamp(-1., 1.)));
+        }
+        stroke(c, &wave, &pal.accent_secondary, 130, 1.);
+        let mut bank = p.mseg_bank.reader.snapshot();
+        if p.l0.kind.value() == LayerKindParam::Osc {
+            let t = first_zero_crossing_ms(&bank.layers[0].pitch, p.l0.phase.value(), rate(p));
+            if t <= g.len {
+                let mut mark = vg::Path::new();
+                mark.move_to(g.x(t), g.y);
+                mark.line_to(g.x(t), g.y + g.h);
+                stroke(c, &mark, &pal.accent_gold, 255, 2.);
+                text(c, g.x + 4. * d, g.y + 15. * d, format!("Ø {t:.2} ms"));
+            }
+        }
+        for i in (0..6)
+            .filter(|i| *i != ui.focus && p.layers()[*i].kind.value() != LayerKindParam::Off)
+            .chain([ui.focus])
+        {
+            let active = i == ui.focus;
+            let line = curve(&mut bank.layers[i], g.k);
+            let mut path = vg::Path::new();
+            path.move_to(g.x, g.y(g.eval(line, 0.)));
+            for j in 1..=720 {
+                let t = g.len * j as f32 / 720.;
+                path.line_to(g.x(t), g.y(g.eval(line, t)));
+            }
+            stroke(
+                c,
+                &path,
+                if active {
+                    &pal.accent_primary
+                } else {
+                    &pal.text_muted
+                },
+                if active { 255 } else { 90 },
+                if active { 2. } else { 1. },
+            );
+            if !active {
+                continue;
+            }
+            for (j, n) in line.nodes().iter().enumerate() {
+                if n.time_ms > g.len {
+                    break;
+                }
+                let mut dot = vg::Path::new();
+                dot.circle(g.x(n.time_ms), g.y(n.value), 5. * d);
+                if let Some(next) = line.nodes().get(j + 1) {
+                    let t = (n.time_ms + next.time_ms) * 0.5;
+                    if t <= g.len {
+                        dot.circle(g.x(t), g.y(g.eval(line, t)), 3. * d);
+                    }
+                }
+                c.fill_path(
+                    &dot,
+                    &vg::Paint::color(theme::vg_color(
+                        if j == ui.node {
+                            &pal.accent_gold
+                        } else {
+                            &pal.text_bright
+                        },
+                        255,
+                    )),
+                );
+            }
+            let n = line.nodes()[ui.node.min(line.nodes().len() - 1)];
+            text(
+                c,
+                g.x,
+                b.y + b.h - 6. * d,
+                format!(
+                    "Time  {:.2} ms          Value  {}          Tension  {:+.2}                         View  0 – {:.1} ms",
+                    n.time_ms,
+                    label(g.k, n.value),
+                    n.tension,
+                    g.len
+                ),
+            );
+        }
+    }
+}
+#[test]
+fn snap_window() {
+    let c = LayerMsegSet::default().pitch;
+    assert!(scrub(&c, 0., 48000., 1.51).is_none());
+    let phase = scrub(&c, 0., 48000., 1.5).unwrap();
+    assert!((first_zero_crossing_ms(&c, phase, 48000.) - 1.5).abs() < 0.001);
+}
+
+#[test]
+fn waveform_tracks_transient_and_discards_previous_hit() {
+    let wave = Wave::new();
+    wave.reset(420., 20160);
+    for i in 0..20160 {
+        wave.push(i, 20160, if i == 96 { -0.9 } else { 0.1 });
+    }
+    assert!((wave.target() - 2.).abs() < 0.21);
+    wave.reset(20., 960);
+    wave.push(0, 960, 0.);
+    wave.push(1, 960, 0.5);
+    assert_eq!(wave.points().count(), 2);
+    assert!((wave.target() - 20. / 960.).abs() < 0.0001);
+}

@@ -1,9 +1,10 @@
+mod editor;
 pub mod params;
 mod worker;
 
 use jishyn_dsp::{
     FxRackParams, FxRackState, FxType, NUM_MOD_DESTS, PdcDebouncer, ShynkickEngine,
-    fx_rack_latency_samples, shynkick_pdc_samples,
+    shynkick_pdc_samples,
 };
 use nih_plug::prelude::*;
 use params::{LoopPreviewParam, ShynkickParams};
@@ -13,8 +14,6 @@ use std::sync::{
 };
 use worker::FxProvisionWorker;
 
-const EDITOR_WIDTH: u32 = 360;
-const EDITOR_HEIGHT: u32 = 160;
 // Match the rack alignment history.
 const ALIGN_FRAMES: usize = 8192;
 
@@ -30,6 +29,9 @@ pub struct ShynkickPlugin {
     audition: Arc<AtomicBool>,
     direct: Vec<[f32; 2]>,
     cursor: usize,
+    wave: Arc<editor::mseg_canvas::Wave>,
+    wave_frame: usize,
+    wave_len: usize,
     gain: f32,
 }
 
@@ -47,6 +49,9 @@ impl Default for ShynkickPlugin {
             audition: Default::default(),
             direct: vec![[0.; 2]; ALIGN_FRAMES],
             cursor: 0,
+            wave: Arc::new(editor::mseg_canvas::Wave::new()),
+            wave_frame: 0,
+            wave_len: 0,
             gain: 1.,
         }
     }
@@ -62,21 +67,29 @@ impl ShynkickPlugin {
             self.engine.set_sample_rate(self.rate * factor as f32);
         }
         self.fx.topology = p.routing.fx_topo.value().into();
+        if let Ok(order) = p.order.try_lock() {
+            self.fx.order = *order;
+        }
+        let mut masks = [0u32; 3];
         let mut active = false;
-        for (dst, src) in self.fx.buses.iter_mut().zip(p.routing.rack_order()) {
+        for (mask, (dst, src)) in masks
+            .iter_mut()
+            .zip(self.fx.buses.iter_mut().zip(p.routing.rack_order()))
+        {
             dst.enabled = src.enabled.value();
             dst.muted = src.muted.value();
             dst.level = src.level.value();
             dst.pan = src.pan.value();
-            for (slot, param) in dst.slots.iter_mut().zip(&src.slots) {
+            for (i, (slot, param)) in dst.slots.iter_mut().zip(&src.slots).enumerate() {
                 *slot = param.to_dsp();
-                active |= slot.fx_type != FxType::Off;
+                if slot.fx_type != FxType::Off {
+                    active = true;
+                    *mask |= 1 << i;
+                }
             }
         }
-        (
-            fx_rack_latency_samples(self.fx.buses.each_ref(), self.fx.topology, self.rate),
-            active,
-        )
+        self.fx.order.reconcile_with_active_mask(masks);
+        (self.fx.total_latency_samples(self.rate), active)
     }
 
     fn latency(&self, rack: u32) -> u32 {
@@ -88,6 +101,10 @@ impl ShynkickPlugin {
         // ArcSwap snapshot needs permission to initialize thread-local bookkeeping.
         let bank = nih_plug::util::permit_alloc(|| self.params.mseg_bank.reader.snapshot());
         self.engine.trigger(note, velocity, &bank);
+        self.wave_frame = 0;
+        self.wave_len = (self.rate * self.engine.params.global_len_ms * 0.001) as usize;
+        self.wave
+            .reset(self.engine.params.global_len_ms, self.wave_len);
     }
 
     fn render(&mut self, tempo: f32, delay: usize) -> [f32; 2] {
@@ -145,33 +162,7 @@ impl Plugin for ShynkickPlugin {
         self.params.clone()
     }
     fn editor(&mut self, _: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        use jishyn_ui::{
-            fx_units::{create_standalone_fx_editor, expanded_standalone_default_state},
-            tokens::CONTROL_H,
-        };
-        use nih_plug_vizia::vizia::prelude::*;
-        let audition = self.audition.clone();
-        create_standalone_fx_editor(
-            expanded_standalone_default_state(EDITOR_WIDTH, EDITOR_HEIGHT),
-            move |cx, _, theme, scale| {
-                jishyn_ui::shell::UiShellState::new(theme, scale).install(cx);
-                let audition = audition.clone();
-                VStack::new(cx, |cx| {
-                    jishyn_ui::controls::bold_label(cx, "SHYNKICK", "header-title")
-                        .height(Pixels(CONTROL_H));
-                    Button::new(
-                        cx,
-                        move |_| audition.store(true, Ordering::Release),
-                        |cx| Label::new(cx, "AUDITION"),
-                    )
-                    .width(Pixels(CONTROL_H * 6.))
-                    .height(Pixels(CONTROL_H * 1.5));
-                })
-                .class("plugin-root")
-                .child_space(Stretch(1.))
-                .row_between(Pixels(CONTROL_H));
-            },
-        )
+        editor::create(self)
     }
     fn initialize(
         &mut self,
@@ -181,6 +172,9 @@ impl Plugin for ShynkickPlugin {
     ) -> bool {
         self.worker = None;
         self.rate = cfg.sample_rate;
+        self.params
+            .rate
+            .store(self.rate.to_bits(), Ordering::Relaxed);
         self.factor = 0;
         self.rack.set_sample_rate(self.rate);
         let (rack, _) = self.refresh();
@@ -251,6 +245,11 @@ impl Plugin for ShynkickPlugin {
             }
             self.gain += (gain - self.gain) * smoothing;
             let [l, r] = self.render(tempo as f32, delay as usize);
+            if self.wave_frame < self.wave_len {
+                self.wave
+                    .push(self.wave_frame, self.wave_len, (l + r) * 0.5);
+                self.wave_frame += 1;
+            }
             *frame.get_mut(0).unwrap() = l;
             *frame.get_mut(1).unwrap() = r;
         }

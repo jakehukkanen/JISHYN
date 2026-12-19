@@ -163,6 +163,10 @@ pub struct ShynkickTelemetry {
     cursor: AtomicUsize,
 }
 impl ShynkickTelemetry {
+    /// Read and clear a single meter between editor frames.
+    pub fn take_peak(&self, layer: usize) -> f32 {
+        f32::from_bits(self.peaks[layer].swap(0, Ordering::Relaxed))
+    }
     pub fn peaks(&self) -> [f32; SHYNKICK_MAX_LAYERS] {
         self.peaks
             .each_ref()
