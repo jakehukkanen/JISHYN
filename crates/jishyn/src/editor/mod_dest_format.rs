@@ -19,6 +19,15 @@ fn percent(n: f32) -> String {
     format!("{:.0}%", 100.0 * n)
 }
 
+/// The knob is skewed, but the voice applies modulation linearly in milliseconds.
+pub(super) fn format_glide_ms(param: &FloatParam, norm: f32, offset: Option<f32>) -> String {
+    let ms = match offset {
+        Some(delta) => (param.unmodulated_plain_value() + delta * 500.0).clamp(0.0, 500.0),
+        None => param.preview_plain(norm),
+    };
+    format!("{ms:.1} ms")
+}
+
 pub(super) fn format_slot_range_tooltip(
     p: &JishynPluginParams,
     filter_db: bool,
@@ -52,7 +61,13 @@ pub(super) fn format_slot_range_tooltip(
         NoiseFilterSend => normal(&r.noise_flt_bal),
         FilterMix => normal(&r.filter_mix),
         FeedbackAmount => normal(&r.feedback_amount),
-        GlideMs => normal(&p.glide_ms),
+        GlideMs => format_mod_range_tooltip_values(
+            d,
+            p.glide_ms.unmodulated_normalized_value(),
+            slot.depth,
+            slot.bipolar,
+            |norm, offset| format_glide_ms(&p.glide_ms, norm, offset),
+        ),
         SubCutoff => normal(&p.sub_bus.cutoff),
         SubDrive => normal(&p.sub_bus.drive),
         SubLevel => normal(&p.sub_bus.level),
@@ -197,7 +212,8 @@ fn fx_range(f: &FxSlotPluginParams, index: usize, db: bool, slot: ModSlot) -> St
         (FxType::MultibandDist, 1..=3) => {
             (f.mb_bands[group - 1].param_at(knob), false, group as u8)
         }
-        (FxType::Ott | FxType::Reverb, 2) => (f.param_at(index), false, 1),
+        (FxType::Ott, 2) if knob < 2 => (f.param_at(index), false, 1),
+        (FxType::Reverb, 2) => (f.param_at(index), false, 1),
         (_, 0 | 1) => (f.param_at(index), group == 1, 0),
         _ => return range(slot, 0.0, percent),
     };
@@ -308,6 +324,30 @@ mod tests {
     }
 
     #[test]
+    fn glide_modulates_in_linear_milliseconds() {
+        use nih_plug::prelude::FloatRange;
+        let mut p = JishynPluginParams::default();
+        assert_eq!(tooltip(&p, GlideMs, 0.5, false), "0.0 ms → 250.0 ms (+50%)");
+        p.glide_ms = FloatParam::new(
+            "Glide",
+            50.0,
+            FloatRange::Skewed {
+                min: 0.0,
+                max: 500.0,
+                factor: FloatRange::skew_factor(-1.5),
+            },
+        );
+        assert_eq!(
+            tooltip(&p, GlideMs, -0.25, false),
+            "50.0 ms → 0.0 ms (-25%)"
+        );
+        assert_eq!(
+            tooltip(&p, GlideMs, 0.25, true),
+            "50.0 ms → 0.0 ms ↔ 175.0 ms (+25%)"
+        );
+    }
+
+    #[test]
     fn wrapped_phase_and_extended_ratio() {
         let p = JishynPluginParams::default();
         assert_eq!(tooltip(&p, Osc1Phase, -0.25, false), "0° → 270° (-25%)");
@@ -373,6 +413,9 @@ mod tests {
         }
         check(FxTypeParam::Reverb, 11, "500 Hz → 1.26 kHz (+25%)");
         check(FxTypeParam::Ott, 8, "-18.0 dB → -9.0 dB (+25%)");
+        for i in [10, 11] {
+            check(FxTypeParam::Ott, i, "0% → 25% (+25%)");
+        }
         for i in [4, 8, 12] {
             check(FxTypeParam::MultibandDist, i, "+10.8 dB → +19.8 dB (+25%)");
             check(FxTypeParam::MultibandDist, i + 1, "+0% → +50% (+25%)");

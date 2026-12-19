@@ -58,6 +58,7 @@ pub(super) fn format_mod_range_tooltip(
 
 pub fn format_mod_depth_pct(depth: f32) -> String {
     let pct = depth * 100.0;
+    let pct = if pct.abs() < 0.05 { 0.0 } else { pct };
     if (pct - pct.round()).abs() < 0.05 {
         format!("{pct:+.0}%")
     } else {
@@ -335,6 +336,8 @@ mod range_tests {
     use super::*;
     #[test]
     fn signed_depth_precision() {
+        assert_eq!(format_mod_depth_pct(-0.0001), "+0%");
+        assert_eq!(format_mod_depth_pct(-0.0), "+0%");
         assert_eq!(format_mod_depth_pct(0.2504), "+25%");
         assert_eq!(format_mod_depth_pct(-0.5), "-50%");
         assert_eq!(format_mod_depth_pct(0.125), "+12.5%");

@@ -8,7 +8,9 @@ use jishyn_dsp::mod_matrix::{
 };
 use jishyn_ui::{
     shell::UiKitEvent,
-    widgets::{capture_parameter_drag, emit_widget_tooltip, format_mod_depth_pct},
+    widgets::{
+        capture_parameter_drag, emit_widget_tooltip, format_mod_depth_pct, pointer_inside_control,
+    },
 };
 use nih_plug_vizia::vizia::prelude::*;
 
@@ -145,6 +147,9 @@ impl View for MatrixDragBox {
                 }
             }
             WindowEvent::MouseDown(MouseButton::Left) => {
+                if !pointer_inside_control(cx) {
+                    return;
+                }
                 self.dragging = true;
                 self.start_y = cx.mouse().cursory;
                 self.start_val = self.current_val();
@@ -153,6 +158,10 @@ impl View for MatrixDragBox {
                 meta.consume();
             }
             WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+                if !pointer_inside_control(cx) {
+                    return;
+                }
+                self.cancel_drag(cx);
                 let default_v = match self.field {
                     MatrixField::Depth => 0.25,
                 };
