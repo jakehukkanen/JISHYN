@@ -74,7 +74,9 @@ pub(crate) struct ModUiState {
     last_enabled_mask: AtomicU64,
     external_sync_rev: AtomicU64,
     last_external_sync_rev: AtomicU64,
+    mod_curve_dirty_rev: AtomicU64,
     preset_dirty_rev: AtomicU64,
+    last_mod_curve_dirty_rev: AtomicU64,
     last_preset_dirty_rev: AtomicU64,
     last_conv_ui_rev: AtomicU64,
     drag_scroll_tick: AtomicU64,
@@ -135,7 +137,9 @@ impl ModUiState {
             last_enabled_mask: AtomicU64::new(initial_mask),
             external_sync_rev: AtomicU64::new(0),
             last_external_sync_rev: AtomicU64::new(0),
+            mod_curve_dirty_rev: AtomicU64::new(0),
             preset_dirty_rev: AtomicU64::new(0),
+            last_mod_curve_dirty_rev: AtomicU64::new(0),
             last_preset_dirty_rev: AtomicU64::new(0),
             last_conv_ui_rev: AtomicU64::new(0),
             drag_scroll_tick: AtomicU64::new(0),
@@ -389,6 +393,22 @@ impl ModUiState {
         self.preset_dirty.sync_on_editor_open()
     }
 
+    pub fn capture_mod_curve_baseline(&self, slot: usize, kind: ModCurvePresetKind, name: &str) {
+        self.params.capture_mod_curve_baseline(slot, kind, name);
+    }
+
+    pub fn clear_mod_curve_baseline(&self, slot: usize, kind: ModCurvePresetKind) {
+        self.capture_mod_curve_baseline(slot, kind, "INIT");
+    }
+
+    pub fn clear_all_mod_curve_baselines(&self) {
+        self.params.clear_all_mod_curve_baselines();
+    }
+
+    pub fn sync_mod_curves_on_editor_open(&self) {
+        self.params.sync_mod_curves_on_editor_open();
+    }
+
     pub fn poll_preset_dirty_frame(&self) -> bool {
         if self.preset_dirty.poll_frame() {
             self.preset_dirty_rev.fetch_add(1, Ordering::Release);
@@ -561,9 +581,13 @@ impl ModUiState {
     /// event dispatch without `cx.add_timer` (which `vizia_baseview` never ticks) and without the
     /// process-global `BaseviewProxy` queue.
     pub fn frame_sync_token(&self) -> FrameSyncToken {
+        if self.params.poll_mod_curve_dirty_frame() {
+            self.mod_curve_dirty_rev.fetch_add(1, Ordering::Release);
+        }
         let _ = self.poll_preset_dirty_frame();
         FrameSyncToken {
             external_sync_rev: self.external_sync_rev.load(Ordering::Acquire),
+            mod_curve_dirty_rev: self.mod_curve_dirty_rev.load(Ordering::Acquire),
             preset_dirty_rev: self.preset_dirty_rev.load(Ordering::Acquire),
             enabled_mask: Self::compute_enabled_mask(&self.params),
             drag_scroll_tick: self.drag_scroll_tick.load(Ordering::Relaxed),
@@ -1255,6 +1279,7 @@ impl ModUiHost for ModUiState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Data)]
 pub(crate) struct FrameSyncToken {
     pub external_sync_rev: u64,
+    pub mod_curve_dirty_rev: u64,
     pub preset_dirty_rev: u64,
     pub enabled_mask: u64,
     pub drag_scroll_tick: u64,
@@ -1315,6 +1340,10 @@ pub(crate) fn mount_ui_frame_sync(cx: &mut Context, mod_ui: Arc<ModUiState>) {
             }
             if mod_ui.poll_external_sync_changed() {
                 cx.emit(UiEvent::SyncExternalState);
+            }
+            let rev = mod_ui.mod_curve_dirty_rev.load(Ordering::Acquire);
+            if mod_ui.last_mod_curve_dirty_rev.swap(rev, Ordering::Relaxed) != rev {
+                cx.emit(UiEvent::ModCurveDirtyChanged);
             }
             if mod_ui.poll_preset_dirty_changed() {
                 cx.emit(UiEvent::PresetDirtyChanged);
@@ -1571,6 +1600,24 @@ mod tests {
         );
         assert_eq!(ui.drag_cursor(), None);
         assert!(!ui.has_drop_target());
+    }
+
+    #[test]
+    fn frame_sync_token_advances_once_on_curve_edit() {
+        let params = Arc::new(JishynPluginParams::default());
+        let ui = ModUiState::new(
+            params.clone(),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(FxEngineSwapQueue::new(48_000.0)),
+        );
+        ui.capture_mod_curve_baseline(0, ModCurvePresetKind::ModSeq, "Sequence");
+        let before = ui.frame_sync_token();
+        let mut bank = params.modseq_steps.snapshot();
+        bank.seqs[0][0].start_level = 0.37;
+        params.modseq_steps.store_value(bank);
+        let after = ui.frame_sync_token();
+        assert_eq!(after.mod_curve_dirty_rev, before.mod_curve_dirty_rev + 1);
+        assert_eq!(after, ui.frame_sync_token());
     }
 
     #[test]

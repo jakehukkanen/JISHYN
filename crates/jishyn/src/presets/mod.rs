@@ -614,6 +614,54 @@ pub fn read_persisted_preset_state(params: &JishynPluginParams) -> (String, bool
     (name, dirty)
 }
 
+impl ModCurvePresetKind {
+    pub(crate) const ALL: [Self; 2] = [Self::ModSeq, Self::Lfo];
+
+    pub(crate) fn fields(
+        self,
+        params: &JishynPluginParams,
+    ) -> (
+        &crate::params::PersistedCurvePresetField<[String; jishyn_dsp::NUM_MODSEQS]>,
+        &crate::params::PersistedCurvePresetField<[bool; jishyn_dsp::NUM_MODSEQS]>,
+    ) {
+        match self {
+            Self::ModSeq => (&params.modseq_preset_names, &params.modseq_preset_dirty),
+            Self::Lfo => (&params.lfo_preset_names, &params.lfo_preset_dirty),
+        }
+    }
+}
+
+pub fn read_persisted_mod_curve_state(
+    params: &JishynPluginParams,
+    slot: usize,
+    kind: ModCurvePresetKind,
+) -> (String, bool) {
+    let (names, dirty) = kind.fields(params);
+    let name = names.lock()[slot].clone();
+    let dirty = name != "INIT" && dirty.lock()[slot];
+    (name, dirty)
+}
+
+pub fn set_persisted_mod_curve_state(
+    params: &JishynPluginParams,
+    slot: usize,
+    kind: ModCurvePresetKind,
+    name: &str,
+    dirty: bool,
+) {
+    let (names, flags) = kind.fields(params);
+    names.lock()[slot] = name.to_owned();
+    flags.lock()[slot] = dirty && name != "INIT";
+}
+
+pub fn reset_persisted_mod_curve_states(params: &JishynPluginParams) {
+    for kind in ModCurvePresetKind::ALL {
+        let (names, dirty) = kind.fields(params);
+        names.lock().fill("INIT".into());
+        dirty.lock().fill(false);
+    }
+}
+
 pub fn format_preset_display_name(name: &str, dirty: bool) -> String {
     if dirty && name != "INIT" {
         format!("{name} *")

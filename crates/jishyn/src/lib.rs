@@ -533,6 +533,24 @@ impl Plugin for JishynPlugin {
         )
     }
 
+    fn filter_state(state: &mut PluginState) {
+        // Missing fields otherwise retain the previous instance state on in-place restores.
+        for prefix in ["modseq", "lfo"] {
+            state
+                .fields
+                .entry(format!("{prefix}_preset_names"))
+                .or_insert_with(|| {
+                    serde_json::to_string(&["INIT"; jishyn_dsp::NUM_MODSEQS]).unwrap()
+                });
+            state
+                .fields
+                .entry(format!("{prefix}_preset_dirty"))
+                .or_insert_with(|| {
+                    serde_json::to_string(&[false; jishyn_dsp::NUM_MODSEQS]).unwrap()
+                });
+        }
+    }
+
     fn initialize(
         &mut self,
         _audio_io_layout: &AudioIOLayout,

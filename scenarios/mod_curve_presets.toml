@@ -14,6 +14,13 @@ action = "step"
 ms = 1000.0
 realtime_pacing = true
 
+# At startup the header name and INIT button labels precede the curve label.
+# After loading Test Preset only the button label precedes it.
+[[steps]]
+action = "assert_ui_node"
+selector = "role:label&text:INIT[2]"
+expect_visible = true
+
 [[steps]]
 action = "ui_click"
 selector = "id:preset_dropdown"
@@ -49,6 +56,11 @@ expect_visible = true
 [[steps]]
 action = "assert_ui_node"
 selector = "id:modseq_preset_load_btn"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "role:label&text:INIT[1]"
 expect_visible = true
 
 [[steps]]
@@ -102,7 +114,7 @@ expect_visible = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:Presets"
+selector = "role:label&text:INIT[1]"
 expect_visible = true
 
 [[steps]]
@@ -146,7 +158,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:Presets"
+selector = "role:label&text:INIT[1]"
 expect_visible = true
 
 [[steps]]
@@ -176,7 +188,24 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:Presets"
+selector = "text:Sequence One *"
+expect_visible = true
+
+[[steps]]
+action = "close_gui"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 750.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Sequence One *"
 expect_visible = true
 
 [[steps]]

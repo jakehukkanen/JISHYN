@@ -174,6 +174,7 @@ pub(crate) enum UiEvent {
     SaveModCurvePreset(usize, ModCurvePresetKind),
     LoadModCurvePresetDialog(usize, ModCurvePresetKind),
     LoadModCurvePresetPath(usize, ModCurvePresetKind, std::path::PathBuf, String),
+    ModCurveDirtyChanged,
     ClearModCurvePresetLabel(usize, ModCurvePresetKind),
     ToggleModSeqPresetFolder(String),
     OpenModSeqPresetFolder(String),
@@ -475,8 +476,14 @@ impl Model for UiData {
                 }
                 meta.consume();
             }
+            UiEvent::ModCurveDirtyChanged => {
+                self.modseq_preset_names = self.params.curve_labels(ModCurvePresetKind::ModSeq);
+                self.lfo_preset_names = self.params.curve_labels(ModCurvePresetKind::Lfo);
+                meta.consume();
+            }
             UiEvent::ClearModCurvePresetLabel(slot, kind) => {
-                self.set_mod_curve_label(*slot, *kind, "Presets".into());
+                self.mod_ui.clear_mod_curve_baseline(*slot, *kind);
+                self.set_mod_curve_label(*slot, *kind, "INIT".into());
                 meta.consume();
             }
             UiEvent::ToggleModSeqPresetFolder(folder)
@@ -728,6 +735,7 @@ impl Model for UiData {
                     cx.needs_redraw();
                 }
                 if let Some((slot, kind, name)) = self.mod_ui.take_pending_mod_curve_saved() {
+                    self.mod_ui.capture_mod_curve_baseline(slot, kind, &name);
                     self.set_mod_curve_label(slot, kind, name);
                 }
                 if let Some(pending) = self.mod_ui.take_pending_patch() {
@@ -1070,6 +1078,9 @@ fn build_jishyn_ui_inner(
         .lock()
         .map(|g| g.clone())
         .unwrap_or_else(|_| std::array::from_fn(|i| format!("MACRO {}", i + 1)));
+    mod_ui.sync_mod_curves_on_editor_open();
+    let modseq_preset_names = params.curve_labels(ModCurvePresetKind::ModSeq);
+    let lfo_preset_names = params.curve_labels(ModCurvePresetKind::Lfo);
     let (initial_preset_name, initial_preset_dirty) = mod_ui.sync_preset_on_editor_open();
     let initial_preset_display_name =
         crate::presets::format_preset_display_name(&initial_preset_name, initial_preset_dirty);
@@ -1113,11 +1124,11 @@ fn build_jishyn_ui_inner(
             crate::presets::scan_modseq_preset_tree(),
         )),
         expanded_modseq_preset_folder: None,
-        modseq_preset_names: std::array::from_fn(|_| "Presets".into()),
+        modseq_preset_names,
         lfo_presets_rev: 0,
         cached_lfo_presets_tree: CachedDirTree(Arc::new(crate::presets::scan_lfo_preset_tree())),
         expanded_lfo_preset_folder: None,
-        lfo_preset_names: std::array::from_fn(|_| "Presets".into()),
+        lfo_preset_names,
         cached_presets_tree: CachedDirTree(Arc::new(initial_presets_tree)),
         cached_presets_flat: Arc::new(initial_presets_flat),
         cached_wavetables_tree: CachedDirTree(Arc::new(initial_wavetables_tree)),
