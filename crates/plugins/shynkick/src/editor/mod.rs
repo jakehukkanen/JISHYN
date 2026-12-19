@@ -1,6 +1,8 @@
 mod fx_host;
 mod header;
 mod layer_tabs;
+#[cfg(target_os = "macos")]
+mod macos_drop;
 pub(crate) mod mseg_canvas;
 mod ref_bar;
 mod routing_tab;
@@ -23,6 +25,7 @@ use jishyn_ui::{
     fx_units::create_standalone_fx_editor,
     theme,
     tokens::*,
+    widgets::LedToggleSwitch,
 };
 use nih_plug::prelude::{Editor, Enum, GuiContext, Param, ParamSetter};
 use nih_plug_vizia::vizia::{prelude::*, vg};
@@ -35,8 +38,9 @@ use std::sync::{
 struct ShynkickUiData {
     params: Arc<ShynkickParams>,
     library: Arc<crate::worker::Library>,
+    generation: u64,
     route: bool,
-    compare: presets::Compare,
+    baseline: ShynkickPreset,
     preset_rev: u64,
     settings: bool,
     browser: bool,
@@ -46,10 +50,8 @@ struct ShynkickUiData {
     host: Arc<ShynkickFxRackHost>,
     reference: Arc<crate::worker::ReferenceSession>,
     wave: Arc<mseg_canvas::Wave>,
-    live: Arc<ShynkickTelemetry>,
     audition: Arc<AtomicBool>,
     layer_tabs_rev: u64,
-    mseg_val_rev: u64,
     fx_ui_rev: u64,
     fx_val_rev: u64,
     fx_menu: FxOverlayMenuState,
@@ -59,7 +61,6 @@ struct ShynkickUiData {
     zoom: bool,
     picker: bool,
     clipboard: [Option<DrumMsegCurve>; 3],
-    node: usize,
     snapped: bool,
 }
 use ShynkickUiData as Ui;
@@ -74,14 +75,13 @@ enum ShynkickUiEvent {
     Zoom,
     Copy,
     Paste,
-    Inspect(usize),
     Snapped(bool),
     Sync,
     Preset(i8),
     Factory(usize),
     Load,
     Save,
-    Compare,
+    DialogReady,
     Browser,
     Search(String),
     Folder(Option<String>),
@@ -107,23 +107,25 @@ fn report(error: std::io::Error) {
 impl Ui {
     fn select(&mut self, p: ShynkickPreset) {
         self.restore(&p);
-        self.compare = presets::Compare::new(p);
+        self.baseline = p;
     }
     fn restore(&mut self, p: &ShynkickPreset) {
         p.apply(&self.params, self.gui.as_ref());
         self.host.bank.request_sync();
-        self.node = 0;
         self.focus = 0;
         self.fx_ui_rev += 1;
         self.fx_val_rev += 1;
         self.layer_tabs_rev += 1;
-        self.mseg_val_rev += 1;
         self.preset_rev += 1;
     }
 }
 impl Drop for Ui {
     fn drop(&mut self) {
-        *self.library.compare.lock().unwrap() = Some(self.compare.clone());
+        self.library
+            .editor
+            .lock()
+            .unwrap()
+            .close(self.generation, &self.baseline);
     }
 }
 impl Model for Ui {
@@ -148,7 +150,6 @@ impl Model for Ui {
                 Action::Focus(i) => {
                     self.route = false;
                     self.focus = i;
-                    self.node = 0;
                     self.picker = false;
                 }
                 Action::Add(kind) => {
@@ -159,7 +160,6 @@ impl Model for Ui {
                     {
                         set(self.gui.as_ref(), &layers[i].kind, kind);
                         self.focus = i;
-                        self.node = 0;
                     }
                     self.picker = false;
                 }
@@ -182,13 +182,11 @@ impl Model for Ui {
                             .iter()
                             .position(|l| l.kind.value() != LayerKindParam::Off)
                             .unwrap_or(0);
-                        self.node = 0;
                     }
                     self.layer_tabs_rev += 1;
                 }
                 Action::Curve(i) => {
                     self.curve = i;
-                    self.node = 0;
                 }
                 Action::Snap(i) => self.snap = i,
                 Action::Zoom => self.zoom = !self.zoom,
@@ -203,57 +201,71 @@ impl Model for Ui {
                         self.params.mseg_bank.edit(|b| {
                             *mseg_canvas::curve(&mut b.layers[self.focus], self.curve) = c
                         });
-                        self.node = 0;
-                        self.mseg_val_rev += 1;
                     }
-                }
-                Action::Inspect(i) => {
-                    self.node = i;
-                    self.mseg_val_rev += 1;
                 }
                 Action::Snapped(v) => self.snapped = v,
                 Action::Route => self.route = !self.route,
                 Action::Preset(direction) => {
                     let i = presets::NAMES
                         .iter()
-                        .position(|n| *n == self.compare.baseline.name)
+                        .position(|n| *n == self.baseline.name)
                         .unwrap_or(0);
                     cx.emit(Action::Factory(
                         (i as i8 + direction).rem_euclid(presets::NAMES.len() as i8) as usize,
                     ));
                 }
                 Action::Factory(i) => self.select(ShynkickPreset::capture(&presets::factory(i))),
-                Action::Load => {
-                    if let Some(path) = dialog().pick_file() {
-                        match ShynkickPreset::load(&path) {
-                            Ok(p) => self.select(p),
-                            Err(e) => report(e),
-                        }
-                    }
-                }
-                Action::Save => {
-                    if let Some(path) = dialog()
-                        .set_file_name(format!("{}.json", self.compare.baseline.name))
-                        .save_file()
-                    {
-                        let mut p = ShynkickPreset::capture(&self.params);
-                        if let Some(name) = path.file_stem() {
-                            p.name = name.to_string_lossy().into_owned();
-                        }
-                        let cfg = self.library.config.lock().unwrap().clone();
-                        match p.save(&path, &cfg) {
-                            Ok(()) => {
-                                *self.params.preset_name.lock().unwrap() = p.name.clone();
-                                self.compare.baseline = p;
-                                self.preset_rev += 1;
+                Action::Load | Action::Save => {
+                    let library = self.library.clone();
+                    let generation = self.generation;
+                    let Some(guard) = library.editor.lock().unwrap().begin(generation) else {
+                        return;
+                    };
+                    let save = matches!(a, Action::Save);
+                    let snapshot = save.then(|| ShynkickPreset::capture(&self.params));
+                    let name = self.baseline.name.clone();
+                    std::thread::spawn(move || {
+                        let result = if let Some(mut preset) = snapshot {
+                            dialog()
+                                .set_file_name(format!("{name}.json"))
+                                .save_file()
+                                .map(|path| {
+                                    if let Some(stem) = path.file_stem() {
+                                        preset.name = stem.to_string_lossy().into_owned();
+                                    }
+                                    let cfg = library.config.lock().unwrap().clone();
+                                    preset.save(&path, &cfg).map(|_| preset)
+                                })
+                        } else {
+                            dialog().pick_file().map(|path| ShynkickPreset::load(&path))
+                        };
+                        match result {
+                            Some(Ok(p)) => {
+                                if library
+                                    .editor
+                                    .lock()
+                                    .unwrap()
+                                    .complete(generation, guard, save, p)
+                                {
+                                    library.dialog_rev.fetch_add(1, Ordering::Release);
+                                }
                             }
-                            Err(e) => report(e),
+                            Some(Err(e)) => report(e),
+                            None => {}
+                        }
+                    });
+                }
+                Action::DialogReady => {
+                    let pending = self.library.editor.lock().unwrap().take(self.generation);
+                    if let Some((saved, p)) = pending {
+                        if saved {
+                            *self.params.preset_name.lock().unwrap() = p.name.clone();
+                            self.baseline = p;
+                            self.preset_rev += 1;
+                        } else {
+                            self.select(p);
                         }
                     }
-                }
-                Action::Compare => {
-                    let current = self.compare.swap(&self.params);
-                    self.restore(&current);
                 }
                 Action::Settings => {
                     self.browser = false;
@@ -415,7 +427,6 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
     let wave = plugin.wave.clone();
     let host = Arc::new(ShynkickFxRackHost::new(plugin));
     let params = plugin.params.clone();
-    let live = plugin.engine.telemetry.clone();
     let audition = plugin.audition.clone();
     let library = plugin.library.clone();
     let scale = library.config.lock().unwrap().ui_scale;
@@ -435,17 +446,15 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
             .with_theme_callback(move |name| themes.update(|c| c.theme = name.into()))
             .with_scale_callback(move |scale| scales.update(|c| c.ui_scale = scale))
             .install(cx);
-            let params_compare = library
-                .compare
-                .lock()
-                .unwrap()
-                .take()
-                .filter(|c| c.baseline.name == *params.preset_name.lock().unwrap())
-                .unwrap_or_else(|| presets::Compare::new(ShynkickPreset::capture(&params)));
+            let (generation, baseline) = library.editor.lock().unwrap().open();
+            let baseline = baseline
+                .filter(|c| c.name == *params.preset_name.lock().unwrap())
+                .unwrap_or_else(|| ShynkickPreset::capture(&params));
             Ui {
                 library: library.clone(),
+                generation,
                 route: false,
-                compare: params_compare,
+                baseline,
                 preset_rev: 0,
                 settings: false,
                 browser: false,
@@ -456,10 +465,8 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 params: params.clone(),
                 gui: gui.clone(),
                 host: host.clone(),
-                live: live.clone(),
                 audition: audition.clone(),
                 layer_tabs_rev: 0,
-                mseg_val_rev: 0,
                 fx_ui_rev: 0,
                 fx_val_rev: 0,
                 fx_menu: Default::default(),
@@ -469,10 +476,14 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 zoom: false,
                 picker: false,
                 clipboard: [None; 3],
-                node: 0,
                 snapped: false,
             }
             .build(cx);
+            Binding::new(
+                cx,
+                Ui::library.map(|l| l.dialog_rev.load(Ordering::Acquire)),
+                |cx, _| cx.emit(Action::DialogReady),
+            );
             Binding::new(
                 cx,
                 Ui::params.map(|p| {
@@ -488,7 +499,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                     HStack::new(cx, |cx| {
                         VStack::new(cx, |cx| {
                             Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                layer_tabs::build(cx);
+                                Binding::new(cx, Ui::route, |cx, _| layer_tabs::build(cx));
                             });
                             Binding::new(cx, Ui::route, |cx, l| {
                                 if l.get(cx) {
@@ -552,6 +563,9 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
         #[cfg(target_os = "linux")]
         let editor =
             Box::new(x11_drop::DropEditor(editor, plugin.reference.clone())) as Box<dyn Editor>;
+        #[cfg(target_os = "macos")]
+        let editor =
+            Box::new(macos_drop::DropEditor(editor, plugin.reference.clone())) as Box<dyn Editor>;
         editor
     })
 }

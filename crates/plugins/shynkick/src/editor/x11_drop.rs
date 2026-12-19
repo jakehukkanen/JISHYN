@@ -40,6 +40,7 @@ impl Editor for DropEditor {
             .name("shynkick-drop".into())
             .spawn(move || {
                 let _ = listen(window, &previous, &session, &done);
+                session.drop_hover.store(false, Ordering::Release);
             });
         match worker {
             Ok(worker) => Box::new((Listener(stop, worker.into()), handle)),
@@ -92,6 +93,7 @@ fn listen(
     let atom =
         |s: &str| -> Result<Atom> { Ok(conn.intern_atom(false, s.as_bytes())?.reply()?.atom) };
     let aware = atom("XdndAware")?;
+    let leave = atom("XdndLeave")?;
     let position = atom("XdndPosition")?;
     let status = atom("XdndStatus")?;
     let copy = atom("XdndActionCopy")?;
@@ -143,6 +145,12 @@ fn listen(
             match event {
                 Event::ClientMessage(e) if e.window == editor && e.format == 32 => {
                     let [source, _, payload, ..] = e.data.as_data32();
+                    if e.type_ == leave || e.type_ == drop {
+                        session.drop_hover.store(false, Ordering::Release);
+                        if e.type_ == leave {
+                            inside = None;
+                        }
+                    }
                     if e.type_ == position {
                         let point = conn
                             .translate_coordinates(
@@ -155,6 +163,7 @@ fn listen(
                         let [x, y, w, h] = *session.drop_bounds.lock().unwrap();
                         let valid = (x..x + w).contains(&i32::from(point.dst_x))
                             && (y..y + h).contains(&i32::from(point.dst_y));
+                        session.drop_hover.store(valid, Ordering::Release);
                         inside = valid.then_some(source);
                         reply(
                             source,

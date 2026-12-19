@@ -7,17 +7,20 @@ pub fn top(cx: &mut Context) {
             .height(Pixels(CONTROL_H * 1.5));
         Element::new(cx);
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(-1)), ArrowDir::Left)
+            .class("tab-btn")
             .size(Pixels(CONTROL_H));
         Binding::new(cx, Ui::preset_rev, |cx, _| {
             let ui = cx.data::<Ui>().unwrap();
-            let label = std::rc::Rc::new(ui.compare.baseline.label(ui.params.clone()));
+            let label = std::rc::Rc::new(ui.baseline.label(ui.params.clone()));
             Dropdown::new(
                 cx,
                 move |cx| {
                     let label = label.clone();
-                    bold_label(cx, Ui::params.map(move |_| label()), "tab-btn-label")
-                        .width(Stretch(1.))
-                        .height(Pixels(CONTROL_H))
+                    HStack::new(cx, move |cx| {
+                        build_dropdown_trigger_labels(cx, Ui::params.map(move |_| label()))
+                    })
+                    .child_left(Pixels(SPACE_MD))
+                    .child_right(Pixels(SPACE_MD))
                 },
                 |cx| {
                     for (i, name) in presets::NAMES.iter().enumerate() {
@@ -36,10 +39,9 @@ pub fn top(cx: &mut Context) {
             .height(Pixels(CONTROL_H));
         });
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(1)), ArrowDir::Right)
+            .class("tab-btn")
             .size(Pixels(CONTROL_H));
         button(cx, "SAVE", 54., |cx| cx.emit(Action::Save));
-        button(cx, "A | B", 54., |cx| cx.emit(Action::Compare))
-            .checked(Ui::compare.map(|c| c.side_b));
         Element::new(cx);
         ExportPad::default()
             .build(cx, |cx| {
@@ -82,8 +84,6 @@ pub fn footer(cx: &mut Context) {
             ArrowDir::Right,
         )
         .size(Pixels(CONTROL_H));
-        mini(cx, "VEL");
-        readout(cx, |p| &p.audition_vel, 54.);
         Element::new(cx);
         mini(cx, "LOOP");
         build_segmented_tab_bar(
@@ -114,15 +114,13 @@ pub fn footer(cx: &mut Context) {
         .width(Pixels(58.))
         .height(Pixels(CONTROL_H));
         Element::new(cx);
-        button(cx, "KEYTRACK", 80., |cx| {
-            let p = Ui::params.get(cx);
-            set(Ui::gui.get(cx).as_ref(), &p.keytrack, !p.keytrack.value());
-        })
-        .checked(Ui::params.map(|p| p.keytrack.value()));
+        LedToggleSwitch::new(cx, Ui::params, |p| &p.keytrack, "KEYTRACK", "KEYTRACK")
+            .width(Pixels(CONTROL_H * 4.))
+            .height(Pixels(CONTROL_H));
         mini(cx, "ROOT");
         readout(cx, |p| &p.root_midi, 54.);
         Element::new(cx);
-        mini(cx, "OUT dB");
+        mini(cx, "OUT");
         readout(cx, |p| &p.out_gain, 64.);
     });
 }

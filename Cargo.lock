@@ -4030,6 +4030,7 @@ dependencies = [
  "jishyn-ui",
  "nih_plug",
  "nih_plug_vizia",
+ "objc",
  "rfd",
  "serde",
  "serde_json",

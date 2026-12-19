@@ -18,6 +18,7 @@ pub struct LedToggleSwitch {
     off_label: &'static str,
     #[cfg(feature = "ui-inspector")]
     on_label: &'static str,
+    inverted: bool,
     centered_led: bool,
     hovered: bool,
     parent_dimmed: Option<Box<dyn Fn() -> bool>>,
@@ -61,6 +62,23 @@ impl LedToggleSwitch {
         P: Param + 'static,
         FMap: Fn(&Params) -> &P + Copy + 'static,
     {
+        Self::with_polarity(cx, params, params_to_param, off_label, on_label, false)
+    }
+    /// Invert the indicator for active-low parameters such as mute.
+    pub fn with_polarity<'a, L, Params, P, FMap>(
+        cx: &'a mut Context,
+        params: L,
+        params_to_param: FMap,
+        off_label: &'static str,
+        on_label: &'static str,
+        inverted: bool,
+    ) -> Handle<'a, Self>
+    where
+        L: Lens<Target = Params> + Clone,
+        Params: 'static,
+        P: Param + 'static,
+        FMap: Fn(&Params) -> &P + Copy + 'static,
+    {
         let text_params = params.clone();
         let centered_led = off_label.is_empty() && on_label.is_empty();
         #[cfg(feature = "ui-inspector")]
@@ -73,6 +91,7 @@ impl LedToggleSwitch {
             off_label,
             #[cfg(feature = "ui-inspector")]
             on_label,
+            inverted,
             centered_led,
             hovered: false,
             parent_dimmed: None,
@@ -84,7 +103,7 @@ impl LedToggleSwitch {
             }
             let text_lens =
                 ParamWidgetBase::make_lens(text_params, params_to_param, move |param| {
-                    if param.modulated_normalized_value() >= 0.5 {
+                    if (param.modulated_normalized_value() >= 0.5) != inverted {
                         on_label
                     } else {
                         off_label
@@ -117,7 +136,7 @@ impl LedToggleSwitch {
         .checked(ParamWidgetBase::make_lens(
             params,
             params_to_param,
-            |param| param.modulated_normalized_value() >= 0.5,
+            move |param| (param.modulated_normalized_value() >= 0.5) != inverted,
         ))
     }
 
@@ -129,7 +148,7 @@ impl LedToggleSwitch {
 
     #[cfg(feature = "ui-inspector")]
     pub fn inspector_text(&self) -> String {
-        if self.param_base.modulated_normalized_value() >= 0.5 {
+        if (self.param_base.modulated_normalized_value() >= 0.5) != self.inverted {
             self.on_label.to_string()
         } else {
             self.off_label.to_string()
@@ -154,7 +173,9 @@ impl View for LedToggleSwitch {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         event.map(|raw_param_event, _| {
             if let RawParamEvent::ParametersChanged = raw_param_event {
-                cx.set_checked(self.param_base.modulated_normalized_value() >= 0.5);
+                cx.set_checked(
+                    (self.param_base.modulated_normalized_value() >= 0.5) != self.inverted,
+                );
                 cx.needs_redraw();
             }
         });
@@ -200,7 +221,7 @@ impl View for LedToggleSwitch {
 
         let dpx = cx.scale_factor();
         let pal = theme::current_palette(cx);
-        let is_on = self.param_base.modulated_normalized_value() >= 0.5;
+        let is_on = (self.param_base.modulated_normalized_value() >= 0.5) != self.inverted;
         let dimmed = !is_on || self.parent_dimmed.as_ref().is_some_and(|check| check());
         let (ar, ag, ab) = pal.accent_rgb();
 

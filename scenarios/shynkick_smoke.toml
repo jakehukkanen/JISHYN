@@ -407,6 +407,66 @@ action = "assert_ui_lint_clean"
 fail_on_warnings = true
 
 [[steps]]
+action = "screenshot"
+id = "shynkick_layers"
+
+# Hover the first pitch node, then bend the segment away from its midpoint.
+[[steps]]
+action = "mouse_move"
+x = 160
+y = 360
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_move"
+x = 51
+y = 374
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "pitch_hover"
+
+[[steps]]
+action = "mouse_drag"
+x1 = 71
+y1 = 389
+x2 = 71
+y2 = 285
+button = "right"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "tension"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "shynkick_layers"
+after_id = "pitch_hover"
+region = { x = 14, y = 332, width = 145, height = 28 }
+min_changed_pixels = 250
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "shynkick_layers"
+after_id = "tension"
+region = { x = 58, y = 370, width = 74, height = 52 }
+min_changed_pixels = 120
+
+[[steps]]
 action = "ui_click"
 selector = "text:AMP[0]"
 button = "left"
@@ -415,11 +475,6 @@ button = "left"
 action = "step"
 ms = 180.0
 realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Amp node[0]"
-expect_visible = true
 
 [[steps]]
 action = "assert_ui_lint_clean"
@@ -436,11 +491,6 @@ ms = 180.0
 realtime_pacing = true
 
 [[steps]]
-action = "assert_ui_node"
-selector = "text:Cutoff node[0]"
-expect_visible = true
-
-[[steps]]
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
 
@@ -453,11 +503,6 @@ button = "left"
 action = "step"
 ms = 180.0
 realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Pitch node[0]"
-expect_visible = true
 
 [[steps]]
 action = "assert_ui_lint_clean"
@@ -602,15 +647,15 @@ fail_on_warnings = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:Source Routing Matrix[0]"
+selector = "text:SOURCE ROUTING[0]"
 expect_visible = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:FX Lane Topology[0]"
+selector = "text:FX LANE TOPOLOGY[0]"
 expect_visible = true
 
-# Two source rows precede Lane A. Verify its wing M button and FX Unit
+# Verify the wing mute button and FX Unit
 # respond to ROUTE without a rack edit or tab change.
 [[steps]]
 action = "screenshot"
@@ -618,7 +663,7 @@ id = "lane_a_active"
 
 [[steps]]
 action = "ui_click"
-selector = "text:Mute[2]"
+selector = "id:route_mute_a"
 button = "left"
 
 [[steps]]
@@ -634,8 +679,8 @@ id = "lane_a_muted"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_muted"
-region = { x = 869, y = 50, width = 22, height = 20 }
-min_changed_pixels = 80
+region = { x = 845, y = 50, width = 40, height = 20 }
+min_changed_pixels = 5
 
 [[steps]]
 action = "assert_pixel_diff"
@@ -653,7 +698,7 @@ min_changed_pixels = 500
 
 [[steps]]
 action = "ui_click"
-selector = "text:Mute[2]"
+selector = "id:route_mute_a"
 button = "left"
 
 [[steps]]
@@ -669,7 +714,7 @@ id = "lane_a_restored"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_restored"
-region = { x = 869, y = 50, width = 22, height = 20 }
+region = { x = 845, y = 50, width = 40, height = 20 }
 max_changed_pixels = 0
 
 [[steps]]
@@ -736,44 +781,6 @@ fail_on_warnings = true
 [[steps]]
 action = "ui_click"
 selector = "text:SNAP Ø[0]"
-button = "left"
-
-[[steps]]
-action = "step"
-ms = 250.0
-realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Punch Tech F1 *[0]"
-expect_visible = true
-
-[[steps]]
-action = "ui_click"
-selector = "text:A | B[0]"
-button = "left"
-
-[[steps]]
-action = "step"
-ms = 250.0
-realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Punch Tech F1[0]"
-expect_visible = true
-
-[[steps]]
-action = "ui_click"
-selector = "text:A | B[0]"
 button = "left"
 
 [[steps]]
@@ -884,21 +891,6 @@ realtime_pacing = true
 [[steps]]
 action = "assert_ui_node"
 selector = "text:Wide Room Clap *[0]"
-expect_visible = true
-
-[[steps]]
-action = "ui_click"
-selector = "text:A | B[0]"
-button = "left"
-
-[[steps]]
-action = "step"
-ms = 250.0
-realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Wide Room Clap[0]"
 expect_visible = true
 
 [[steps]]

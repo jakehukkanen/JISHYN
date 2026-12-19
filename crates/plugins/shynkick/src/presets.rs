@@ -24,29 +24,6 @@ pub const NAMES: [&str; 10] = [
     "Zap Perc",
 ];
 
-/// Editor-only snapshots kept by the plugin while the host closes the window.
-#[derive(Clone)]
-pub struct Compare {
-    pub baseline: ShynkickPreset,
-    alternate: ShynkickPreset,
-    pub side_b: bool,
-}
-impl Compare {
-    pub fn new(baseline: ShynkickPreset) -> Self {
-        Self {
-            alternate: baseline.clone(),
-            baseline,
-            side_b: false,
-        }
-    }
-    pub fn swap(&mut self, params: &ShynkickParams) -> ShynkickPreset {
-        let mut next = std::mem::replace(&mut self.alternate, ShynkickPreset::capture(params));
-        next.name = self.baseline.name.clone();
-        self.side_b = !self.side_b;
-        next
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ShynkickPreset {
     version: u32,

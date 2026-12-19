@@ -116,8 +116,10 @@ button > .inner {
   color: #eee1d3;
 }
 
-.knob-tooltip {
+.layer-strip, .knob-tooltip {
   background-color: #1c1713;
+}
+.knob-tooltip {
   border-width: 1px;
   border-color: #f5b349;
   border-radius: 4px;
