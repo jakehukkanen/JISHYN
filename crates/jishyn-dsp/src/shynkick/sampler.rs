@@ -1,0 +1,404 @@
+use super::{SHYNKICK_MAX_LAYERS, flush_denormal};
+use std::{
+    cell::UnsafeCell,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU8, Ordering},
+    },
+};
+
+#[derive(Debug)]
+pub struct LoadedSample {
+    pub samples_l: Vec<f32>,
+    pub samples_r: Vec<f32>,
+    pub sample_rate: f32,
+    pub preview_peaks: [f32; 256],
+    pub source_name: String,
+}
+
+impl LoadedSample {
+    pub fn new(
+        samples_l: Vec<f32>,
+        samples_r: Vec<f32>,
+        sample_rate: f32,
+        source_name: String,
+    ) -> Self {
+        let mut preview_peaks = [0f32; 256];
+        let n = samples_l.len().min(samples_r.len());
+        for (i, (&l, &r)) in samples_l.iter().zip(&samples_r).enumerate() {
+            let peak = &mut preview_peaks[i * 256 / n];
+            *peak = peak
+                .max(flush_denormal(l).abs())
+                .max(flush_denormal(r).abs());
+        }
+        Self {
+            samples_l,
+            samples_r,
+            sample_rate,
+            preview_peaks,
+            source_name,
+        }
+    }
+}
+
+/// Offline only. Pass None to keep the file rate.
+pub fn decode_wav_file(path: &Path, target_sr: Option<u32>) -> Result<LoadedSample, String> {
+    // Some malformed format chunks can panic inside the decoder.
+    std::panic::catch_unwind(|| decode(path, target_sr))
+        .map_err(|_| "Malformed WAV header".to_owned())?
+}
+
+fn decode(path: &Path, target_sr: Option<u32>) -> Result<LoadedSample, String> {
+    let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    let sr = target_sr.unwrap_or(spec.sample_rate);
+    if !(1..=768000).contains(&spec.sample_rate)
+        || !(1..=768000).contains(&sr)
+        || !matches!(spec.channels, 1 | 2)
+    {
+        return Err("Unsupported WAV channels or sample rate".into());
+    }
+    let limit = (spec.sample_rate * 10 * spec.channels as u32) as usize;
+    let data = match (spec.sample_format, spec.bits_per_sample) {
+        (hound::SampleFormat::Float, 32) => reader
+            .samples::<f32>()
+            .take(limit)
+            .map(|v| v.map(|x| flush_denormal(x).clamp(-1., 1.)))
+            .collect::<Result<Vec<_>, _>>(),
+        (hound::SampleFormat::Int, bits @ (8 | 16 | 24 | 32)) => {
+            let scale = 2f32.powi(1 - bits as i32);
+            reader
+                .samples::<i32>()
+                .take(limit)
+                .map(|v| v.map(|x| x as f32 * scale))
+                .collect()
+        }
+        _ => return Err("Unsupported WAV encoding".into()),
+    }
+    .map_err(|e| e.to_string())?;
+    let stride = spec.channels as usize;
+    let frames = data.len() / stride;
+    if frames == 0 || !data.len().is_multiple_of(stride) {
+        return Err("Missing WAV frames".into());
+    }
+    let step = spec.sample_rate as f64 / sr as f64;
+    let count = ((frames as f64 / step).round() as usize).clamp(1, 10 * sr as usize);
+    let channel = |ch: usize| {
+        (0..count)
+            .map(|i| {
+                let pos = i as f64 * step;
+                let j = (pos as usize).min(frames - 1);
+                let a = data[j * stride + ch];
+                let b = data[(j + 1).min(frames - 1) * stride + ch];
+                a + (b - a) * pos.fract() as f32
+            })
+            .collect()
+    };
+    Ok(LoadedSample::new(
+        channel(0),
+        channel(stride - 1),
+        sr as f32,
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+    ))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SamplerParams {
+    pub start_norm: f32,
+    pub end_norm: f32,
+    pub fade_in_ms: f32,
+    pub fade_out_ms: f32,
+    pub offset_ms: f32,
+    pub pitch_st: f32,
+    pub fine_cents: f32,
+    pub phase_invert: bool,
+    pub hp_hz: f32,
+    pub lp_hz: f32,
+    pub tilt_db: f32,
+    pub humanize: f32,
+}
+impl Default for SamplerParams {
+    fn default() -> Self {
+        Self {
+            start_norm: 0.,
+            end_norm: 1.,
+            fade_in_ms: 0.,
+            fade_out_ms: 0.,
+            offset_ms: 0.,
+            pitch_st: 0.,
+            fine_cents: 0.,
+            phase_invert: false,
+            hp_hz: 20.,
+            lp_hz: 20000.,
+            tilt_db: 0.,
+            humanize: 0.,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct SamplerState {
+    pub(super) sample: Option<Arc<LoadedSample>>,
+    position: f64,
+    age: usize,
+    start: f32,
+    end: f32,
+    fades: [f32; 2],
+    speed: f64,
+    poles: [f32; 3],
+    memory: [[f32; 3]; 2],
+    gains: [f32; 2],
+}
+
+impl SamplerState {
+    pub fn trigger(&mut self, p: &SamplerParams, sr: f32) {
+        let sr = super::rate(sr);
+        self.position = 0.;
+        self.age = 0;
+        self.memory = Default::default();
+        self.start = flush_denormal(p.start_norm).clamp(0., 0.999);
+        self.end = flush_denormal(p.end_norm).clamp(self.start + 0.001, 1.);
+        self.fades = [
+            flush_denormal(p.fade_in_ms).clamp(0., 20.),
+            flush_denormal(p.fade_out_ms).clamp(0., 50.),
+        ]
+        .map(|ms| ms * 0.001 * sr);
+        let tune = flush_denormal(p.pitch_st).clamp(-24., 24.)
+            + flush_denormal(p.fine_cents).clamp(-100., 100.) * 0.01;
+        self.speed = (tune / 12.).exp2() as f64 / sr as f64;
+        self.poles = [
+            flush_denormal(p.hp_hz).clamp(20., 2000.),
+            flush_denormal(p.lp_hz).clamp(1000., 20000.),
+            1000.,
+        ]
+        .map(|hz| 1. - (-std::f32::consts::TAU * hz / sr).exp());
+        let tilt = 10f32.powf(flush_denormal(p.tilt_db).clamp(-12., 12.) / 40.);
+        let sign = if p.phase_invert { -1. } else { 1. };
+        self.gains = [sign / tilt, sign * tilt];
+    }
+
+    pub fn process_sample(&mut self, ratio: f32) -> [f32; 2] {
+        let Some(s) = self.sample.as_deref() else {
+            return [0.; 2];
+        };
+        let n = s.samples_l.len().min(s.samples_r.len());
+        let start = (self.start * n as f32) as usize;
+        let end = ((self.end * n as f32).ceil() as usize).min(n);
+        let pos = start as f64 + self.position;
+        let step = self.speed * flush_denormal(s.sample_rate) as f64 * flush_denormal(ratio) as f64;
+        if pos >= end as f64 || step <= 0. {
+            return [0.; 2];
+        }
+        let fade = |age: f32, len: f32| {
+            if len > 0. {
+                (age / len).clamp(0., 1.)
+            } else {
+                1.
+            }
+        };
+        let gain = fade(self.age as f32, self.fades[0])
+            * fade(((end as f64 - pos) / step - 1.) as f32, self.fades[1]);
+        self.age += 1;
+        self.position += step;
+        let i = pos as usize;
+        let t = pos.fract() as f32;
+        std::array::from_fn(|ch| {
+            let data = if ch == 0 { &s.samples_l } else { &s.samples_r };
+            let [a, b, c, d] = [
+                i.saturating_sub(1).max(start),
+                i,
+                (i + 1).min(end - 1),
+                (i + 2).min(end - 1),
+            ]
+            .map(|j| flush_denormal(data[j]));
+            let m = (c - a) * 0.5;
+            let k = (d - b) * 0.5;
+            let x = flush_denormal(
+                b + t * (m + t * (3. * (c - b) - 2. * m - k + t * (2. * (b - c) + m + k))),
+            );
+            let mem = &mut self.memory[ch];
+            let mut low = |idx: usize, v: f32| {
+                mem[idx] = flush_denormal(mem[idx] + self.poles[idx] * (v - mem[idx]));
+                mem[idx]
+            };
+            let high = x - low(0, x);
+            let band = low(1, high);
+            let bass = low(2, band);
+            flush_denormal(gain * (bass * self.gains[0] + (band - bass) * self.gains[1]))
+        })
+    }
+}
+
+// Each command slot doubles as its own garbage slot. The audio consumer
+// always has room to retire the displaced Arc, even if the worker stalls.
+const FREE: u8 = 0;
+const READY: u8 = 1;
+const RETIRED: u8 = 2;
+#[derive(Default)]
+struct Slot {
+    state: AtomicU8,
+    command: UnsafeCell<(usize, Option<Arc<LoadedSample>>)>,
+}
+// SAFETY: Only the mutex-serialized producer accesses FREE/RETIRED data.
+// The sole engine consumer accesses READY data. Release/acquire transitions
+// transfer exclusive ownership in both directions.
+unsafe impl Sync for Slot {}
+/// Live replacement retains the last strong reference until worker cleanup.
+///
+/// ```rust,standalone_crate
+/// use jishyn_dsp::*;
+/// use std::sync::Arc;
+/// #[global_allocator]
+/// static GUARD: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+/// let mut engine=ShynkickEngine::new(48000.);
+/// engine.params.layers[1].bus=LayerBusDest::BusB;
+/// let queue=engine.sample_queue();
+/// let make=|x|Arc::new(LoadedSample::new(vec![x;512],vec![x;512],48000.,String::new()));
+/// let original=make(1.);
+/// let weak=Arc::downgrade(&original);
+/// queue.enqueue(1,Some(original)).unwrap();
+/// let bank=ShynkickMsegBank::default();
+/// assert_no_alloc::assert_no_alloc(||{
+///     engine.trigger(36,1.,&bank);
+///     assert!(engine.process_sample()[1][0]>0.);
+///     for _ in 0..32 {engine.process_sample();}
+/// });
+/// queue.enqueue(1,Some(make(-1.))).unwrap();
+/// assert_no_alloc::assert_no_alloc(||{
+///     let [osc,sample,..]=engine.process_sample();
+///     assert_ne!(osc[0],0.);
+///     assert!(sample[0]<0.);
+/// });
+/// assert_eq!(weak.strong_count(),1);
+/// queue.drain_garbage();
+/// assert_eq!(weak.strong_count(),0);
+/// ```
+
+#[derive(Default)]
+pub struct SampleSwapQueue {
+    slots: [Slot; 16],
+    writer: Mutex<usize>,
+}
+impl SampleSwapQueue {
+    /// Background thread. A full ring or invalid layer returns ownership.
+    pub fn enqueue(
+        &self,
+        layer: usize,
+        sample: Option<Arc<LoadedSample>>,
+    ) -> Result<(), Option<Arc<LoadedSample>>> {
+        let mut index = self.writer.lock().unwrap();
+        let slot = &self.slots[*index];
+        if layer >= SHYNKICK_MAX_LAYERS || slot.state.load(Ordering::Acquire) != FREE {
+            return Err(sample);
+        }
+        // SAFETY: FREE slot under the producer lock.
+        unsafe { *slot.command.get() = (layer, sample) };
+        slot.state.store(READY, Ordering::Release);
+        *index = (*index + 1) % self.slots.len();
+        Ok(())
+    }
+    pub fn drain_garbage(&self) {
+        let _guard = self.writer.lock().unwrap();
+        for slot in &self.slots {
+            if slot.state.load(Ordering::Acquire) == RETIRED {
+                // SAFETY: RETIRED slot under the producer lock.
+                unsafe { (*slot.command.get()).1 = None };
+                slot.state.store(FREE, Ordering::Release);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SampleReceiver {
+    queue: Arc<SampleSwapQueue>,
+    index: usize,
+}
+impl SampleReceiver {
+    pub fn queue(&self) -> Arc<SampleSwapQueue> {
+        self.queue.clone()
+    }
+    pub fn install(&mut self, mut swap: impl FnMut(usize, &mut Option<Arc<LoadedSample>>)) {
+        for _ in 0..self.queue.slots.len() {
+            let slot = &self.queue.slots[self.index];
+            if slot.state.load(Ordering::Acquire) != READY {
+                break;
+            }
+            // SAFETY: private queue and non-cloneable receiver ensure one consumer.
+            let (layer, sample) = unsafe { &mut *slot.command.get() };
+            swap(*layer, sample);
+            slot.state.store(RETIRED, Ordering::Release);
+            self.index = (self.index + 1) % self.queue.slots.len();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mono_formats_duration_limit_and_invalid_input() {
+        let path = std::env::temp_dir().join(format!("mono-{}.wav", std::process::id()));
+        for bits in [8, 16, 24, 32] {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 8000,
+                bits_per_sample: bits,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+            writer.write_sample(1i32 << (bits - 2)).unwrap();
+            writer.write_sample(0i32).unwrap();
+            writer.finalize().unwrap();
+            let sample = decode_wav_file(&path, None).unwrap();
+            assert_eq!(sample.samples_l, [0.5, 0.]);
+            assert_eq!(sample.samples_l, sample.samples_r);
+        }
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 8000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        writer.write_sample(f32::NAN).unwrap();
+        for _ in 0..80000 {
+            writer.write_sample(0.25f32).unwrap();
+        }
+        writer.finalize().unwrap();
+        let sample = decode_wav_file(&path, Some(48000)).unwrap();
+        assert_eq!(sample.samples_r.len(), 480000);
+        assert_eq!(sample.samples_r[0], 0.);
+        std::fs::write(&path, b"RIFF").unwrap();
+        assert!(decode_wav_file(&path, None).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn stalled_worker_preserves_retired_samples_until_drain() {
+        let mut receiver = SampleReceiver::default();
+        let queue = receiver.queue();
+        let mut active = None;
+        for _ in 0..2 {
+            for _ in 0..queue.slots.len() {
+                queue
+                    .enqueue(
+                        0,
+                        Some(Arc::new(LoadedSample::new(
+                            vec![1.],
+                            vec![1.],
+                            48000.,
+                            String::new(),
+                        ))),
+                    )
+                    .unwrap();
+            }
+            receiver.install(|_, s| std::mem::swap(&mut active, s));
+            assert!(queue.enqueue(0, None).is_err());
+            queue.drain_garbage();
+        }
+    }
+}
