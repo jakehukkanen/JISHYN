@@ -1019,7 +1019,14 @@ mod tests {
     fn mod_destination_voice_index_and_serde_roundtrip() {
         use jishyn_dsp::{ModDestination, NUM_VOICE_MOD_DESTS};
 
-        assert_eq!(NUM_VOICE_MOD_DESTS, 111);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 112);
+        assert_eq!(jishyn_dsp::NUM_MOD_DESTS, 1552);
+        assert_eq!(ModDestination::GlobalCoarse.index(), 111);
+        assert_eq!(ModDestination::GlobalCoarse.name(), "GLOBAL COARSE");
+        assert_eq!(
+            serde_json::to_string(&ModDestination::GlobalCoarse).unwrap(),
+            r#""GlobalCoarse""#
+        );
         assert_eq!(ModDestination::NoisePan.index(), 110);
         for idx in 0..NUM_VOICE_MOD_DESTS {
             let dest = ModDestination::from_index(idx).expect("valid voice dest");

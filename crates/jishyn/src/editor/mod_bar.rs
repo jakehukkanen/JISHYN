@@ -1076,6 +1076,28 @@ impl ModUiState {
             .collect()
     }
 
+    pub fn add_matrix_slot(&self) -> Option<usize> {
+        let mut mat = self.params.mod_matrix.snapshot();
+        let idx = mat
+            .slots
+            .iter()
+            .position(|slot| !slot.enabled || slot.source == ModMatrixSource::None)?;
+        let source = match self.active_mod_source() {
+            ModMatrixSource::None => ModMatrixSource::ModSeq1,
+            src => src,
+        };
+        mat.slots[idx] = ModSlot {
+            source,
+            destination: ModDestination::GlobalCoarse,
+            depth: 0.25,
+            enabled: true,
+            ..ModSlot::default()
+        };
+        mat.rebuild_index();
+        self.params.mod_matrix.store_value(mat);
+        Some(idx)
+    }
+
     pub fn clear_all_slots(&self) {
         let mut mat = self.params.mod_matrix.snapshot();
         for idx in 0..NUM_MOD_SLOTS {
@@ -1427,6 +1449,32 @@ mod tests {
         assert_ne!(off, ModUiState::compute_enabled_mask(&params));
         params.fx_slots[0].talk_wah_bright = BoolParam::new("Talk-Wah Bright", false);
         assert_eq!(off, ModUiState::compute_enabled_mask(&params));
+    }
+
+    #[test]
+    fn add_matrix_slot_allocates_free_slots_until_full() {
+        let ui = ModUiState::new(
+            Arc::new(JishynPluginParams::default()),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(FxEngineSwapQueue::new(48_000.0)),
+        );
+        ui.set_active_mod_source(ModMatrixSource::Env2);
+        for i in 0..NUM_MOD_SLOTS {
+            assert_eq!(ui.add_matrix_slot(), Some(i));
+        }
+        assert_eq!(ui.add_matrix_slot(), None);
+        let mat = ui.params.mod_matrix.snapshot();
+        assert!(mat.is_source_routed(ModMatrixSource::Env2));
+        for slot in &mat.slots {
+            assert_eq!(slot.source, ModMatrixSource::Env2);
+            assert_eq!(slot.destination, ModDestination::GlobalCoarse);
+            assert_eq!(slot.depth, 0.25);
+            assert!(slot.enabled && !slot.bipolar && !slot.bypassed);
+            assert_eq!(slot.aux_source, ModMatrixSource::None);
+            assert_eq!(slot.curve, 0.0);
+        }
+        ui.remove_slot_at(7);
+        assert_eq!(ui.add_matrix_slot(), Some(7));
     }
 
     #[test]

@@ -860,8 +860,12 @@ impl SynthEngine {
         // Polyphonic headroom scaling (~-9 dB) -> Parallel FX Buses (Bus A / Bus B / Bus C + Sub) -> master gain
         const HEADROOM: f32 = 0.35;
         let pb_semi = self.pitch_bend_smoothed * params.pitch_bend_range;
-        let keytrack_hz =
-            440.0 * 2.0_f32.powf((self.last_note.unwrap_or(48.0) + pb_semi - 69.0) / 12.0);
+        let global_coarse_semi =
+            crate::voice::global_coarse_semitones(&self.global_mod_offsets[..]);
+        let keytrack_hz = 440.0
+            * 2.0_f32.powf(
+                (self.last_note.unwrap_or(48.0) + pb_semi + global_coarse_semi - 69.0) / 12.0,
+            );
         let (fx_l, fx_r) = self.fx_rack.process_buses_refs_sample(
             (sum_a_l * HEADROOM, sum_a_r * HEADROOM),
             (sum_b_l * HEADROOM, sum_b_r * HEADROOM),
@@ -1022,7 +1026,10 @@ impl SynthEngine {
             );
             for (i, flt) in params.filters.iter().enumerate() {
                 let mf = crate::voice::apply_filter_modulation(flt, i, &v.mod_offsets);
-                let kt_semi = (v.current_midi_note - 60.0) * mf.keytrack.clamp(0.0, 1.0);
+                let kt_semi = (v.current_midi_note
+                    + crate::voice::global_coarse_semitones(&v.mod_offsets)
+                    - 60.0)
+                    * mf.keytrack.clamp(0.0, 1.0);
                 let fc = (mf.cutoff_hz * 2.0_f32.powf(kt_semi / 12.0)).clamp(20.0, 20_000.0);
                 self.telemetry
                     .store_filter_live(i, fc, mf.resonance, mf.drive, mf.aux, mf.mix);

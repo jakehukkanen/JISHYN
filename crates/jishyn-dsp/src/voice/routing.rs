@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn apply_osc_modulation_routes_unison_spread_and_blend_destinations() {
-        assert_eq!(NUM_VOICE_MOD_DESTS, 111);
+        assert_eq!(NUM_VOICE_MOD_DESTS, 112);
         let params = SynthParams::default();
         let overrides = VoiceControlOverrides::from_params(&params);
         let osc_p = OscParams {

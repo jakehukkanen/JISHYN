@@ -12,11 +12,11 @@ pub const FX_MOD_BUSES: usize = 3;
 pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
 pub const FX_MOD_PARAMS_PER_SLOT: usize = 16;
 
-/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`, `OscUni*`).
-pub const NUM_VOICE_MOD_DESTS: usize = 111;
+/// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`, `OscUni*`, `GlobalCoarse`).
+pub const NUM_VOICE_MOD_DESTS: usize = 112;
 /// FX-slot parameter destinations (`3 buses × 30 slots × 16 params = 1,440`).
 pub const NUM_FX_MOD_DESTS: usize = FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS * FX_MOD_PARAMS_PER_SLOT;
-/// Total modulatable destinations (`111 + 1,440 = 1,551`).
+/// Total modulatable destinations (`112 + 1,440 = 1,552`).
 pub const NUM_MOD_DESTS: usize = NUM_VOICE_MOD_DESTS + NUM_FX_MOD_DESTS;
 
 /// Modulation sources assignable in any matrix slot.
@@ -401,6 +401,8 @@ pub enum ModDestination {
     Filter1Mix,
     Filter2Mix,
     NoisePan,
+    /// Matrix-only pitch offset for keytracked signals.
+    GlobalCoarse,
     FxSlotParam {
         bus: u8,
         slot: u8,
@@ -408,7 +410,7 @@ pub enum ModDestination {
     },
 }
 
-/// All 111 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
+/// All 112 non-FX-slot destinations in canonical index order `0..NUM_VOICE_MOD_DESTS`.
 pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Osc1WtPos,
     ModDestination::Osc2WtPos,
@@ -521,6 +523,7 @@ pub const BASE_MOD_DESTINATIONS: [ModDestination; NUM_VOICE_MOD_DESTS] = [
     ModDestination::Filter1Mix,
     ModDestination::Filter2Mix,
     ModDestination::NoisePan,
+    ModDestination::GlobalCoarse,
 ];
 
 const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -635,6 +638,7 @@ const BASE_SERDE_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "Filter1Mix",
     "Filter2Mix",
     "NoisePan",
+    "GlobalCoarse",
 ];
 
 const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
@@ -749,6 +753,7 @@ const BASE_DISPLAY_NAMES: [&str; NUM_VOICE_MOD_DESTS] = [
     "F1 MIX",
     "F2 MIX",
     "NOISE PAN",
+    "GLOBAL COARSE",
 ];
 
 impl ModDestination {
@@ -866,6 +871,7 @@ impl ModDestination {
             Self::Filter1Mix => 108,
             Self::Filter2Mix => 109,
             Self::NoisePan => 110,
+            Self::GlobalCoarse => 111,
             Self::FxSlotParam { bus, slot, param } => {
                 let b = if (bus as usize) < FX_MOD_BUSES {
                     bus as usize
