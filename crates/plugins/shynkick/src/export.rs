@@ -64,9 +64,19 @@ pub fn render_offline_wav(
         }
     }
     voice.trigger(root, voice.params.audition_vel.value());
+    // PDC covers negative offsets. The latest sampler still needs its full hit
+    // after its positive start delay, before the rack tail begins.
+    let hit = &voice.engine.params;
+    let latest_start_ms = hit
+        .layers
+        .iter()
+        .filter(|layer| layer.kind == jishyn_dsp::LayerKind::Sampler)
+        .map(|layer| layer.sampler.offset_ms.clamp(0., 100.))
+        .fold(0., f32::max);
     // Bound feedback tails even for indefinitely sustaining effects.
     let fx_tail_ms = if active { 4000. } else { 0. };
-    let frames = ((voice.engine.params.global_len_ms + fx_tail_ms) * rate / 1000.).ceil() as usize
+    let frames = ((hit.global_len_ms + latest_start_ms + fx_tail_ms) * rate / 1000.).ceil()
+        as usize
         + voice.latency(delay) as usize;
     let mut left = Vec::with_capacity(frames);
     let mut right = Vec::with_capacity(frames);
@@ -122,4 +132,56 @@ fn render_default_hit() {
     drop(reader);
     std::fs::remove_file(file).unwrap();
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn export_preserves_delayed_sampler_without_fx() {
+    // The sample starts after the entire unshifted hit has elapsed.
+    let mut params = ShynkickParams::default();
+    params.rate.store(48000f32.to_bits(), Ordering::Relaxed);
+    params.len_ms = FloatParam::new(
+        "Length ms",
+        50.,
+        FloatRange::Linear {
+            min: 20.,
+            max: 4000.,
+        },
+    );
+    params.l0.mute = BoolParam::new("Mute", true);
+    params.l1.smp_off = FloatParam::new(
+        "Offset ms",
+        80.,
+        FloatRange::Linear {
+            min: -50.,
+            max: 100.,
+        },
+    );
+    let tone: Vec<_> = (0..4800).map(|i| (i as f32 * 0.1).sin()).collect();
+    let mut samples = std::array::from_fn(|_| None);
+    samples[1] = Some(Arc::new(LoadedSample::new(
+        tone.clone(),
+        tone,
+        48000.,
+        "tone".into(),
+    )));
+    let config = ShynkickConfig {
+        export_trim_silence: false,
+        ..Default::default()
+    };
+    let dir = std::env::temp_dir().join(format!("shynkick-offset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file =
+        render_offline_wav(&dir, "Delayed", Arc::new(params), &samples, &config, 120.).unwrap();
+    let pcm: Vec<_> = hound::WavReader::open(&file)
+        .unwrap()
+        .into_samples::<i32>()
+        .map(Result::unwrap)
+        .collect();
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+
+    let samples_per_ms = 48 * 2; // stereo at 48 kHz
+    assert_eq!(pcm.len(), 130 * samples_per_ms);
+    assert!(pcm[..80 * samples_per_ms].iter().all(|&x| x == 0));
+    assert!(pcm[125 * samples_per_ms..].iter().any(|&x| x != 0));
 }
