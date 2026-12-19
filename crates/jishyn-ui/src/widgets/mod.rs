@@ -38,7 +38,12 @@ pub struct ModTargetBinding {
     pub tab_tag: u8,
 }
 
-pub(super) fn mod_slot_offsets(mb: &ModTargetBinding, md: ModDepthDrag) -> (f32, f32, f32) {
+pub(super) fn format_mod_range_tooltip(
+    base_norm: f32,
+    mb: &ModTargetBinding,
+    md: ModDepthDrag,
+    fmt: impl Fn(f32, Option<f32>) -> String,
+) -> String {
     let (slots, indices, count) = mb.mod_ui.slots_for_dest(mb.dest);
     let slot = (0..count)
         .find(|&i| indices[i] == md.slot_idx)
@@ -48,32 +53,81 @@ pub(super) fn mod_slot_offsets(mb: &ModTargetBinding, md: ModDepthDrag) -> (f32,
         Some(s) => (s.depth, s.bipolar),
         None => (md.start_depth, false),
     };
-    let (lo_offset, hi_offset) = if bipolar {
-        let span = depth.abs();
-        (-span, span)
-    } else if depth >= 0.0 {
-        (0.0, depth)
-    } else {
-        (depth, 0.0)
-    };
-    (lo_offset, hi_offset, depth)
+    format_mod_range_tooltip_values(mb.dest, base_norm, depth, bipolar, fmt)
 }
 
-pub(super) fn format_mod_range_tooltip(
+pub fn format_mod_depth_pct(depth: f32) -> String {
+    let pct = depth * 100.0;
+    let pct = if pct.abs() < 0.05 { 0.0 } else { pct };
+    if (pct - pct.round()).abs() < 0.05 {
+        format!("{pct:+.0}%")
+    } else {
+        format!("{pct:+.1}%")
+    }
+}
+
+/// Keep the base first even for descending or wrapped ranges.
+pub fn format_mod_range_tooltip_values(
+    dest: ModDestination,
     base_norm: f32,
-    mb: &ModTargetBinding,
-    md: ModDepthDrag,
+    depth: f32,
+    bipolar: bool,
     fmt: impl Fn(f32, Option<f32>) -> String,
 ) -> String {
-    let (lo_offset, hi_offset, depth) = mod_slot_offsets(mb, md);
-    let lo_norm = (base_norm + lo_offset).clamp(0.0, 1.0);
-    let hi_norm = (base_norm + hi_offset).clamp(0.0, 1.0);
-    let min_str = fmt(lo_norm, Some(lo_offset));
-    let max_str = fmt(hi_norm, Some(hi_offset));
-    format!("{min_str} → {max_str} ({:+.0}%)", depth * 100.0)
+    use ModDestination::*;
+    let pitch = match dest {
+        Osc1Pitch | Osc2Pitch | Osc3Pitch | Osc4Pitch => {
+            Some((base_norm * 96.0 - 48.0, 96.0, 48.0))
+        }
+        Osc1Coarse | Osc2Coarse | Osc3Coarse | Osc4Coarse => {
+            Some((base_norm * 128.0 - 64.0, 128.0, 128.0))
+        }
+        GlobalCoarse => Some((0.0, 48.0, 48.0)),
+        _ => None,
+    };
+    let value = |offset: Option<f32>| {
+        let delta = offset.unwrap_or_default();
+        let n = base_norm + delta;
+        if let Some((base, scale, limit)) = pitch {
+            let st = (base + scale * delta).clamp(-limit, limit);
+            return if st.abs() < 0.005 {
+                "0.00 st".into()
+            } else {
+                format!("{st:+.2} st")
+            };
+        }
+        match dest {
+            Osc1Ratio | Osc2Ratio | Osc3Ratio | Osc4Ratio => format!("{:.3} ×", n.max(0.0) * 32.0),
+            Osc1Phase | Osc2Phase | Osc3Phase | Osc4Phase if offset.is_some() => {
+                fmt(n.rem_euclid(1.0), offset)
+            }
+            _ => fmt(n.clamp(0.0, 1.0), offset),
+        }
+    };
+    let base = value(None);
+    let end = if bipolar {
+        format!(
+            "{} ↔ {}",
+            value(Some(-depth.abs())),
+            value(Some(depth.abs()))
+        )
+    } else {
+        value(Some(depth))
+    };
+    let pct = format_mod_depth_pct(depth);
+    // Show requested bipolar swing even when one side clips, and effective unipolar travel.
+    let suffix = match pitch {
+        Some((_, scale, _)) if bipolar => format!("±{:.2} st / {pct}", depth.abs() * scale),
+        Some((start, scale, limit)) => {
+            let delta = (start + depth * scale).clamp(-limit, limit) - start;
+            format!("{delta:+.2} st / {pct}")
+        }
+        None => pct,
+    };
+    format!("{base} → {end} ({suffix})")
 }
 
-pub(super) fn emit_widget_tooltip(cx: &mut EventContext, text: String) {
+pub fn emit_widget_tooltip(cx: &mut EventContext, text: String) {
     let bounds = cx.bounds();
     if bounds.w <= 0.0 || bounds.h <= 0.0 {
         return;
@@ -128,8 +182,12 @@ pub(crate) fn set_macos_cursor(icon: CursorIcon) {
 
     unsafe {
         let cursor: *mut Object = match icon {
-            CursorIcon::NsResize | CursorIcon::RowResize => msg_send![class!(NSCursor), resizeUpDownCursor],
-            CursorIcon::EwResize | CursorIcon::ColResize => msg_send![class!(NSCursor), resizeLeftRightCursor],
+            CursorIcon::NsResize | CursorIcon::RowResize => {
+                msg_send![class!(NSCursor), resizeUpDownCursor]
+            }
+            CursorIcon::EwResize | CursorIcon::ColResize => {
+                msg_send![class!(NSCursor), resizeLeftRightCursor]
+            }
             CursorIcon::Hand => msg_send![class!(NSCursor), pointingHandCursor],
             CursorIcon::Grab => msg_send![class!(NSCursor), openHandCursor],
             CursorIcon::Grabbing => msg_send![class!(NSCursor), closedHandCursor],
@@ -160,8 +218,12 @@ pub fn capture_parameter_drag<V: View>(
 ) {
     cx.add_listener(move |view: &mut V, cx, event| {
         event.map(|event, meta| match event {
-            WindowEvent::WindowClose | WindowEvent::MouseDown(MouseButton::Left) => cancel(view, cx),
-            WindowEvent::FocusOut if meta.target == cx.current() || meta.origin == Entity::root() => {
+            WindowEvent::WindowClose | WindowEvent::MouseDown(MouseButton::Left) => {
+                cancel(view, cx)
+            }
+            WindowEvent::FocusOut
+                if meta.target == cx.current() || meta.origin == Entity::root() =>
+            {
                 cancel(view, cx);
             }
             WindowEvent::MouseMove(..) | WindowEvent::MouseEnter => {
@@ -262,7 +324,35 @@ mod tests {
         assert!(!is_scroll_wheel_guarded(103.0, 200.0));
         assert!(!is_scroll_wheel_guarded(100.0, 203.0));
         // Cooldown expiry (> 250 ms) releases the guard even with stationary cursor.
-        std::thread::sleep(std::time::Duration::from_millis(SCROLL_WHEEL_COOLDOWN_MS + 15));
+        std::thread::sleep(std::time::Duration::from_millis(
+            SCROLL_WHEEL_COOLDOWN_MS + 15,
+        ));
         assert!(!is_scroll_wheel_guarded(100.0, 200.0));
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+    #[test]
+    fn signed_depth_precision() {
+        assert_eq!(format_mod_depth_pct(-0.0001), "+0%");
+        assert_eq!(format_mod_depth_pct(-0.0), "+0%");
+        assert_eq!(format_mod_depth_pct(0.2504), "+25%");
+        assert_eq!(format_mod_depth_pct(-0.5), "-50%");
+        assert_eq!(format_mod_depth_pct(0.125), "+12.5%");
+        assert_eq!(format_mod_depth_pct(-0.073), "-7.3%");
+    }
+    #[test]
+    fn base_first_in_both_polarities() {
+        let range = |d, b| {
+            format_mod_range_tooltip_values(ModDestination::NoiseLevel, 0.5, d, b, |n, _| {
+                format!("{n}")
+            })
+        };
+        assert_eq!(range(0.25, false), "0.5 → 0.75 (+25%)");
+        assert_eq!(range(-0.25, false), "0.5 → 0.25 (-25%)");
+        assert_eq!(range(0.25, true), "0.5 → 0.25 ↔ 0.75 (+25%)");
+        assert_eq!(range(-0.25, true), "0.5 → 0.25 ↔ 0.75 (-25%)");
     }
 }

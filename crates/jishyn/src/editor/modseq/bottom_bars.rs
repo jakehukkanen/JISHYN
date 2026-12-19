@@ -289,17 +289,19 @@ fn make_rate_formatter(
 ) -> jishyn_ui::widgets::ValueFormatter {
     Arc::new(move |norm, _opt_mod_offset| {
         let mode: jishyn_dsp::ModSeqSyncMode = params.modseqs[seq_idx].sync_mode.value().into();
-        if matches!(
-            mode,
-            jishyn_dsp::ModSeqSyncMode::Free
-                | jishyn_dsp::ModSeqSyncMode::StepRatio
-                | jishyn_dsp::ModSeqSyncMode::StepMs
-        ) {
-            format!("{:.2} Hz", jishyn_dsp::modseq_free_norm_to_hz(norm))
-        } else {
-            jishyn_dsp::modseq_division_label(mode, norm).to_string()
-        }
+        format_rate(mode, norm)
     })
+}
+
+pub(in crate::editor) fn format_rate(mode: jishyn_dsp::ModSeqSyncMode, norm: f32) -> String {
+    use jishyn_dsp::ModSeqSyncMode;
+    match mode {
+        ModSeqSyncMode::StepMs => format_step_ms(jishyn_dsp::modseq_step_ms_from_norm(norm)),
+        ModSeqSyncMode::Free | ModSeqSyncMode::StepRatio => {
+            format!("{:.2} Hz", jishyn_dsp::modseq_free_norm_to_hz(norm))
+        }
+        _ => jishyn_dsp::modseq_division_label(mode, norm).to_string(),
+    }
 }
 
 fn format_step_ms(ms: f32) -> String {

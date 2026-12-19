@@ -246,7 +246,8 @@ pub(super) fn build_header_bar(
                 .width(Auto)
                 .height(Pixels(tokens::CONTROL_H))
                 .child_space(Stretch(1.));
-            RotaryKnob::new_with_mod(
+            let glide_params = u.params.clone();
+            RotaryKnob::new_with_mod_formatter(
                 cx,
                 UiData::params,
                 |p| &p.glide_ms,
@@ -254,6 +255,9 @@ pub(super) fn build_header_bar(
                 ModDestination::GlideMs,
                 u,
                 0,
+                Arc::new(move |norm, offset| {
+                    super::mod_dest_format::format_glide_ms(&glide_params.glide_ms, norm, offset)
+                }),
             )
             .width(Pixels(tokens::KNOB_HEADER))
             .height(Pixels(tokens::KNOB_HEADER));
