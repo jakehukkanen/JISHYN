@@ -610,6 +610,82 @@ action = "assert_ui_node"
 selector = "text:FX Lane Topology[0]"
 expect_visible = true
 
+# Two source rows precede Lane A. Verify its wing M button and FX Unit
+# respond to ROUTE without a rack edit or tab change.
+[[steps]]
+action = "screenshot"
+id = "lane_a_active"
+
+[[steps]]
+action = "ui_click"
+selector = "text:Mute[2]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "lane_a_muted"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 869, y = 4, width = 22, height = 20 }
+min_changed_pixels = 80
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 866, y = 32, width = 44, height = 21 }
+min_changed_pixels = 80
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_muted"
+region = { x = 823, y = 100, width = 180, height = 90 }
+min_changed_pixels = 500
+
+[[steps]]
+action = "ui_click"
+selector = "text:Mute[2]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "lane_a_restored"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 869, y = 4, width = 22, height = 20 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 866, y = 32, width = 44, height = 21 }
+max_changed_pixels = 0
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "lane_a_active"
+after_id = "lane_a_restored"
+region = { x = 823, y = 100, width = 180, height = 90 }
+max_changed_pixels = 0
+
 [[steps]]
 action = "ui_click"
 selector = "text:Init Kick *[0]"

@@ -699,12 +699,11 @@ fn build_lane_mute_button<P: FxRackParams>(
     params: Arc<P>,
     gui_context: Arc<dyn GuiContext>,
 ) {
-    let press_params = params.clone();
     Button::new(
         cx,
         move |cx| {
             let setter = ParamSetter::new(gui_context.as_ref());
-            let param = press_params.fx_bus_muted_param(bus_idx);
+            let param = params.fx_bus_muted_param(bus_idx);
             setter.begin_set_parameter(param);
             setter.set_parameter(param, !param.value());
             setter.end_set_parameter(param);
@@ -717,7 +716,7 @@ fn build_lane_mute_button<P: FxRackParams>(
         },
     )
     .class("fx-lane-mute-btn")
-    .checked(P::mod_ui_rev_lens().map(move |_| params.fx_bus_muted_param(bus_idx).value()))
+    .checked(P::params_lens().map(move |p| p.fx_bus_muted_param(bus_idx).value()))
     .width(Pixels(tokens::FX_LANE_MUTE_W))
     .height(Pixels(tokens::FX_LANE_MUTE_H))
     .top(Stretch(1.0))
@@ -948,9 +947,6 @@ fn build_lanes<P: FxRackParams>(
             let p_lane = params.clone();
             let g_lane = gui_context.clone();
             let m_lane = mod_ui.clone();
-            let p_byp = params.clone();
-            let p_mute = params.clone();
-            let p_opac = params.clone();
             VStack::new(cx, move |cx| {
                 build_lane_header(cx, bus_idx, p_lane.clone(), g_lane.clone(), m_lane.clone());
 
@@ -1028,10 +1024,10 @@ fn build_lanes<P: FxRackParams>(
                     .entity()
                 })
                 .class("fx-lane-viewport")
-                .opacity(P::mod_ui_rev_lens().map(move |_| {
-                    if p_opac.fx_bus_muted_param(bus_idx).value() {
+                .opacity(P::params_lens().map(move |p| {
+                    if p.fx_bus_muted_param(bus_idx).value() {
                         0.42
-                    } else if !p_opac.fx_bus_enabled_param(bus_idx).value() {
+                    } else if !p.fx_bus_enabled_param(bus_idx).value() {
                         0.58
                     } else {
                         1.0
@@ -1043,11 +1039,11 @@ fn build_lanes<P: FxRackParams>(
             .class("fx-lane")
             .toggle_class(
                 "fx-lane-bypassed",
-                P::mod_ui_rev_lens().map(move |_| !p_byp.fx_bus_enabled_param(bus_idx).value()),
+                P::params_lens().map(move |p| !p.fx_bus_enabled_param(bus_idx).value()),
             )
             .toggle_class(
                 "fx-lane-muted",
-                P::mod_ui_rev_lens().map(move |_| p_mute.fx_bus_muted_param(bus_idx).value()),
+                P::params_lens().map(move |p| p.fx_bus_muted_param(bus_idx).value()),
             )
             .row_between(Pixels(tokens::SPACE_SM))
             .width(Stretch(1.0))
