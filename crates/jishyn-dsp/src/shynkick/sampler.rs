@@ -144,6 +144,7 @@ impl Default for SamplerParams {
 pub struct SamplerState {
     pub(super) sample: Option<Arc<LoadedSample>>,
     position: f64,
+    position_error: f64,
     age: usize,
     start: f32,
     end: f32,
@@ -158,6 +159,7 @@ impl SamplerState {
     pub fn trigger(&mut self, p: &SamplerParams, sr: f32) {
         let sr = super::rate(sr);
         self.position = 0.;
+        self.position_error = 0.;
         self.age = 0;
         self.memory = Default::default();
         self.start = flush_denormal(p.start_norm).clamp(0., 0.999);
@@ -203,7 +205,12 @@ impl SamplerState {
         let gain = fade(self.age as f32, self.fades[0])
             * fade(((end as f64 - pos) / step - 1.) as f32, self.fades[1]);
         self.age += 1;
-        self.position += step;
+        // Compensated summation keeps fractional steps from accumulating
+        // enough drift to play an extra frame at the exclusive trim end.
+        let adjusted = step - self.position_error;
+        let next = self.position + adjusted;
+        self.position_error = (next - self.position) - adjusted;
+        self.position = next;
         let i = pos as usize;
         let t = pos.fract() as f32;
         std::array::from_fn(|ch| {
@@ -340,6 +347,162 @@ impl SampleReceiver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn playback(data: &[f32], source_sr: f32, host_sr: f32, params: SamplerParams) -> SamplerState {
+        let mut state = SamplerState {
+            sample: Some(Arc::new(LoadedSample::new(
+                data.to_vec(),
+                data.to_vec(),
+                source_sr,
+                String::new(),
+            ))),
+            ..Default::default()
+        };
+        state.trigger(&params, host_sr);
+        state
+    }
+
+    // Isolate playback and envelope gain from the always-on tone filters.
+    fn unfiltered(data: &[f32], params: SamplerParams) -> SamplerState {
+        let mut state = playback(data, 48000., 48000., params);
+        state.poles = [0., 1., 1.];
+        state
+    }
+
+    #[test]
+    fn trim_is_half_open_and_inverted_bounds_keep_a_minimum_slice() {
+        let mut params = SamplerParams {
+            start_norm: 0.25,
+            end_norm: 0.75,
+            ..Default::default()
+        };
+        let mut state = unfiltered(&[-1., -1., 0.25, 0.5, 0.75, 1., -1., -1.], params);
+        for expected in [0.25, 0.5, 0.75, 1., 0., 0.] {
+            assert_eq!(state.process_sample(1.), [expected; 2]);
+        }
+
+        params.start_norm = 0.75;
+        params.end_norm = 0.25;
+        let mut data = [1.; 2000];
+        data[1500] = 0.5;
+        let mut state = unfiltered(&data, params);
+        for expected in [0.5, 1., 0.] {
+            assert_eq!(state.process_sample(1.), [expected; 2]);
+        }
+    }
+
+    #[test]
+    fn fades_are_linear_with_independent_zero_length_bypass() {
+        for (attack, release) in [(0., 0.), (1., 0.), (0., 2.), (1., 2.)] {
+            let mut state = unfiltered(
+                &[1.; 193],
+                SamplerParams {
+                    fade_in_ms: attack,
+                    fade_out_ms: release,
+                    ..Default::default()
+                },
+            );
+            for i in 0..=192 {
+                let expected = if attack > 0. && i < 48 {
+                    i as f32 / 48.
+                } else if release > 0. && i > 96 {
+                    (192 - i) as f32 / 96.
+                } else {
+                    1.
+                };
+                let frame = state.process_sample(1.);
+                assert!((frame[0] - expected).abs() < 1e-6, "frame {i}: {frame:?}");
+            }
+            assert_eq!(state.process_sample(1.), [0.; 2]);
+        }
+    }
+
+    #[test]
+    fn half_speed_hermite_reproduces_cubic_midpoint_weights() {
+        // Combined tuning is -12 semitones. At position 1.5 the four
+        // Hermite weights are [-1, 9, 9, -1] / 16.
+        for (i, weight) in [-1., 9., 9., -1.].into_iter().enumerate() {
+            let mut data = [0.; 4];
+            data[i] = 1.;
+            let mut state = unfiltered(
+                &data,
+                SamplerParams {
+                    pitch_st: -11.,
+                    fine_cents: -100.,
+                    ..Default::default()
+                },
+            );
+            for _ in 0..3 {
+                assert!(state.process_sample(1.).into_iter().all(f32::is_finite));
+            }
+            assert_eq!(state.process_sample(1.), [weight / 16.; 2]);
+        }
+    }
+
+    fn tone(hz: f32, sr: f32) -> Vec<f32> {
+        (0..(sr as usize / 10))
+            .map(|i| (std::f32::consts::TAU * hz * i as f32 / sr).cos())
+            .collect()
+    }
+
+    fn rms(state: &mut SamplerState, frames: usize) -> f32 {
+        let mut power = 0.;
+        for _ in 0..frames {
+            let frame = state.process_sample(1.);
+            assert!(frame.into_iter().all(f32::is_finite));
+            power += frame[0] * frame[0];
+        }
+        (power / frames as f32).sqrt()
+    }
+
+    #[test]
+    fn resampling_preserves_duration_and_rms() {
+        let data = tone(440., 44100.);
+        let levels = [44100., 96000.].map(|sr| {
+            let mut state = playback(&data, 44100., sr, Default::default());
+            let frames = sr as usize / 10;
+            let level = rms(&mut state, frames - 1);
+            assert!(state.process_sample(1.)[0] > 0.9);
+            assert_eq!(state.process_sample(1.), [0.; 2], "host rate {sr}");
+            level
+        });
+        assert!((levels[0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01);
+        assert!((levels[0] - levels[1]).abs() < 0.005);
+    }
+
+    #[test]
+    fn tone_controls_attenuate_stop_bands_and_reverse_spectral_balance() {
+        let response = |params| {
+            [100., 8000.].map(|hz| {
+                let mut state = playback(&tone(hz, 48000.), 48000., 48000., params);
+                rms(&mut state, 2400); // Let the filters settle.
+                rms(&mut state, 2400)
+            })
+        };
+        let flat = SamplerParams::default();
+        let [low, high] = response(flat);
+        let hp = response(SamplerParams {
+            hp_hz: 2000.,
+            ..flat
+        });
+        let lp = response(SamplerParams {
+            lp_hz: 1000.,
+            ..flat
+        });
+        assert!(hp[0] < low * 0.1 && hp[1] > high * 0.8);
+        assert!(lp[1] < high * 0.2 && lp[0] > low * 0.95);
+        let bright = response(SamplerParams {
+            tilt_db: 12.,
+            ..flat
+        });
+        let dark = response(SamplerParams {
+            tilt_db: -12.,
+            ..flat
+        });
+        assert!(bright[0] < low * 0.6 && bright[1] > high * 1.5);
+        assert!(dark[0] > low * 1.5 && dark[1] < high * 0.7);
+    }
+
     #[test]
     fn mono_formats_duration_limit_and_invalid_input() {
         let path = std::env::temp_dir().join(format!("mono-{}.wav", std::process::id()));
