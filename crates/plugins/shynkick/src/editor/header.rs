@@ -1,9 +1,11 @@
 use super::*;
 pub fn top(cx: &mut Context) {
-    row(cx, |cx| {
+    HStack::new(cx, |cx| {
+        Element::new(cx).class("brand-pill");
         bold_label(cx, "SHYNKICK", "header-title")
-            .width(Pixels(115.))
+            .width(Auto)
             .height(Pixels(CONTROL_H * 1.5));
+        Element::new(cx);
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(-1)), ArrowDir::Left)
             .size(Pixels(CONTROL_H));
         Binding::new(cx, Ui::preset_rev, |cx, _| {
@@ -35,7 +37,7 @@ pub fn top(cx: &mut Context) {
         });
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(1)), ArrowDir::Right)
             .size(Pixels(CONTROL_H));
-        button(cx, "Save", 54., |cx| cx.emit(Action::Save));
+        button(cx, "SAVE", 54., |cx| cx.emit(Action::Save));
         button(cx, "A | B", 54., |cx| cx.emit(Action::Compare))
             .checked(Ui::compare.map(|c| c.side_b));
         Element::new(cx);
@@ -49,47 +51,81 @@ pub fn top(cx: &mut Context) {
         button(cx, "AUDITION", 82., |cx| {
             Ui::audition.get(cx).store(true, Ordering::Release)
         });
-        button(cx, "*", CONTROL_H * 1.5, |cx| cx.emit(Action::Settings));
-    });
+        let _gear = Button::new(
+            cx,
+            |cx| cx.emit(Action::Settings),
+            |cx| {
+                GearIcon::new(cx)
+                    .size(Pixels(KNOB_READOUT_H))
+                    .child_space(Stretch(1.))
+            },
+        )
+        .class("fx-mb-side-btn")
+        .size(Pixels(CONTROL_H + SPACE_XS));
+        #[cfg(feature = "ui-inspector")]
+        let _ = _gear.name("settings_button");
+    })
+    .class("header-bar")
+    .height(Pixels(HEADER_H))
+    .child_left(Pixels(SPACE_LG))
+    .child_right(Pixels(SPACE_LG))
+    .child_top(Stretch(1.))
+    .child_bottom(Stretch(1.))
+    .col_between(Pixels(SPACE_MD));
 }
 pub fn footer(cx: &mut Context) {
-    row(cx, |cx| {
+    use OversampleParam::*;
+    strip(cx, |cx| {
         ArrowButton::new(
             cx,
             |cx| Ui::audition.get(cx).store(true, Ordering::Release),
             ArrowDir::Right,
         )
         .size(Pixels(CONTROL_H));
-        bold_label(cx, "Vel", "tab-btn-label").width(Pixels(CONTROL_H * 1.6));
-        nih_plug_vizia::widgets::ParamSlider::new(cx, Ui::params, |p| &p.audition_vel)
-            .width(Pixels(CONTROL_H * 3.))
-            .height(Pixels(CONTROL_H));
-        bold_label(cx, "Loop", "tab-btn-label").width(Pixels(44.));
-        for (i, label) in ["Off", "1/4", "2&4"].into_iter().enumerate() {
-            button(cx, label, 46., move |cx| {
+        mini(cx, "VEL");
+        readout(cx, |p| &p.audition_vel, 54.);
+        Element::new(cx);
+        mini(cx, "LOOP");
+        build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2],
+            Ui::params.map(|p| p.loop_mode.value().to_index()),
+            |i| ["OFF", "1/4", "2&4"][i],
+            |cx, i| {
                 set(
                     Ui::gui.get(cx).as_ref(),
                     &Ui::params.get(cx).loop_mode,
                     LoopPreviewParam::from_index(i),
                 )
-            })
-            .checked(Ui::params.map(move |p| p.loop_mode.value().to_index() == i));
-        }
-        build_inline_pill_cell(cx, Ui::params, |p| &p.os, "OS", 4, 1.);
-        build_inline_pill_cell(cx, Ui::params, |p| &p.keytrack, "Keytrack", 2, 1.);
-        bold_label(cx, "Root", "tab-btn-label").width(Pixels(42.));
-        nih_plug_vizia::widgets::ParamSlider::new(cx, Ui::params, |p| &p.root_midi)
-            .width(Pixels(60.))
-            .height(Pixels(CONTROL_H));
-        bold_label(cx, "Out dB", "tab-btn-label")
-            .width(Pixels(60.))
-            .height(Pixels(CONTROL_H));
-        nih_plug_vizia::widgets::ParamSlider::new(cx, Ui::params, |p| &p.out_gain)
-            .width(Pixels(70.))
-            .height(Pixels(CONTROL_H));
+            },
+        )
+        .width(Pixels(138.))
+        .height(Pixels(CONTROL_H));
+        Element::new(cx);
+        mini(cx, "OS");
+        build_enum_dropdown(
+            cx,
+            Ui::params,
+            Ui::params.get(cx),
+            Ui::gui.get(cx),
+            |p| &p.os,
+            &[("1x", X1), ("2x", X2), ("4x", X4), ("8x", X8)],
+        )
+        .width(Pixels(58.))
+        .height(Pixels(CONTROL_H));
+        Element::new(cx);
+        button(cx, "KEYTRACK", 80., |cx| {
+            let p = Ui::params.get(cx);
+            set(Ui::gui.get(cx).as_ref(), &p.keytrack, !p.keytrack.value());
+        })
+        .checked(Ui::params.map(|p| p.keytrack.value()));
+        mini(cx, "ROOT");
+        readout(cx, |p| &p.root_midi, 54.);
+        Element::new(cx);
+        mini(cx, "OUT dB");
+        readout(cx, |p| &p.out_gain, 64.);
     });
 }
-
 #[derive(Default)]
 struct ExportPad {
     start: Option<(f32, f32)>,

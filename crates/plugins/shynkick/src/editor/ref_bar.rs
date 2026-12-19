@@ -63,7 +63,7 @@ impl View for Adjustment {
 }
 pub(super) fn build(cx: &mut Context) {
     let _bar = HStack::new(cx, |cx| {
-        bold_label(cx, "REF", "tab-btn-label")
+        bold_label(cx, "REF", "mini-label")
             .width(Pixels(32.))
             .height(Pixels(CONTROL_H));
         Button::new(
@@ -81,14 +81,19 @@ pub(super) fn build(cx: &mut Context) {
         .class("tab-btn")
         .height(Pixels(CONTROL_H))
         .width(Stretch(1.));
-        for (i, title) in ["Overlay", "Split", "Off"].into_iter().enumerate() {
-            button(cx, title, if i == 0 { 66. } else { 46. }, move |cx| {
+        build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2],
+            Ui::reference.map(|r| r.mode.load(Ordering::Relaxed)),
+            |i| ["OVERLAY", "SPLIT", "OFF"][i],
+            |cx, i| {
                 Ui::reference.get(cx).mode.store(i, Ordering::Relaxed);
                 cx.needs_redraw();
-            })
-            .checked(Ui::reference.map(move |r| r.mode.load(Ordering::Relaxed) == i));
-        }
-        button(cx, "Pitch Trace", 86., |cx| {
+            },
+        )
+        .width(Pixels(183.))
+        .height(Pixels(CONTROL_H));
+        button(cx, "PITCH TRACE", 86., |cx| {
             Ui::reference
                 .get(cx)
                 .trace
@@ -104,9 +109,9 @@ pub(super) fn build(cx: &mut Context) {
                         Ui::reference.map(move |r| {
                             let v = control(r, gain).load(Ordering::Relaxed) as f32 / 10.;
                             if gain {
-                                format!("Gain {v:+.1} dB")
+                                format!("GAIN {v:+.1} dB")
                             } else {
-                                format!("Off {v:+.1} ms")
+                                format!("OFF {v:+.1} ms")
                             }
                         }),
                         "tab-btn-label",
@@ -114,11 +119,12 @@ pub(super) fn build(cx: &mut Context) {
                     .height(Pixels(CONTROL_H))
                     .hoverable(false);
                 })
+                .class("knob-readout-box")
                 .width(Pixels(99.))
                 .height(Pixels(CONTROL_H))
                 .cursor(CursorIcon::NsResize);
         }
-        button(cx, "Match", 56., |cx| {
+        button(cx, "MATCH", 56., |cx| {
             let r = Ui::reference.get(cx);
             if let Some(analysis) = r.loaded() {
                 let peak = Ui::wave.get(cx).peak();
