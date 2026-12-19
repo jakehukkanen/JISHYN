@@ -28,6 +28,7 @@ else
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_talkwah_smoke.toml"
         "scenarios/henshyn_smoke.toml"
+        "scenarios/shynkick_smoke.toml"
         "scenarios/j_phaser_smoke.toml"
         "scenarios/j_filter_smoke.toml"
         "scenarios/filter_mix.toml"
@@ -148,7 +149,7 @@ for fmt in clap vst3; do
         echo "--> [${fmt}] ${scen}"
         # Isolate persisted settings and saved presets per format from the shared fixtures.
         scenario_home="${TMP_HOME}"
-        if [[ "${scen}" == *"settings_view.toml" || "${scen}" == *"henshyn_smoke.toml" ]]; then
+        if [[ "${scen}" == *"shynkick_smoke.toml" || "${scen}" == *"settings_view.toml" || "${scen}" == *"henshyn_smoke.toml" ]]; then
             scenario_home="${TMP_ROOT}/$(basename "${scen}")-${fmt}"
             mkdir -p "${scenario_home}"
         fi

@@ -10,6 +10,8 @@ pub struct ShynkickLayerParams {
     pub kind: LayerKind,
     pub sampler: SamplerParams,
     pub bus: LayerBusDest,
+    /// Left and right linear gains latched before summing into the bus.
+    pub channel_gain: [f32; 2],
     pub pitch_enabled: bool,
     pub link_to_layer0: bool,
     pub anti_click: bool,
@@ -39,6 +41,7 @@ impl ShynkickLayerParams {
             kind,
             sampler: Default::default(),
             bus: LayerBusDest::BusA,
+            channel_gain: [1.; 2],
             pitch_enabled: kind == LayerKind::Osc,
             link_to_layer0: false,
             anti_click: kind != LayerKind::Sampler,
@@ -334,8 +337,12 @@ impl ShynkickEngine {
                     1.
                 };
             let mut peak = 0_f32;
-            for (dst, x) in buses[p.bus as usize].iter_mut().zip(frame) {
-                let y = flush_denormal(x * gain);
+            for ((dst, x), level) in buses[p.bus as usize]
+                .iter_mut()
+                .zip(frame)
+                .zip(p.channel_gain)
+            {
+                let y = flush_denormal(x * gain * level);
                 peak = peak.max(y.abs());
                 *dst += y;
             }

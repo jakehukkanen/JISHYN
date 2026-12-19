@@ -20,6 +20,7 @@ members = [
     "crates/plugins/j-reverb",
     "crates/plugins/j-talkwah",
     "crates/plugins/henshyn",
+    "crates/plugins/shynkick",
     "crates/plugins/j-tuberes",
     "crates/plugins/j-utility",
     "xtask",
