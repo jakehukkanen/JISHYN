@@ -1,0 +1,71 @@
+name = "shynkick_smoke"
+description = "Check the drum editor, audition and MIDI output."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/shynkick.clap"
+instance_id = "shynkick"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_window_size"
+width = 360
+height = 160
+
+[[steps]]
+action = "screenshot"
+id = "shynkick_idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "shynkick_idle"
+
+[[steps]]
+action = "ui_click"
+selector = "text:AUDITION[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 100.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
