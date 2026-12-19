@@ -14,9 +14,11 @@ use crate::widgets::{
     RotaryKnob, ValueFormatter,
 };
 
+mod cascading_menu;
 mod dropdowns;
 mod icon_buttons;
 
+pub use cascading_menu::{CascadeEntry, build_cascading_menu_dropdown};
 pub use dropdowns::*;
 pub use icon_buttons::*;
 

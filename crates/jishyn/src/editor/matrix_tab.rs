@@ -21,9 +21,6 @@ use super::controls::{
 use super::mod_bar::ModUiState;
 use super::{UiData, UiEvent};
 
-pub(super) const ALL_MOD_SOURCES: [ModMatrixSource; jishyn_dsp::NUM_ACTIVE_SOURCES] =
-    ModMatrixSource::ALL_ACTIVE;
-
 const CURVE_MODES: &[(&str, f32)] = &[
     ("LIN", 0.0),
     ("EXP", 0.55),
@@ -213,16 +210,16 @@ fn category<T>(label: impl Into<String>, children: Vec<CascadeEntry<T>>) -> Casc
 
 fn build_source_cascade_tree(ui: &ModUiState) -> Vec<CascadeEntry<ModMatrixSource>> {
     [
-        ("Envelopes", 0..8),
-        ("ModSeq / LFO", 8..16),
-        ("Macros", 21..29),
-        ("Performance", 16..21),
+        ("Envelopes", ModMatrixSource::ENVS.as_slice()),
+        ("ModSeq / LFO", ModMatrixSource::MODSEQS.as_slice()),
+        ("Macros", ModMatrixSource::MACROS.as_slice()),
+        ("Performance", ModMatrixSource::PERF.as_slice()),
     ]
     .into_iter()
-    .map(|(name, range)| {
+    .map(|(name, sources)| {
         category(
             name,
-            ALL_MOD_SOURCES[range]
+            sources
                 .iter()
                 .map(|&s| leaf(ui.source_display_name(s), s))
                 .collect(),
@@ -240,6 +237,9 @@ fn build_aux_cascade_tree(ui: &ModUiState) -> Vec<CascadeEntry<ModMatrixSource>>
 fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
     if ty.is_lookahead_param(p) {
         return None;
+    }
+    if ty == FxType::Filter && mode == FilterMode::TalkWah && p < 3 {
+        return Some(["MOUTH", "SIZE", "BRIGHT"][p].into());
     }
     // The shared label helper takes a tab and a knob index local to that tab.
     let page = p / 4;
@@ -816,7 +816,7 @@ mod tests {
             let values = leaves(tree);
             assert_eq!(values.len(), 29);
             assert!(values.contains(&("Bloom", ModMatrixSource::Macro3)));
-            for src in ALL_MOD_SOURCES {
+            for src in ModMatrixSource::ALL_ACTIVE {
                 assert_eq!(values.iter().filter(|(_, s)| *s == src).count(), 1);
             }
         }
@@ -889,6 +889,17 @@ mod tests {
         slot.fx_type = EnumParam::new("Type", FxType::Filter.into());
         slot.filter_mode = EnumParam::new("Mode", crate::FilterModeParam::HpPeak);
         assert_eq!(fx_slot_modulatable_params(&slot)[4], (4, "FREQ 2".into()));
+
+        slot.filter_mode = EnumParam::new("Mode", crate::FilterModeParam::TalkWah);
+        assert_eq!(
+            fx_slot_modulatable_params(&slot),
+            [
+                (0, "MOUTH".into()),
+                (1, "SIZE".into()),
+                (2, "BRIGHT".into()),
+                (3, "MIX".into()),
+            ]
+        );
     }
 
     #[test]
@@ -907,5 +918,15 @@ mod tests {
             format_dest_display_name(&params, ModDestination::fx_bus_slot_param(1, 0, 4)),
             "BUS B · MBDST: LOW DRIVE"
         );
+
+        params.fx_slots[0].fx_type = EnumParam::new("Type", FxType::Filter.into());
+        params.fx_slots[0].filter_mode = EnumParam::new("Mode", crate::FilterModeParam::TalkWah);
+        for (p, label) in ["MOUTH", "SIZE", "BRIGHT"].into_iter().enumerate() {
+            let dest = ModDestination::fx_bus_slot_param(0, 0, p);
+            assert_eq!(
+                format_dest_display_name(&params, dest),
+                format!("BUS A · FILTER: {label}")
+            );
+        }
     }
 }
