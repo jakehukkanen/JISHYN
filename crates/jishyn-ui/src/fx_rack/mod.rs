@@ -396,7 +396,7 @@ impl View for FxInsertSeam {
     }
 }
 
-/// Hover-only empty lane area below the last FX card:
+/// Empty lane area below the last FX card:
 /// - Invisible at rest (zero visual clutter)
 /// - Hovering the empty lane displays a single lit-up rounded box with translucent `"Insert FX..."`
 ///   text whose vertical center tracks the mouse cursor (clamped inside the empty lane bounds)
@@ -406,6 +406,7 @@ struct FxEmptyLaneZone {
     insert_pos: usize,
     can_add: bool,
     is_lane_empty: bool,
+    show_prompt: bool,
     hovered_zone: bool,
     cursor_y: f32,
     bold_font: Cell<Option<vg::FontId>>,
@@ -418,6 +419,7 @@ impl FxEmptyLaneZone {
         insert_pos: usize,
         can_add: bool,
         is_lane_empty: bool,
+        single_lane: bool,
     ) -> Handle<'_, Self> {
         let min_h = if is_lane_empty {
             tokens::FX_UNIT_EMPTY_SLOT_H + 8.0
@@ -429,6 +431,7 @@ impl FxEmptyLaneZone {
             insert_pos,
             can_add,
             is_lane_empty,
+            show_prompt: single_lane && is_lane_empty,
             hovered_zone: false,
             cursor_y: 0.0,
             bold_font: Cell::new(None),
@@ -461,7 +464,11 @@ impl FxEmptyLaneZone {
         let bh = target_h.min(max_h);
         let min_y = bounds.y + top_pad;
         let max_y = (bounds.y + bounds.h - bh - bottom_pad).max(min_y);
-        let by = (self.cursor_y - bh * 0.5).clamp(min_y, max_y);
+        let by = if self.show_prompt {
+            min_y
+        } else {
+            (self.cursor_y - bh * 0.5).clamp(min_y, max_y)
+        };
         (bounds.x, by, bounds.w, bh)
     }
 }
@@ -512,7 +519,7 @@ impl View for FxEmptyLaneZone {
     }
 
     fn draw(&self, cx: &mut DrawContext, canvas: &mut Canvas) {
-        if !self.can_add || !self.hovered_zone {
+        if !self.can_add || !(self.hovered_zone || self.show_prompt) {
             return;
         }
         let bounds = cx.bounds();
@@ -545,7 +552,16 @@ impl View for FxEmptyLaneZone {
         text_paint.set_font_size(11.0 * dpx);
         text_paint.set_text_align(vg::Align::Center);
         text_paint.set_text_baseline(vg::Baseline::Middle);
-        let _ = canvas.fill_text(bx + bw * 0.5, by + bh * 0.5, "Insert FX...", &text_paint);
+        let _ = canvas.fill_text(
+            bx + bw * 0.5,
+            by + bh * 0.5,
+            if self.show_prompt {
+                "+ Add FX Unit"
+            } else {
+                "Insert FX..."
+            },
+            &text_paint,
+        );
     }
 }
 
@@ -997,6 +1013,7 @@ fn build_lanes<P: FxRackParams>(
                                         count,
                                         can_add,
                                         count == 0,
+                                        single_lane,
                                     );
                                     #[cfg(feature = "ui-inspector")]
                                     let zone = if single_lane {

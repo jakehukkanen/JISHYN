@@ -325,6 +325,71 @@ fn button<'a>(
     .height(Pixels(CONTROL_H))
     .opacity(1.)
 }
+fn mini(cx: &mut Context, title: &'static str) {
+    bold_label(cx, title, "mini-label")
+        .width(Auto)
+        .height(Pixels(CONTROL_H))
+        .child_space(Stretch(1.));
+}
+fn strip(cx: &mut Context, build: impl FnOnce(&mut Context)) {
+    HStack::new(cx, build)
+        .class("hardware-module")
+        .height(Pixels(STANDALONE_FX_HEADER_H))
+        .child_left(Pixels(CARD_PAD))
+        .child_right(Pixels(CARD_PAD))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.))
+        .col_between(Pixels(SPACE_SM));
+}
+
+struct Readout<P> {
+    pick: fn(&ShynkickParams) -> &P,
+    drag: Option<(f32, f32)>,
+}
+impl<P: Param + 'static> View for Readout<P> {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|e: &WindowEvent, _| {
+            let params = Ui::params.get(cx);
+            let p = (self.pick)(&params);
+            let gui = Ui::gui.get(cx);
+            let setter = ParamSetter::new(gui.as_ref());
+            let y = cx.mouse().cursory;
+            match e {
+                WindowEvent::MouseDown(MouseButton::Left) => {
+                    self.drag = Some((y, p.unmodulated_normalized_value()));
+                    cx.capture();
+                    setter.begin_set_parameter(p);
+                }
+                WindowEvent::MouseMove(..) => {
+                    if let Some((start, v)) = self.drag {
+                        setter.set_parameter_normalized(
+                            p,
+                            (v + (start - y) / (200. * cx.scale_factor())).clamp(0., 1.),
+                        );
+                    }
+                }
+                WindowEvent::MouseUp(MouseButton::Left) if self.drag.take().is_some() => {
+                    setter.end_set_parameter(p);
+                    cx.release();
+                }
+                _ => {}
+            }
+        });
+    }
+}
+fn readout<P: Param + 'static>(cx: &mut Context, pick: fn(&ShynkickParams) -> &P, w: f32) {
+    Readout { pick, drag: None }
+        .build(cx, move |cx| {
+            build_param_readout_box(cx, Ui::params, move |p| pick(p))
+                .width(Stretch(1.))
+                .height(Stretch(1.))
+                .hoverable(false);
+        })
+        .width(Pixels(w))
+        .height(Pixels(CONTROL_H))
+        .cursor(CursorIcon::NsResize);
+}
+
 fn row(cx: &mut Context, build: impl FnOnce(&mut Context)) {
     HStack::new(cx, build)
         .height(Pixels(CONTROL_H * 2.))
@@ -405,42 +470,52 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 |cx, _| cx.emit(Action::Sync),
             );
             ZStack::new(cx, |cx| {
-                HStack::new(cx, |cx| {
-                    VStack::new(cx, |cx| {
-                        header::top(cx);
-                        Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                            layer_tabs::build(cx);
-                        });
-                        Binding::new(cx, Ui::route, |cx, l| {
-                            if l.get(cx) {
-                                Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                    routing_tab::build(cx)
-                                });
-                            } else {
-                                mseg_canvas::controls(cx);
-                                ref_bar::build(cx);
-                                mseg_canvas::build(cx);
-                                Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                    Binding::new(cx, Ui::focus, |cx, l| {
-                                        source_strip::build(cx, l.get(cx))
+                VStack::new(cx, |cx| {
+                    header::top(cx);
+                    HStack::new(cx, |cx| {
+                        VStack::new(cx, |cx| {
+                            Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                layer_tabs::build(cx);
+                            });
+                            Binding::new(cx, Ui::route, |cx, l| {
+                                if l.get(cx) {
+                                    Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                        routing_tab::build(cx)
                                     });
-                                });
-                            }
-                        });
-                        header::footer(cx);
-                    })
-                    .child_space(Pixels(SPACE_LG))
-                    .row_between(Stretch(1.));
-                    VStack::new(cx, |cx| {
-                        fx_rack::build_fx_rack_wing(
-                            cx,
-                            gui.clone(),
-                            host.clone(),
-                            FxRackLayoutMode::SingleLaneTabbed,
-                        )
-                    })
-                    .width(Pixels(SHYNKICK_FX_WING_W))
-                    .child_space(Pixels(SPACE_SM));
+                                } else {
+                                    VStack::new(cx, |cx| {
+                                        mseg_canvas::controls(cx);
+                                        ref_bar::build(cx);
+                                        mseg_canvas::build(cx);
+                                    })
+                                    .class("hardware-module")
+                                    .height(Stretch(1.))
+                                    .child_space(Pixels(CARD_PAD))
+                                    .row_between(Pixels(SPACE_SM));
+                                    Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                        Binding::new(cx, Ui::focus, |cx, l| {
+                                            source_strip::build(cx, l.get(cx))
+                                        });
+                                    });
+                                }
+                            });
+                            header::footer(cx);
+                        })
+                        .width(Stretch(1.))
+                        .child_space(Pixels(CARD_PAD))
+                        .row_between(Pixels(SPACE_MD));
+                        VStack::new(cx, |cx| {
+                            fx_rack::build_fx_rack_wing(
+                                cx,
+                                gui.clone(),
+                                host.clone(),
+                                FxRackLayoutMode::SingleLaneTabbed,
+                            )
+                        })
+                        .class("hardware-module")
+                        .width(Pixels(SHYNKICK_FX_WING_W))
+                        .child_space(Pixels(SPACE_SM));
+                    });
                 });
                 jishyn_ui::build_tooltip_overlay(
                     cx,

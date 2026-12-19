@@ -18,7 +18,7 @@ impl View for Meter {
     }
 }
 pub fn build(cx: &mut Context) {
-    row(cx, |cx| {
+    strip(cx, |cx| {
         let params = Ui::params.get(cx);
         let layers = params.layers();
         let count = layers.iter().filter(|l| l.kind.value() != Off).count();
@@ -96,8 +96,8 @@ pub fn build(cx: &mut Context) {
                         .hoverable(false);
                 })
                 .width(Pixels(CONTROL_H * 5.))
-                .height(Pixels(CONTROL_H + SPACE_LG))
-                .row_between(Pixels(SPACE_SM));
+                .height(Pixels(CONTROL_H + SPACE_MD))
+                .row_between(Pixels(SPACE_XS));
             }
             if count < 6 {
                 button(cx, "+", 32., |cx| cx.emit(Action::Picker));

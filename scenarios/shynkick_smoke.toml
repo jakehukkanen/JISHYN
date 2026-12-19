@@ -44,7 +44,7 @@ expect_visible = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:*[0]"
+selector = "id:settings_button"
 button = "left"
 
 [[steps]]
@@ -153,7 +153,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Pitch Trace[0]"
+selector = "text:PITCH TRACE[0]"
 button = "left"
 
 [[steps]]
@@ -163,7 +163,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Overlay[0]"
+selector = "text:OVERLAY[0]"
 button = "left"
 
 [[steps]]
@@ -181,7 +181,7 @@ id = "ref_Overlay"
 
 [[steps]]
 action = "ui_click"
-selector = "text:Split[0]"
+selector = "text:SPLIT[0]"
 button = "left"
 
 [[steps]]
@@ -206,7 +206,7 @@ min_changed_pixels = 500
 
 [[steps]]
 action = "ui_click"
-selector = "text:Match[0]"
+selector = "text:MATCH[0]"
 button = "left"
 
 [[steps]]
@@ -252,7 +252,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Overlay[0]"
+selector = "text:OVERLAY[0]"
 button = "left"
 
 [[steps]]
@@ -317,7 +317,7 @@ fail_on_warnings = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Browse[0]"
+selector = "text:BROWSE[0]"
 button = "left"
 
 [[steps]]
@@ -522,7 +522,7 @@ fail_on_warnings = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Snap Ø[0]"
+selector = "text:SNAP Ø[0]"
 button = "left"
 
 [[steps]]
@@ -634,21 +634,21 @@ id = "lane_a_muted"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_muted"
-region = { x = 869, y = 4, width = 22, height = 20 }
+region = { x = 869, y = 50, width = 22, height = 20 }
 min_changed_pixels = 80
 
 [[steps]]
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_muted"
-region = { x = 866, y = 32, width = 44, height = 21 }
+region = { x = 866, y = 78, width = 44, height = 21 }
 min_changed_pixels = 80
 
 [[steps]]
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_muted"
-region = { x = 823, y = 100, width = 180, height = 90 }
+region = { x = 823, y = 146, width = 180, height = 90 }
 min_changed_pixels = 500
 
 [[steps]]
@@ -669,21 +669,21 @@ id = "lane_a_restored"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_restored"
-region = { x = 869, y = 4, width = 22, height = 20 }
+region = { x = 869, y = 50, width = 22, height = 20 }
 max_changed_pixels = 0
 
 [[steps]]
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_restored"
-region = { x = 866, y = 32, width = 44, height = 21 }
+region = { x = 866, y = 78, width = 44, height = 21 }
 max_changed_pixels = 0
 
 [[steps]]
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_restored"
-region = { x = 823, y = 100, width = 180, height = 90 }
+region = { x = 823, y = 146, width = 180, height = 90 }
 max_changed_pixels = 0
 
 [[steps]]
@@ -735,7 +735,7 @@ fail_on_warnings = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:Snap Ø[0]"
+selector = "text:SNAP Ø[0]"
 button = "left"
 
 [[steps]]

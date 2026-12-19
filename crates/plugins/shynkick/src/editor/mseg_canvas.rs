@@ -125,54 +125,77 @@ pub fn phase(cx: &mut Context, i: usize) {
         start: None,
     }
     .build(cx, |cx| {
-        bold_label(cx, "Phase", "knob-title")
-            .height(Pixels(CONTROL_H))
+        bold_label(cx, "PHASE", "knob-title")
+            .height(Pixels(KNOB_TITLE_H))
             .hoverable(false);
-        bold_label(
-            cx,
-            Ui::params.map(move |p| format!("{:.1}°", p.layers()[i].phase.value())),
-            "tab-btn-label",
-        )
+        HStack::new(cx, |cx| {
+            bold_label(
+                cx,
+                Ui::params.map(move |p| format!("{:.1}°", p.layers()[i].phase.value())),
+                "tab-btn-label",
+            )
+            .width(Stretch(1.))
+            .height(Stretch(1.))
+            .child_space(Stretch(1.))
+            .hoverable(false);
+        })
+        .class("param-readout")
+        .width(Pixels(62.))
         .height(Pixels(CONTROL_H))
         .hoverable(false);
         bold_label(
             cx,
-            Ui::snapped.map(|s| if *s { "SNAP" } else { " " }),
-            "knob-title",
+            Ui::snapped.map(|s| if *s { "SNAP Ø" } else { " " }),
+            "mini-label",
         )
-        .height(Pixels(CONTROL_H))
+        .height(Pixels(KNOB_READOUT_H))
         .hoverable(false);
     })
     .layout_type(LayoutType::Column)
-    .width(Pixels(76.))
+    .width(Pixels(72.))
     .height(Pixels(CONTROL_H * 3.))
+    .row_between(Pixels(SPACE_SM))
     .child_space(Stretch(1.))
     .cursor(CursorIcon::NsResize);
 }
 pub fn controls(cx: &mut Context) {
-    row(cx, |cx| {
-        for (k, label) in ["PITCH", "AMP", "CUTOFF"].into_iter().enumerate() {
-            button(cx, label, 62., move |cx| cx.emit(Action::Curve(k)))
-                .checked(Ui::curve.map(move |v| *v == k));
-        }
-        bold_label(cx, "Snap", "tab-btn-label").width(Pixels(42.));
-        for (k, label) in ["Off", "Note", "Grid"].into_iter().enumerate() {
-            button(cx, label, 42., move |cx| cx.emit(Action::Snap(k)))
-                .checked(Ui::snap.map(move |v| *v == k));
-        }
-        bold_label(cx, "Len ms", "tab-btn-label").width(Pixels(55.));
-        nih_plug_vizia::widgets::ParamSlider::new(cx, Ui::params, |p| &p.len_ms)
-            .width(Pixels(86.))
-            .height(Pixels(CONTROL_H));
-        button(cx, "Zoom", 54., |cx| cx.emit(Action::Zoom)).checked(Ui::zoom);
-        button(cx, "Copy", 50., |cx| cx.emit(Action::Copy));
-        button(cx, "Paste", 52., |cx| cx.emit(Action::Paste));
-        button(cx, "Snap Ø", 68., |cx| {
+    HStack::new(cx, |cx| {
+        build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2],
+            Ui::curve,
+            |k| ["PITCH", "AMP", "CUTOFF"][k],
+            |cx, k| cx.emit(Action::Curve(k)),
+        )
+        .width(Pixels(186.))
+        .height(Pixels(CONTROL_H));
+        Element::new(cx);
+        mini(cx, "SNAP");
+        build_segmented_tab_bar(
+            cx,
+            &[0, 1, 2],
+            Ui::snap,
+            |k| ["OFF", "NOTE", "GRID"][k],
+            |cx, k| cx.emit(Action::Snap(k)),
+        )
+        .width(Pixels(144.))
+        .height(Pixels(CONTROL_H));
+        Element::new(cx);
+        mini(cx, "LEN");
+        readout(cx, |p| &p.len_ms, 64.);
+        mini(cx, "ms");
+        Element::new(cx);
+        button(cx, "ZOOM", 54., |cx| cx.emit(Action::Zoom)).checked(Ui::zoom);
+        button(cx, "COPY", 50., |cx| cx.emit(Action::Copy));
+        button(cx, "PASTE", 52., |cx| cx.emit(Action::Paste));
+        button(cx, "SNAP Ø", 68., |cx| {
             let p = Ui::params.get(cx);
             set(Ui::gui.get(cx).as_ref(), &p.sub_snap, !p.sub_snap.value())
         })
         .checked(Ui::params.map(|p| p.sub_snap.value()));
-    });
+    })
+    .height(Pixels(CONTROL_H))
+    .col_between(Pixels(SPACE_SM));
 }
 fn norm(k: usize, v: f32) -> f32 {
     if k == 1 {
@@ -208,10 +231,10 @@ struct Plot {
 impl Plot {
     fn new(b: BoundingBox, d: f32, ui: &Ui) -> Self {
         Self {
-            x: b.x + 90. * d,
+            x: b.x + 38. * d,
             y: b.y + 12. * d,
-            w: (b.w - 102. * d).max(1.),
-            h: (b.h - 36. * d).max(1.),
+            w: (b.w - 50. * d).max(1.),
+            h: (b.h - 24. * d).max(1.),
             len: ui.params.len_ms.value() / if ui.zoom { 4. } else { 1. },
             k: ui.curve,
         }
@@ -252,34 +275,48 @@ pub fn build(cx: &mut Context) {
     }
     .build(cx, |_| {})
     .on_drop(ref_bar::drop_file)
-    .height(Pixels(SHYNKICK_MSEG_H - CONTROL_H - SPACE_SM));
-    row(cx, |cx| {
+    .height(Stretch(1.));
+    HStack::new(cx, |cx| {
         bold_label(
             cx,
             Ui::curve.map(|k| ["Pitch node", "Amp node", "Cutoff node"][*k]),
-            "tab-btn-label",
+            "mini-label",
         )
-        .width(Pixels(82.));
+        .width(Pixels(72.))
+        .height(Pixels(CONTROL_H));
         Binding::new(cx, Ui::focus, |cx, l| {
             let i = l.get(cx);
+            Binding::new(cx, Ui::curve, move |cx, l| {
+                let k = l.get(cx);
+                Binding::new(cx, Ui::mseg_val_rev, move |cx, _| {
+                    let ui = cx.data::<Ui>().unwrap();
+                    let mut bank = ui.params.mseg_bank.reader.snapshot();
+                    let nodes = curve(&mut bank.layers[i], k).nodes();
+                    let n = nodes[ui.node.min(nodes.len() - 1)];
+                    let status = format!(
+                        "TIME  {:.2} ms      VALUE  {}      TENSION  {:+.2}",
+                        n.time_ms,
+                        label(k, n.value),
+                        n.tension
+                    );
+                    bold_label(cx, status.as_str(), "tab-btn-label")
+                        .width(Stretch(1.))
+                        .height(Pixels(CONTROL_H));
+                });
+            });
             if i > 0 {
-                build_inline_pill_cell(
-                    cx,
-                    Ui::params,
-                    move |p| &p.layers()[i].pitch_link,
-                    "Link pitch to L1",
-                    2,
-                    1.,
-                );
+                button(cx, "LINK PITCH TO L1", 116., move |cx| {
+                    let p = Ui::params.get(cx);
+                    let link = &p.layers()[i].pitch_link;
+                    set(Ui::gui.get(cx).as_ref(), link, !link.value());
+                })
+                .checked(Ui::params.map(move |p| p.layers()[i].pitch_link.value()));
             }
         });
-        bold_label(
-            cx,
-            "Shift locks time    •    Alt locks value    •    Double click to add or remove",
-            "tab-btn-label",
-        )
-        .width(Pixels(460.));
-    });
+        mini(cx, "Shift / Alt lock axes   •   Double-click ± node");
+    })
+    .height(Pixels(CONTROL_H))
+    .col_between(Pixels(SPACE_SM));
 }
 impl View for FrameSyncView {
     fn event(&mut self, cx: &mut EventContext, e: &mut Event) {
@@ -383,7 +420,7 @@ impl View for FrameSyncView {
             return;
         };
         let text = |c: &mut Canvas, x, y, s: String| {
-            let mut paint = vg::Paint::color(theme::vg_color(&pal.text_primary, 255));
+            let mut paint = vg::Paint::color(theme::vg_color(&pal.text_muted, 255));
             paint.set_font(&[font]);
             paint.set_font_size(10. * d);
             let _ = c.fill_text(x, y, s, &paint);
@@ -396,6 +433,9 @@ impl View for FrameSyncView {
         let mut bg = vg::Path::new();
         bg.rect(b.x, b.y, b.w, b.h);
         c.fill_path(&bg, &vg::Paint::color(theme::vg_color(&pal.scope_bg, 255)));
+        let mut border = vg::Path::new();
+        border.rect(b.x + d * 0.5, b.y + d * 0.5, b.w - d, b.h - d);
+        stroke(c, &border, &pal.border_mid, 255, 1.);
         let mut grid = vg::Path::new();
         for i in 0..=16 {
             let t = g.len * i as f32 / 16.;
@@ -403,12 +443,22 @@ impl View for FrameSyncView {
             grid.move_to(x, g.y);
             grid.line_to(x, g.y + g.h);
         }
-        for i in 0..=6 {
-            let v = value(g.k, i as f32 / 6.);
+        for (i, hz) in [20., 60., 250., 1000., 5000., 20000.]
+            .into_iter()
+            .enumerate()
+        {
+            let v = if g.k == 1 { i as f32 / 5. } else { hz };
+            let tick = if g.k == 1 {
+                format!("{v:.1}")
+            } else if hz >= 1000. {
+                format!("{}k", hz / 1000.)
+            } else {
+                hz.to_string()
+            };
             let y = g.y(v);
             grid.move_to(g.x, y);
             grid.line_to(g.x + g.w, y);
-            text(c, b.x + 4. * d, y + 3. * d, label(g.k, v));
+            text(c, b.x + 4. * d, y + 3. * d, tick);
         }
         stroke(c, &grid, &pal.scope_grid, 200, 1.);
         #[cfg(target_os = "linux")]
@@ -486,6 +536,28 @@ impl View for FrameSyncView {
                 let t = g.len * j as f32 / 720.;
                 path.line_to(g.x(t), g.y(g.eval(line, t)));
             }
+            if active {
+                let mut fill = vg::Path::new();
+                fill.move_to(g.x, g.y + g.h);
+                fill.line_to(g.x, g.y(g.eval(line, 0.)));
+                for j in 1..=180 {
+                    let t = g.len * j as f32 / 180.;
+                    fill.line_to(g.x(t), g.y(g.eval(line, t)));
+                }
+                fill.line_to(g.x + g.w, g.y + g.h);
+                fill.close();
+                c.fill_path(
+                    &fill,
+                    &vg::Paint::linear_gradient(
+                        g.x,
+                        g.y,
+                        g.x,
+                        g.y + g.h,
+                        theme::vg_color(&pal.accent_primary, 72),
+                        theme::vg_color(&pal.accent_primary, 6),
+                    ),
+                );
+            }
             stroke(
                 c,
                 &path,
@@ -503,6 +575,15 @@ impl View for FrameSyncView {
             for (j, n) in line.nodes().iter().enumerate() {
                 if n.time_ms > g.len {
                     break;
+                }
+                if j == ui.node {
+                    let mut halo = vg::Path::new();
+                    halo.circle(g.x(n.time_ms), g.y(n.value), 10. * d);
+                    c.fill_path(
+                        &halo,
+                        &vg::Paint::color(theme::vg_color(&pal.accent_gold, 48)),
+                    );
+                    stroke(c, &halo, &pal.accent_gold, 165, 1.);
                 }
                 let mut dot = vg::Path::new();
                 dot.circle(g.x(n.time_ms), g.y(n.value), 5. * d);
@@ -524,19 +605,6 @@ impl View for FrameSyncView {
                     )),
                 );
             }
-            let n = line.nodes()[ui.node.min(line.nodes().len() - 1)];
-            text(
-                c,
-                g.x,
-                b.y + b.h - 6. * d,
-                format!(
-                    "Time  {:.2} ms          Value  {}          Tension  {:+.2}                         View  0 – {:.1} ms",
-                    n.time_ms,
-                    label(g.k, n.value),
-                    n.tension,
-                    g.len
-                ),
-            );
         }
     }
 }
