@@ -42,6 +42,39 @@ action = "assert_ui_node"
 selector = "text:test_ir.wav[0]"
 expect_visible = true
 
+[[steps]]
+action = "ui_click"
+selector = "text:*[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Settings[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "shynkick_settings_open"
+
+[[steps]]
+action = "ui_click"
+selector = "id:overlay_close"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
 # Test the transport guard before any synth output enters the audio history.
 [[steps]]
 action = "ui_click"
@@ -281,6 +314,59 @@ expect_visible = true
 [[steps]]
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Browse[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Sample Browser[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:preview.wav[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "shynkick_sample_browse"
+
+[[steps]]
+action = "ui_click"
+selector = "text:preview.wav[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "ui_click"
+selector = "id:overlay_close"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
 
 [[steps]]
 action = "ui_click"

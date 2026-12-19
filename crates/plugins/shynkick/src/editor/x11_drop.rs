@@ -199,3 +199,149 @@ fn listen(
     }
     Ok(())
 }
+
+// Act as an XDND copy source. The editor owns the mouse grab, so query the
+// root pointer independently and serve the URI until the recipient finishes.
+pub(crate) fn drag_file(path: &std::path::Path) -> Result<bool> {
+    let (conn, screen) = x11rb::connect(None)?;
+    let root = conn.setup().roots[screen].root;
+    let atom =
+        |s: &str| -> Result<Atom> { Ok(conn.intern_atom(false, s.as_bytes())?.reply()?.atom) };
+    let aware = atom("XdndAware")?;
+    let enter = atom("XdndEnter")?;
+    let leave = atom("XdndLeave")?;
+    let position = atom("XdndPosition")?;
+    let status = atom("XdndStatus")?;
+    let copy = atom("XdndActionCopy")?;
+    let drop_atom = atom("XdndDrop")?;
+    let selection = atom("XdndSelection")?;
+    let finished = atom("XdndFinished")?;
+    let uri = atom("text/uri-list")?;
+    let data = format!(
+        "{}\r\n",
+        url::Url::from_file_path(path).map_err(|_| "Invalid export path")?
+    );
+    let source = conn.generate_id()?;
+    conn.create_window(
+        0,
+        source,
+        root,
+        0,
+        0,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        0,
+        &Default::default(),
+    )?;
+    if !conn
+        .query_pointer(root)?
+        .reply()?
+        .mask
+        .contains(KeyButMask::BUTTON1)
+    {
+        return Ok(false);
+    }
+    conn.set_selection_owner(source, selection, x11rb::CURRENT_TIME)?;
+    let send = |target, kind, words: [u32; 5]| -> Result<()> {
+        conn.send_event(
+            false,
+            target,
+            EventMask::NO_EVENT,
+            ClientMessageEvent::new(32, target, kind, words),
+        )?;
+        Ok(())
+    };
+    let mut target = 0;
+    let mut accepted = false;
+    let mut dropped = false;
+    let mut served = false;
+    let mut deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        while let Some(event) = conn.poll_for_event()? {
+            match event {
+                Event::ClientMessage(e) if e.data.as_data32()[0] == target => {
+                    if e.type_ == status {
+                        accepted = e.data.as_data32()[1] & 1 != 0;
+                    }
+                    if e.type_ == finished && dropped {
+                        return Ok(served);
+                    }
+                }
+                Event::SelectionRequest(e) if e.selection == selection => {
+                    let mut property = 0;
+                    if e.target == uri && dropped {
+                        property = if e.property == 0 { uri } else { e.property };
+                        conn.change_property8(
+                            PropMode::REPLACE,
+                            e.requestor,
+                            property,
+                            uri,
+                            data.as_bytes(),
+                        )?;
+                        served = true;
+                    }
+                    conn.send_event(
+                        false,
+                        e.requestor,
+                        EventMask::NO_EVENT,
+                        SelectionNotifyEvent {
+                            response_type: SELECTION_NOTIFY_EVENT,
+                            sequence: 0,
+                            time: e.time,
+                            requestor: e.requestor,
+                            selection,
+                            target: e.target,
+                            property,
+                        },
+                    )?;
+                }
+                Event::SelectionClear(_) => return Ok(served),
+                _ => {}
+            }
+        }
+        if !dropped {
+            let p = conn.query_pointer(root)?.reply()?;
+            let mut child = p.child;
+            let mut next = 0;
+            while child != 0 {
+                let prop = conn
+                    .get_property(false, child, aware, AtomEnum::ATOM, 0, 1)?
+                    .reply()?;
+                if prop.value_len > 0 {
+                    next = child;
+                }
+                child = conn.query_pointer(child)?.reply()?.child;
+            }
+            if target != next {
+                if target != 0 {
+                    send(target, leave, [source, 0, 0, 0, 0])?;
+                }
+                target = next;
+                accepted = false;
+                if target != 0 {
+                    send(target, enter, [source, 5 << 24, uri, 0, 0])?;
+                }
+            }
+            if !p.mask.contains(KeyButMask::BUTTON1) {
+                if !accepted {
+                    if target != 0 {
+                        send(target, leave, [source, 0, 0, 0, 0])?;
+                        conn.flush()?;
+                    }
+                    return Ok(false);
+                }
+                send(target, drop_atom, [source, 0, 0, 0, 0])?;
+                dropped = true;
+                deadline = std::time::Instant::now() + Duration::from_secs(5);
+            } else if target != 0 {
+                let xy = ((p.root_x as u32) << 16) | u32::from(p.root_y as u16);
+                send(target, position, [source, 0, xy, 0, copy])?;
+            }
+        }
+        conn.flush()?;
+        thread::sleep(Duration::from_millis(16));
+    }
+    Ok(served)
+}

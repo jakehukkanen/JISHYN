@@ -50,6 +50,11 @@ pub fn build(cx: &mut Context, i: usize) {
                 }
                 LayerKindParam::Sampler => {
                     pill!(smp_inv, "Invert", 2);
+                    ArrowButton::new(cx, |cx| sample_browser::step(cx, -1), ArrowDir::Left)
+                        .size(Pixels(CONTROL_H));
+                    button(cx, "Browse", CONTROL_H * 3.5, |cx| cx.emit(Action::Browser));
+                    ArrowButton::new(cx, |cx| sample_browser::step(cx, 1), ArrowDir::Right)
+                        .size(Pixels(CONTROL_H));
                 }
                 _ => {}
             }
