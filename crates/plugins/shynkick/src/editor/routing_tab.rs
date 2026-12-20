@@ -2,11 +2,15 @@ use super::*;
 use fx_rack::FxRackParams;
 use jishyn_dsp::FxBusTopology;
 
-// The shared processor runs upstream lanes first. A is the final lane here.
+const TARGETS: [&[(&str, u8)]; 3] = [
+    &[("MASTER", 0), ("BUS B", 1), ("BUS C", 2)],
+    &[("MASTER", 0), ("BUS C", 2)],
+    &[("MASTER", 0)],
+];
 pub const DESTINATIONS: [LayerBusDestParam; 4] = [
-    LayerBusDestParam::BusC,
-    LayerBusDestParam::BusB,
     LayerBusDestParam::BusA,
+    LayerBusDestParam::BusB,
+    LayerBusDestParam::BusC,
     LayerBusDestParam::Direct,
 ];
 pub fn destination_label(dest: LayerBusDestParam) -> &'static str {
@@ -22,7 +26,6 @@ fn heading(cx: &mut Context, title: &str) {
 }
 fn column(cx: &mut Context, build: impl FnOnce(&mut Context)) {
     VStack::new(cx, build)
-        .class("hardware-module")
         .child_space(Pixels(CARD_PAD))
         .child_left(Stretch(1.))
         .child_right(Stretch(1.))
@@ -45,14 +48,13 @@ pub fn build(cx: &mut Context) {
                 counts[kind.to_index()] += 1;
                 column(cx, |cx| {
                     heading(cx, &format!("{name} {}", counts[kind.to_index()]));
-                    build_knob_cell_with_readout(
+                    build_flex_knob_cell(
                         cx,
                         Ui::params,
                         move |p| &p.layers()[i].gain,
                         "GAIN",
                         false,
                         KNOB_SOURCE,
-                        CONTROL_H * 4.,
                     );
                     for target in DESTINATIONS {
                         let title = destination_label(target);
@@ -73,8 +75,7 @@ pub fn build(cx: &mut Context) {
         Element::new(cx).class("route-divider").height(Pixels(1.));
         heading(cx, "FX LANE TOPOLOGY");
         HStack::new(cx, |cx| {
-            for (index, title) in ["BUS A", "BUS B", "BUS C"].into_iter().enumerate() {
-                let bus = ShynkickParams::display_lane(index);
+            for (bus, title) in ["BUS A", "BUS B", "BUS C"].into_iter().enumerate() {
                 column(cx, |cx| {
                     HStack::new(cx, |cx| {
                         LedToggleSwitch::new(
@@ -93,38 +94,31 @@ pub fn build(cx: &mut Context) {
                         })
                         .checked(Ui::params.map(move |p| p.fx_bus_muted_param(bus).value()));
                         #[cfg(feature = "ui-inspector")]
-                        let _ = _mute.name(["route_mute_a", "route_mute_b", "route_mute_c"][index]);
+                        let _ = _mute.name(["route_mute_a", "route_mute_b", "route_mute_c"][bus]);
                     })
                     .height(Pixels(HEADER_STRIP_H))
                     .width(Pixels(CONTROL_H * 6.));
                     HStack::new(cx, |cx| {
-                        build_knob_cell_with_readout(
+                        build_flex_knob_cell(
                             cx,
                             Ui::params,
                             move |p| &p.routing.rack_order()[bus].level,
                             "LEVEL",
                             false,
                             KNOB_SOURCE,
-                            CONTROL_H * 4.,
                         );
-                        build_knob_cell_with_readout(
+                        build_flex_knob_cell(
                             cx,
                             Ui::params,
                             move |p| &p.routing.rack_order()[bus].pan,
                             "PAN",
                             true,
                             KNOB_SOURCE,
-                            CONTROL_H * 4.,
                         );
                     })
                     .height(Auto)
-                    .width(Auto);
-                    for (n, label) in ["MASTER", "BUS A", "BUS B"]
-                        .into_iter()
-                        .take(index + 1)
-                        .enumerate()
-                    {
-                        let target = [0, 2, 1][n];
+                    .width(Pixels(CONTROL_H * 7.));
+                    for &(label, target) in TARGETS[bus] {
                         button(cx, label, CONTROL_H * 3.5, move |cx| {
                             let params = Ui::params.get(cx);
                             let p = &params.routing.fx_topo;

@@ -354,11 +354,11 @@ fn strip(cx: &mut Context, build: impl FnOnce(&mut Context)) {
         .col_between(Pixels(SPACE_SM));
 }
 
-struct Readout<P> {
-    pick: fn(&ShynkickParams) -> &P,
+struct Readout<F> {
+    pick: F,
     drag: Option<(f32, f32)>,
 }
-impl<P: Param + 'static> View for Readout<P> {
+impl<P: Param + 'static, F: Fn(&ShynkickParams) -> &P + 'static> View for Readout<F> {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         use nih_plug_vizia::widgets::util::ModifiersExt;
         event.map(|e: &WindowEvent, meta| {
@@ -402,7 +402,11 @@ impl<P: Param + 'static> View for Readout<P> {
         });
     }
 }
-fn readout<P: Param + 'static>(cx: &mut Context, pick: fn(&ShynkickParams) -> &P, w: f32) {
+fn readout<P: Param + 'static>(
+    cx: &mut Context,
+    pick: impl Fn(&ShynkickParams) -> &P + Copy + 'static,
+    w: f32,
+) {
     Readout { pick, drag: None }
         .build(cx, move |cx| {
             build_param_readout_box(cx, Ui::params, move |p| pick(p))

@@ -1139,48 +1139,34 @@ pub fn build_fx_rack_wing<P: FxRackParams>(
                 if index > 0 {
                     Element::new(cx).class("seg-tab-sep").width(Pixels(1.));
                 }
-                HStack::new(cx, |cx| {
-                    LedToggleSwitch::new(
-                        cx,
-                        P::params_lens(),
-                        move |p| p.fx_bus_enabled_param(bus),
-                        "",
-                        "",
-                    )
-                    .size(Pixels(tokens::FX_UNIT_LED_W));
-                    let _tab = Button::new(
-                        cx,
-                        move |cx| cx.emit(SelectLane(bus)),
-                        move |cx| {
-                            bold_label(cx, label, "seg-tab-label")
-                                .hoverable(false)
-                                .opacity(P::params_lens().map(move |p| {
-                                    if p.fx_bus_muted_param(bus).value() {
-                                        0.55
-                                    } else {
-                                        1.
-                                    }
-                                }))
-                        },
-                    )
-                    .class("seg-tab-item")
-                    .toggle_class(
-                        "seg-tab-active",
-                        LaneSelection::active.map(move |lane| *lane == bus),
-                    )
-                    .width(Stretch(1.))
-                    .height(Stretch(1.));
-                    #[cfg(feature = "ui-inspector")]
-                    let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][index]);
-                })
+                let _tab = Button::new(
+                    cx,
+                    move |cx| cx.emit(SelectLane(bus)),
+                    move |cx| {
+                        bold_label(cx, label, "seg-tab-label")
+                            .hoverable(false)
+                            .opacity(P::params_lens().map(move |p| {
+                                if !p.fx_bus_enabled_param(bus).value()
+                                    || p.fx_bus_muted_param(bus).value()
+                                {
+                                    0.55
+                                } else {
+                                    1.
+                                }
+                            }))
+                    },
+                )
                 .class("seg-tab-item")
+                .toggle_class("seg-tab-first", index == 0)
+                .toggle_class("seg-tab-last", index == 2)
                 .toggle_class(
                     "seg-tab-active",
                     LaneSelection::active.map(move |lane| *lane == bus),
                 )
-                .child_left(Pixels(tokens::SPACE_SM))
-                .child_right(Pixels(tokens::SPACE_SM))
-                .width(Stretch(1.));
+                .width(Stretch(1.))
+                .height(Stretch(1.));
+                #[cfg(feature = "ui-inspector")]
+                let _ = _tab.name(["fx_tab_a", "fx_tab_b", "fx_tab_c"][index]);
             }
         })
         .class("seg-tab-bar")

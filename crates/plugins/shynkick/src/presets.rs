@@ -84,7 +84,7 @@ impl ShynkickPreset {
         fs::write(path, serde_json::to_vec_pretty(&disk)?)
     }
     pub fn load(path: &Path) -> io::Result<Self> {
-        let s: Self = serde_json::from_slice(&fs::read(path)?)?;
+        let mut s: Self = serde_json::from_slice(&fs::read(path)?)?;
         if s.version != 1
             || s.sample_paths
                 .iter()
@@ -97,6 +97,8 @@ impl ShynkickPreset {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        // Sparse version 1 patches predate the change to the keytrack default.
+        s.params.entry("keytrack".into()).or_insert(1.);
         Ok(s)
     }
     pub fn apply(&self, p: &ShynkickParams, gui: &dyn GuiContext) {
@@ -206,6 +208,7 @@ pub fn factory(i: usize) -> ShynkickParams {
             value(&mut p.l0.harm, if i == 1 { 0.22 } else { 0.65 });
         }
         3 => {
+            p.keytrack = BoolParam::new("Keytrack", true);
             value(&mut p.l0.phase, 35.);
         }
         4..=6 => {
@@ -299,6 +302,10 @@ fn portable_preset_roundtrip() {
         resolve_sample_path(&root, &loaded.sample_paths[1]),
         Some(wav.clone())
     );
+    let mut legacy = loaded.clone();
+    legacy.params.remove("keytrack");
+    legacy.save(&file, &config).unwrap();
+    assert_eq!(ShynkickPreset::load(&file).unwrap().params["keytrack"], 1.);
     config.preset_embed_samples = true;
     loaded.save(&file, &config).unwrap();
     fs::remove_file(wav).unwrap();

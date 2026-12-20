@@ -22,7 +22,7 @@ fail_on_warnings = true
 [[steps]]
 action = "assert_window_size"
 width = 1040
-height = 680
+height = 704
 
 [[steps]]
 action = "screenshot"
@@ -370,7 +370,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:+[0]"
+selector = "role:label&text:+[0]"
 button = "left"
 
 [[steps]]
@@ -655,6 +655,22 @@ action = "assert_ui_node"
 selector = "text:FX LANE TOPOLOGY[0]"
 expect_visible = true
 
+# Bus A can feed Bus B, and the active wing follows the topology.
+[[steps]]
+action = "ui_click"
+selector = "text:BUS B[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:-> B[0]"
+expect_visible = true
+
 # Verify the wing mute button and FX Unit
 # respond to ROUTE without a rack edit or tab change.
 [[steps]]
@@ -679,7 +695,7 @@ id = "lane_a_muted"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_muted"
-region = { x = 845, y = 50, width = 40, height = 20 }
+region = { x = 845, y = 50, width = 14, height = 20 }
 min_changed_pixels = 5
 
 [[steps]]
@@ -714,7 +730,7 @@ id = "lane_a_restored"
 action = "assert_pixel_diff"
 before_id = "lane_a_active"
 after_id = "lane_a_restored"
-region = { x = 845, y = 50, width = 40, height = 20 }
+region = { x = 845, y = 50, width = 14, height = 20 }
 max_changed_pixels = 0
 
 [[steps]]

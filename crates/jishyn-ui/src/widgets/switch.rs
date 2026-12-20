@@ -20,12 +20,16 @@ pub struct LedToggleSwitch {
     on_label: &'static str,
     inverted: bool,
     centered_led: bool,
+    inline: bool,
     hovered: bool,
     parent_dimmed: Option<Box<dyn Fn() -> bool>>,
     on_cmd_click: Option<Box<dyn Fn(&mut EventContext) + Send + Sync>>,
 }
 
 pub trait LedToggleSwitchExt {
+    /// Draw just the indicator inside an existing control.
+    fn inline(self) -> Self;
+
     /// Dim a child switch without disabling hit testing or changing its parameter.
     fn dimmed_when(self, check: impl Fn() -> bool + 'static) -> Self;
 
@@ -36,6 +40,10 @@ pub trait LedToggleSwitchExt {
 }
 
 impl LedToggleSwitchExt for Handle<'_, LedToggleSwitch> {
+    fn inline(self) -> Self {
+        self.modify(|sw| sw.inline = true)
+    }
+
     fn dimmed_when(self, check: impl Fn() -> bool + 'static) -> Self {
         self.modify(move |sw| sw.parent_dimmed = Some(Box::new(check)))
     }
@@ -93,6 +101,7 @@ impl LedToggleSwitch {
             on_label,
             inverted,
             centered_led,
+            inline: false,
             hovered: false,
             parent_dimmed: None,
             on_cmd_click: None,
@@ -225,28 +234,30 @@ impl View for LedToggleSwitch {
         let dimmed = !is_on || self.parent_dimmed.as_ref().is_some_and(|check| check());
         let (ar, ag, ab) = pal.accent_rgb();
 
-        let r = 3.0 * dpx;
-        let mut bg = vg::Path::new();
-        bg.rounded_rect(bounds.x, bounds.y, bounds.w, bounds.h, r);
+        if !self.inline {
+            let r = 3.0 * dpx;
+            let mut bg = vg::Path::new();
+            bg.rounded_rect(bounds.x, bounds.y, bounds.w, bounds.h, r);
 
-        let housing_color = if self.hovered {
-            theme::vg_color(&pal.surface_mid, 255)
-        } else if dimmed {
-            theme::vg_color(&pal.border_dark, 255)
-        } else {
-            theme::vg_color(&pal.surface_dark, 255)
-        };
-        canvas.fill_path(&bg, &vg::Paint::color(housing_color));
+            let housing_color = if self.hovered {
+                theme::vg_color(&pal.surface_mid, 255)
+            } else if dimmed {
+                theme::vg_color(&pal.border_dark, 255)
+            } else {
+                theme::vg_color(&pal.surface_dark, 255)
+            };
+            canvas.fill_path(&bg, &vg::Paint::color(housing_color));
 
-        let mut border = vg::Paint::color(if self.hovered {
-            theme::vg_color(&pal.accent_primary, 255)
-        } else if dimmed {
-            theme::vg_color(&pal.panel_bg, 255)
-        } else {
-            theme::vg_color(&pal.border_light, 255)
-        });
-        border.set_line_width(1.0 * dpx);
-        canvas.stroke_path(&bg, &border);
+            let mut border = vg::Paint::color(if self.hovered {
+                theme::vg_color(&pal.accent_primary, 255)
+            } else if dimmed {
+                theme::vg_color(&pal.panel_bg, 255)
+            } else {
+                theme::vg_color(&pal.border_light, 255)
+            });
+            border.set_line_width(1.0 * dpx);
+            canvas.stroke_path(&bg, &border);
+        }
 
         let led_x = if self.centered_led {
             bounds.x + bounds.w * 0.5
