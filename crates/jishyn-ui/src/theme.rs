@@ -485,11 +485,11 @@ pub fn current_palette(cx: &DrawContext) -> ThemePalette {
 #[inline]
 pub fn mod_source_rgb(pal: &ThemePalette, src: ModMatrixSource) -> (u8, u8, u8) {
     match src {
-        ModMatrixSource::Noise
-        | ModMatrixSource::Osc1
-        | ModMatrixSource::Osc2
-        | ModMatrixSource::Osc3
-        | ModMatrixSource::Osc4 => src.color_rgb(),
+        ModMatrixSource::Noise => lerp_rgb(pal.mod_macro_rgb(), pal.gold_rgb(), 0.25),
+        ModMatrixSource::Osc1 => pal.mod_midi_rgb(),
+        ModMatrixSource::Osc2 => pal.mod_env_rgb(),
+        ModMatrixSource::Osc3 => lerp_rgb(pal.mod_midi_rgb(), pal.mod_seq_rgb(), 0.5),
+        ModMatrixSource::Osc4 => pal.mod_seq_rgb(),
         ModMatrixSource::Env1
         | ModMatrixSource::Env2
         | ModMatrixSource::Env3
@@ -534,6 +534,25 @@ impl nih_plug_vizia::vizia::util::IntoCssStr for DynamicCssSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_source_colors_follow_the_palette_and_stay_distinct() {
+        let colors =
+            |pal: &ThemePalette| ModMatrixSource::AUDIO.map(|src| mod_source_rgb(pal, src));
+        for pal in ThemePalette::built_in_themes() {
+            let rgb = colors(&pal);
+            for (i, color) in rgb.iter().enumerate() {
+                assert!(
+                    !rgb[..i].contains(color),
+                    "duplicate audio color in {}",
+                    pal.name
+                );
+            }
+        }
+        let dark = colors(&ThemePalette::studio_amber());
+        let light = colors(&ThemePalette::daylight_studio());
+        assert!(dark.iter().zip(light).all(|(a, b)| *a != b));
+    }
 
     #[test]
     fn theme_css_parses_cleanly() {

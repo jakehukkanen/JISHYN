@@ -162,9 +162,10 @@ impl ModMatrixState {
         self.active_source_mask = mask;
     }
 
+    /// Whether any voice destination needs audio-rate updates between control ticks.
     #[inline]
     pub fn has_audio_rate_routes(&self) -> bool {
-        self.active_source_mask >> (ModMatrixSource::Noise as u8) != 0
+        self.audio_dest_mask != 0
     }
 
     pub(crate) fn audio_destinations(&self) -> impl Iterator<Item = usize> {
@@ -325,5 +326,31 @@ impl ModMatrixState {
             sig *= source_values[aux_idx].clamp(0.0, 1.0);
         }
         Some(sig)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_voice_audio_routes_require_per_sample_updates() {
+        let mut matrix = ModMatrixState::default();
+        matrix
+            .assign_or_update(
+                ModMatrixSource::Noise,
+                ModDestination::fx_bus_slot_param(0, 0, 0),
+                0.5,
+            )
+            .unwrap();
+        assert!(matrix.is_source_routed(ModMatrixSource::Noise));
+        assert!(!matrix.has_audio_rate_routes());
+
+        let voice = matrix
+            .assign_or_update(ModMatrixSource::Osc4, ModDestination::filter_cutoff(0), 0.5)
+            .unwrap();
+        assert!(matrix.has_audio_rate_routes());
+        matrix.clear_slot(voice);
+        assert!(!matrix.has_audio_rate_routes());
     }
 }

@@ -354,8 +354,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
         }
     }
 
-    let noise_used_as_mod = params.noise.enabled
-        || params.mod_matrix.is_source_routed(ModMatrixSource::Noise)
+    let noise_used_as_mod = params.mod_matrix.is_source_routed(ModMatrixSource::Noise)
         || mod_oscs.iter().enumerate().any(|(i, o)| {
             osc_active[i] && (o.warp1_mode.uses_noise() || o.warp2_mode.uses_noise())
         });
