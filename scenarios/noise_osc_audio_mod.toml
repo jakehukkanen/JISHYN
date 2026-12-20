@@ -1,5 +1,5 @@
 name = "noise_osc_audio_mod"
-description = "Check pre-fader source pills, both noise warps and the patch smoothing switch."
+description = "Check un-squished noise/osc headers (no header mod pills), both noise warps, and the patch smoothing switch."
 
 [[steps]]
 action = "load_plugin"
@@ -16,40 +16,8 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "id:mod_src:noise"
+selector = "text:White"
 expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "id:mod_src:osc1"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "id:mod_src:osc2"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "id:mod_src:osc3"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "id:mod_src:osc4"
-expect_visible = true
-
-[[steps]]
-action = "ui_drag"
-from_selector = "id:mod_src:noise"
-to_selector = "param:wt_pos_1"
-steps = 16
-button = "left"
-
-[[steps]]
-action = "step"
-ms = 400.0
-realtime_pacing = true
 
 # warp_mode_1
 

@@ -228,13 +228,6 @@ pub(super) fn build_osc_panel(
             .width(Pixels(tokens::OSC_LED_W))
             .height(Pixels(tokens::HEADER_STRIP_H));
 
-            super::mod_pill::ModSourcePill::new(
-                cx,
-                jishyn_dsp::ModMatrixSource::OSCS[osc_idx],
-                m_hdr.clone(),
-            )
-            .width(Pixels(tokens::MACRO_PILL_W))
-            .height(Pixels(tokens::HEADER_STRIP_H));
             let p_prev = p_hdr.clone();
             let g_prev = g_hdr.clone();
             let m_prev = m_hdr.clone();
