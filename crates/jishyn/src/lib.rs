@@ -408,6 +408,7 @@ impl JishynPlugin {
         }
 
         sp.master_gain = util::db_to_gain(params.master_volume_db.value());
+        sp.audio_mod_smooth = params.audio_mod_smooth.value();
         sp.engine_mode = if params.hq_mode.value() {
             EngineMode::Hq
         } else {

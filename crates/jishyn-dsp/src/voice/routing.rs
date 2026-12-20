@@ -8,7 +8,7 @@ use crate::insert::{
     DirectDest, FilterBusDest, FilterRouting, InsertPosition, InsertShaperState, RoutingParams,
     VoiceFeedbackState,
 };
-use crate::mod_matrix::{ModDestination, NUM_VOICE_MOD_DESTS};
+use crate::mod_matrix::{ModDestination, ModMatrixSource, NUM_VOICE_MOD_DESTS};
 use crate::noise::{NoiseParams, NoiseState};
 use crate::oscillator::{
     EngineMode, OscParams, OscillatorState, osc_hz_offset_from_norm, osc_hz_offset_to_norm,
@@ -301,6 +301,7 @@ fn route_filter_to_bus(
 pub(super) fn process_voice_bus<F: StereoFilterStage>(
     oscillators: &mut [OscillatorState; 4],
     osc_out: &mut [f32; 4],
+    last_noise_raw: &mut f32,
     prev_osc_out: &mut [f32; 4],
     noise: &mut NoiseState,
     filters: &mut [F; 2],
@@ -328,7 +329,10 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
         std::array::from_fn(|i| apply_osc_modulation(&params.oscs[i], overrides, i, mod_offsets));
     let mut osc_active = [false; 4];
     for i in 0..4 {
-        if mod_oscs[i].enabled && mod_oscs[i].level > 0.0001 {
+        if mod_oscs[i].enabled
+            && (mod_oscs[i].level > 0.0001
+                || params.mod_matrix.is_source_routed(ModMatrixSource::OSCS[i]))
+        {
             osc_active[i] = true;
         }
     }
@@ -350,6 +354,14 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
         }
     }
 
+    let noise_used_as_mod = params.mod_matrix.is_source_routed(ModMatrixSource::Noise)
+        || mod_oscs.iter().enumerate().any(|(i, o)| {
+            osc_active[i] && (o.warp1_mode.uses_noise() || o.warp2_mode.uses_noise())
+        });
+    let mod_noise = apply_noise_modulation(&params.noise, mod_offsets);
+    let (noise_raw, nl, nr) =
+        noise.process_stereo_with_raw(&mod_noise, sample_rate, effective_note, noise_used_as_mod);
+    *last_noise_raw = noise_raw;
     // Evaluate oscillators 1 -> 4 sequentially for zero-latency forward / 1-sample feedback cross-PM.
     for a in 0..4 {
         if !osc_active[a] {
@@ -360,12 +372,21 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
             osc_out[a] = 0.0;
             continue;
         }
-        let osc_p = mod_oscs[a];
+        let mut osc_p = mod_oscs[a];
+        if !mod_noise.enabled {
+            for mode in [&mut osc_p.warp1_mode, &mut osc_p.warp2_mode] {
+                if mode.uses_noise() {
+                    *mode = crate::oscillator::WarpMode::None;
+                }
+            }
+        }
 
         let mut mod_sigs = [0.0_f32; 2];
         let mut is_fbs = [false; 2];
         for (s, mode) in [osc_p.warp1_mode, osc_p.warp2_mode].into_iter().enumerate() {
-            if let Some(b) = mode.mod_source_osc_index() {
+            if mode.uses_noise() {
+                mod_sigs[s] = noise_raw;
+            } else if let Some(b) = mode.mod_source_osc_index() {
                 if b < a {
                     mod_sigs[s] = osc_out[b];
                 } else {
@@ -406,9 +427,7 @@ pub(super) fn process_voice_bus<F: StereoFilterStage>(
 
     *prev_osc_out = *osc_out;
 
-    // Noise Generator
-    let mod_noise = apply_noise_modulation(&params.noise, mod_offsets);
-    let (nl, nr) = noise.process_stereo(&mod_noise, sample_rate, effective_note);
+    // Route the post-fader noise from the same sample as the warp tap.
     if mod_routing.noise_direct != DirectDest::Off {
         route_direct_to_bus(&mut bus_out, mod_routing.noise_direct, nl, nr);
     } else {

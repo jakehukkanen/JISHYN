@@ -1089,6 +1089,7 @@ impl ModUiState {
         mat.slots[idx] = ModSlot {
             source,
             destination: ModDestination::GlobalCoarse,
+            bipolar: source.is_audio_rate(),
             depth: 0.25,
             enabled: true,
             ..ModSlot::default()
@@ -1185,6 +1186,9 @@ impl ModUiState {
         }
         let mut mat = self.params.mod_matrix.snapshot();
         if mat.slots[slot_idx].enabled {
+            if source.is_audio_rate() && !mat.slots[slot_idx].source.is_audio_rate() {
+                mat.slots[slot_idx].bipolar = true;
+            }
             mat.slots[slot_idx].source = source;
             mat.rebuild_index();
             self.params.mod_matrix.store_value(mat);

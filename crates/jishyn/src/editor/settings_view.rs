@@ -41,8 +41,8 @@ pub(super) fn build_settings_view(
         })
         .col_between(Pixels(tokens::SPACE_LG))
         .width(Stretch(1.0))
-        // Five display rows, including the header scopes preference.
-        .height(Pixels(350.0));
+        // Six engine rows plus the card header.
+        .height(Pixels(350.0 + 48.0 + tokens::SPACE_LG));
         settings_card(cx, "FILE DIRECTORIES", PATH_NOTE, true, directory_settings);
     })
     .row_between(Pixels(tokens::SPACE_LG))
@@ -61,6 +61,16 @@ fn engine_settings(
         "Dirty uses classic table lookup. Clean uses band-limited interpolation.",
         |cx| {
             build_bool_dropdown(cx, params, gui_context, |p| &p.hq_mode, "Dirty", "Clean")
+                .width(Stretch(1.0))
+                .height(Stretch(1.0));
+        },
+    );
+    build_setting_row(
+        cx,
+        "NOISE / OSC MOD SMOOTH",
+        "Smooth audio-rate Noise and OSC mod matrix signals, or run raw unsmoothed.",
+        |cx| {
+            LedToggleSwitch::new(cx, UiData::params, |p| &p.audio_mod_smooth, "RAW", "SMOOTH")
                 .width(Stretch(1.0))
                 .height(Stretch(1.0));
         },

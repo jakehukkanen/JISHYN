@@ -21,6 +21,7 @@ else
         "scenarios/lfo_sync_mode.toml"
         "scenarios/ui_lint_scale.toml"
         "scenarios/settings_view.toml"
+        "scenarios/noise_osc_audio_mod.toml"
         "scenarios/pr43_custom_wavetable_sync.toml"
         "scenarios/pr43_standalone_scale_sync.toml"
         "scenarios/j_ott_bands_scope.toml"

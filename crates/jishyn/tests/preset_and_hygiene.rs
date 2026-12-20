@@ -1434,3 +1434,29 @@ fn v13_defaults_and_legacy_gate_and_routing_recall() {
         assert_eq!(rec.written_norm(&params, "noise_stereo"), 0.5);
     }
 }
+
+#[test]
+fn normalized_v13_warps_and_v14_noise_warps_recall_both_slots() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    assert_eq!(jishyn::presets::CURRENT_PATCH_VERSION, 14);
+    for (version, values, labels) in [
+        (13, [11. / 18., 1.], ["RM 4", "Bitcrush"]),
+        (14, [19. / 20., 1.], ["FM Noise", "RM Noise"]),
+    ] {
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui: Arc<dyn GuiContext> = rec.clone();
+        let mut patch = JishynPatch::default();
+        patch.version = version;
+        let ids = ["warp_mode_1", "warp2_mode_1"];
+        for (id, value) in ids.into_iter().zip(values) {
+            patch.params.insert(id.into(), value);
+        }
+        let json = serde_json::to_string(&patch).unwrap();
+        let decoded: JishynPatch = serde_json::from_str(&json).unwrap();
+        decoded.apply(&params, &gui, &bank);
+        for (id, label) in ids.into_iter().zip(labels) {
+            assert_eq!(rec.written_label(&params, id), label);
+        }
+    }
+}

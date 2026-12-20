@@ -78,10 +78,12 @@ const WARP_ITEMS: &[(&str, WarpModeParam)] = &[
     ("FM 2", WarpModeParam::Fm2),
     ("FM 3", WarpModeParam::Fm3),
     ("FM 4", WarpModeParam::Fm4),
+    ("FM Noise", WarpModeParam::FmNoise),
     ("RM 1", WarpModeParam::Rm1),
     ("RM 2", WarpModeParam::Rm2),
     ("RM 3", WarpModeParam::Rm3),
     ("RM 4", WarpModeParam::Rm4),
+    ("RM Noise", WarpModeParam::RmNoise),
     ("Soft", WarpModeParam::SoftClip),
     ("Hard", WarpModeParam::HardClip),
     ("Tube", WarpModeParam::Tube),
@@ -109,6 +111,7 @@ const WARP_CATEGORIES: &[EnumDropdownCategory<WarpModeParam>] = &[
             ("FM 2", WarpModeParam::Fm2),
             ("FM 3", WarpModeParam::Fm3),
             ("FM 4", WarpModeParam::Fm4),
+            ("FM Noise", WarpModeParam::FmNoise),
         ],
     },
     EnumDropdownCategory {
@@ -118,6 +121,7 @@ const WARP_CATEGORIES: &[EnumDropdownCategory<WarpModeParam>] = &[
             ("RM 2", WarpModeParam::Rm2),
             ("RM 3", WarpModeParam::Rm3),
             ("RM 4", WarpModeParam::Rm4),
+            ("RM Noise", WarpModeParam::RmNoise),
         ],
     },
     EnumDropdownCategory {
@@ -224,6 +228,13 @@ pub(super) fn build_osc_panel(
             .width(Pixels(tokens::OSC_LED_W))
             .height(Pixels(tokens::HEADER_STRIP_H));
 
+            super::mod_pill::ModSourcePill::new(
+                cx,
+                jishyn_dsp::ModMatrixSource::OSCS[osc_idx],
+                m_hdr.clone(),
+            )
+            .width(Pixels(tokens::MACRO_PILL_W))
+            .height(Pixels(tokens::HEADER_STRIP_H));
             let p_prev = p_hdr.clone();
             let g_prev = g_hdr.clone();
             let m_prev = m_hdr.clone();

@@ -215,6 +215,8 @@ pub struct JishynPluginParams {
 
     #[id = "hq_mode"]
     pub hq_mode: BoolParam,
+    #[id = "audio_mod_smooth"]
+    pub audio_mod_smooth: BoolParam,
 
     #[id = "mono_legato"]
     pub mono_legato: BoolParam,
@@ -453,6 +455,7 @@ impl Default for JishynPluginParams {
             master_limiter: BoolParam::new("Safety Limiter", false),
             modseq_swing: BoolParam::new("ModSeq Groove Swing", false),
 
+            audio_mod_smooth: BoolParam::new("Audio Mod Smooth", true),
             hq_mode: BoolParam::new("HQ Mode", false),
             mono_legato: BoolParam::new("Mono Legato", false),
 

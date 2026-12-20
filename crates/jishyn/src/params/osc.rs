@@ -175,6 +175,10 @@ pub enum WarpModeParam {
     SineFold,
     #[name = "Bitcrush"]
     Bitcrush,
+    #[name = "FM Noise"]
+    FmNoise,
+    #[name = "RM Noise"]
+    RmNoise,
 }
 
 impl From<WarpModeParam> for WarpMode {
@@ -198,6 +202,8 @@ impl From<WarpModeParam> for WarpMode {
             WarpModeParam::Diode => WarpMode::Diode,
             WarpModeParam::LinearFold => WarpMode::LinearFold,
             WarpModeParam::SineFold => WarpMode::SineFold,
+            WarpModeParam::FmNoise => WarpMode::FmNoise,
+            WarpModeParam::RmNoise => WarpMode::RmNoise,
             WarpModeParam::Bitcrush => WarpMode::Bitcrush,
         }
     }

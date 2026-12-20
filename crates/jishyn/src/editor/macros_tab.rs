@@ -58,19 +58,16 @@ fn build_macro_card(cx: &mut Context, idx: usize, mod_ui: Arc<ModUiState>) {
                 .width(Pixels(tokens::MACRO_PILL_W))
                 .height(Pixels(tokens::MACRO_HDR_H));
 
-            Textbox::new(
-                cx,
-                UiData::macro_names.map(move |names| names[idx].clone()),
-            )
-            .on_edit(move |cx, text| {
-                cx.emit(UiEvent::SetMacroName(idx, text));
-            })
-            .on_submit(move |cx, text, _| {
-                cx.emit(UiEvent::SetMacroName(idx, text));
-            })
-            .class("macro-name-input")
-            .width(Stretch(1.0))
-            .height(Pixels(tokens::MACRO_HDR_H));
+            Textbox::new(cx, UiData::macro_names.map(move |names| names[idx].clone()))
+                .on_edit(move |cx, text| {
+                    cx.emit(UiEvent::SetMacroName(idx, text));
+                })
+                .on_submit(move |cx, text, _| {
+                    cx.emit(UiEvent::SetMacroName(idx, text));
+                })
+                .class("macro-name-input")
+                .width(Stretch(1.0))
+                .height(Pixels(tokens::MACRO_HDR_H));
         })
         .col_between(Pixels(tokens::SPACE_XS))
         .width(Stretch(1.0))

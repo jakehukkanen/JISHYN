@@ -1,0 +1,156 @@
+name = "noise_osc_audio_mod"
+description = "Check pre-fader source pills, both noise warps and the patch smoothing switch."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 1200.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_src:noise"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_src:osc1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_src:osc2"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_src:osc3"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_src:osc4"
+expect_visible = true
+
+[[steps]]
+action = "ui_drag"
+from_selector = "id:mod_src:noise"
+to_selector = "param:wt_pos_1"
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 400.0
+realtime_pacing = true
+
+# warp_mode_1
+
+[[steps]]
+action = "set_param"
+param_id = "551250476"
+normalized = 0.95
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "551250476"
+expected = 19.0
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FM Noise"
+expect_visible = true
+
+# warp2_mode_1
+
+[[steps]]
+action = "set_param"
+param_id = "1352053706"
+normalized = 1.0
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1352053706"
+expected = 20.0
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:RM Noise"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:view_settings_btn"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:NOISE / OSC MOD SMOOTH"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:audio_mod_smooth"
+expect_visible = true
+
+[[steps]]
+action = "assert_param"
+param_id = "2073714068"
+expected = 1.0
+
+[[steps]]
+action = "ui_click"
+selector = "param:audio_mod_smooth"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "2073714068"
+expected = 0.0
+
+[[steps]]
+action = "ui_click"
+selector = "param:audio_mod_smooth"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "2073714068"
+expected = 1.0
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

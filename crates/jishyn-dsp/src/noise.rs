@@ -154,8 +154,21 @@ impl NoiseState {
         sample_rate: f32,
         midi_note: f32,
     ) -> (f32, f32) {
-        if !params.enabled || params.level <= 1e-6 {
-            return (0.0, 0.0);
+        let (_, l, r) = self.process_stereo_with_raw(params, sample_rate, midi_note, false);
+        (l, r)
+    }
+
+    /// Returns the mono modulation tap before gain and pan, followed by the stereo mix.
+    /// A silent but enabled generator can run for modulation alone.
+    pub fn process_stereo_with_raw(
+        &mut self,
+        params: &NoiseParams,
+        sample_rate: f32,
+        midi_note: f32,
+        force_active: bool,
+    ) -> (f32, f32, f32) {
+        if !(params.enabled && (params.level > 1e-6 || force_active)) {
+            return (0., 0., 0.);
         }
 
         let w_l = xorshift32_next(&mut self.rng_l) * 2.0 - 1.0;
@@ -175,6 +188,7 @@ impl NoiseState {
         // Equal-power balance normalized to preserve legacy center gain.
         let pan = params.pan.clamp(-1.0, 1.0);
         (
+            (out_l + r_mixed) * 0.5,
             out_l * level * (1.0 - pan).sqrt(),
             r_mixed * level * (1.0 + pan).sqrt(),
         )

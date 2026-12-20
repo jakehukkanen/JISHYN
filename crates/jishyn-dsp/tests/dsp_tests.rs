@@ -6290,3 +6290,113 @@ fn filter_mix_destinations_append_and_roundtrip() {
         assert_eq!(ModDestination::from_index(dest.index()), Some(dest));
     }
 }
+
+#[test]
+fn noise_warps_use_pre_fader_signal_and_bypass_disabled_noise() {
+    let bank = WavetableBank::new();
+    let render = |mode, enabled| {
+        let mut engine = SynthEngine::new(48_000.);
+        let mut p = SynthParams::default();
+        p.noise.enabled = enabled;
+        p.noise.level = 0.;
+        p.oscs[0].warp1_mode = mode;
+        p.oscs[0].warp1_amount = 1.;
+        engine.note_on(0, 60, 1., None, &p);
+        (0..512)
+            .map(|_| {
+                engine.process_sample(&p, &bank);
+                engine.voices[0].osc_out[0]
+            })
+            .collect::<Vec<_>>()
+    };
+    let dry = render(WarpMode::None, false);
+    for mode in [WarpMode::FmNoise, WarpMode::RmNoise] {
+        assert_eq!(dry, render(mode, false));
+        let wet = render(mode, true);
+        assert!(
+            dry.iter()
+                .zip(wet)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f32>()
+                > 1.
+        );
+    }
+}
+
+#[test]
+fn silent_audio_sources_route_bipolar_to_pitch_and_cutoff() {
+    use jishyn_dsp::{ModDestination, ModMatrixSource};
+    let bank = WavetableBank::new();
+    for source in ModMatrixSource::AUDIO {
+        let mut engine = SynthEngine::new(48_000.);
+        let mut p = SynthParams::default();
+        p.audio_mod_smooth = false;
+        p.noise.enabled = true;
+        p.noise.level = 0.;
+        for o in &mut p.oscs {
+            o.enabled = true;
+            o.level = 0.;
+        }
+        let cutoff = ModDestination::filter_cutoff(0);
+        let pitch = ModDestination::osc_pitch(1);
+        for dest in [cutoff, pitch] {
+            let i = p.mod_matrix.assign_or_update(source, dest, 0.125).unwrap();
+            assert!(p.mod_matrix.slots[i].bipolar);
+        }
+        assert!(p.mod_matrix.is_source_routed(source));
+        engine.note_on(0, 60, 1., None, &p);
+        let mut range = (0_f32, 0_f32);
+        for _ in 0..2048 {
+            let v = &engine.voices[0];
+            let raw = if source == ModMatrixSource::Noise {
+                v.last_noise_raw
+            } else {
+                v.osc_out[source as usize - ModMatrixSource::Osc1 as usize]
+            };
+            engine.process_sample(&p, &bank);
+            let offsets = &engine.voices[0].mod_offsets;
+            let value = offsets[cutoff.index()];
+            assert_eq!(value, offsets[pitch.index()]);
+            assert!((value - raw.clamp(-1., 1.) * 0.125).abs() < 1e-6);
+            range = (range.0.min(value), range.1.max(value));
+        }
+        assert!(range.0 < -0.01 && range.1 > 0.01, "{source:?}: {range:?}");
+    }
+}
+
+#[test]
+fn raw_audio_modulation_preserves_high_frequency_energy_in_both_modes() {
+    use jishyn_dsp::{ModDestination, ModMatrixSource};
+    let bank = WavetableBank::new();
+    let energy = |mode, smooth| {
+        let mut engine = SynthEngine::new(48_000.);
+        let mut p = SynthParams::default();
+        p.engine_mode = mode;
+        p.audio_mod_smooth = smooth;
+        p.noise.enabled = true;
+        p.noise.level = 0.;
+        let dest = ModDestination::filter_cutoff(0);
+        p.mod_matrix
+            .assign_or_update(ModMatrixSource::Noise, dest, 1.)
+            .unwrap();
+        engine.note_on(0, 60, 1., None, &p);
+        // First differences weight the upper end of the modulation spectrum.
+        let mut prev = 0.;
+        let mut sum = 0.;
+        for _ in 0..4096 {
+            engine.process_sample(&p, &bank);
+            let value = engine.voices[0].mod_offsets[dest.index()];
+            sum += (value - prev).powi(2);
+            prev = value;
+        }
+        sum
+    };
+    for mode in [EngineMode::Hq, EngineMode::Vintage2007] {
+        let smooth = energy(mode, true);
+        let raw = energy(mode, false);
+        assert!(
+            smooth > 0. && raw > smooth * 4.,
+            "{mode:?} raw={raw}, smooth={smooth}"
+        );
+    }
+}
