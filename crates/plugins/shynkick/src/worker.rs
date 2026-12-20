@@ -335,7 +335,6 @@ impl FxProvisionWorker {
                             engine.params = state.0;
                             engine.set_sample_rate(48000.);
                             let queue = engine.sample_queue();
-                            queue.drain_garbage();
                             for (i, sample) in loaded.iter().enumerate() {
                                 // The private queue holds 16 commands and each trigger drains all six.
                                 queue
@@ -343,6 +342,8 @@ impl FxProvisionWorker {
                                     .expect("preview sample queue");
                             }
                             engine.trigger(state.0.layers[0].root_midi, state.2, &bank);
+                            // Release samples displaced by this trigger before the worker goes idle.
+                            queue.drain_garbage();
                             let len = state.0.global_len_ms.min(2000.);
                             let frames = (len * 48.).round() as usize;
                             let gain = nih_plug::util::db_to_gain(state.1);
