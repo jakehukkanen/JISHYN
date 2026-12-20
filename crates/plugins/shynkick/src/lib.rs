@@ -37,9 +37,8 @@ pub struct ShynkickPlugin {
     audition: Arc<AtomicBool>,
     direct: Vec<[f32; 2]>,
     cursor: usize,
-    wave: Arc<editor::mseg_canvas::Wave>,
-    wave_frame: usize,
-    wave_len: usize,
+    wave: Arc<arc_swap::ArcSwap<editor::mseg_canvas::Wave>>,
+    loop_beat: f64,
     gain: f32,
 }
 
@@ -68,9 +67,8 @@ impl ShynkickPlugin {
             audition: Default::default(),
             direct: vec![[0.; 2]; ALIGN_FRAMES],
             cursor: 0,
-            wave: Arc::new(editor::mseg_canvas::Wave::new()),
-            wave_frame: 0,
-            wave_len: 0,
+            wave: Default::default(),
+            loop_beat: 0.,
             gain: 1.,
         }
     }
@@ -118,10 +116,6 @@ impl ShynkickPlugin {
         // ArcSwap snapshot needs permission to initialize thread-local bookkeeping.
         let bank = nih_plug::util::permit_alloc(|| self.params.mseg_bank.reader.snapshot());
         self.engine.trigger(note, velocity, &bank);
-        self.wave_frame = 0;
-        self.wave_len = (self.rate * self.engine.params.global_len_ms * 0.001) as usize;
-        self.wave
-            .reset(self.engine.params.global_len_ms, self.wave_len);
     }
 
     fn render(&mut self, tempo: f32, delay: usize) -> [f32; 2] {
@@ -210,6 +204,7 @@ impl Plugin for ShynkickPlugin {
             self.playback.queue(),
             self.library.clone(),
             self.audition.clone(),
+            self.wave.clone(),
         )
         .ok();
         self.reset();
@@ -219,6 +214,7 @@ impl Plugin for ShynkickPlugin {
         self.engine.set_sample_rate(self.rate * self.factor as f32);
         self.playback.begin_block(false, false);
         self.rack.reset();
+        self.loop_beat = 0.;
         self.direct.fill([0.; 2]);
         self.gain = util::db_to_gain(self.params.out_gain.value());
     }
@@ -254,21 +250,30 @@ impl Plugin for ShynkickPlugin {
             .tempo
             .store((tempo as f32).to_bits(), Ordering::Relaxed);
         let step = tempo / (60. * self.rate as f64);
+        // Stopped hosts have no advancing beat position. Run the preview
+        // clock only in realtime and reset it when returning to host sync.
+        let start = if !ctx.transport().playing && !self.offline && mode != LoopPreviewParam::Off {
+            let beat = self.loop_beat;
+            self.loop_beat = (beat + step * buffer.samples() as f64).rem_euclid(4.);
+            Some(beat)
+        } else {
+            self.loop_beat = 0.;
+            start
+        };
         let root = self.params.root_midi.value() as u8;
         let gain = util::db_to_gain(self.params.out_gain.value());
         let smoothing = 1. - (-200. / self.rate).exp();
         let mut next = ctx.next_event();
         for (i, mut frame) in buffer.iter_samples().enumerate() {
-            if i == 0 && self.audition.swap(false, Ordering::AcqRel) {
-                if !ab {
+            let manual = i == 0 && self.audition.swap(false, Ordering::AcqRel);
+            let looping = start.is_some_and(|b| loop_hit(mode, b + i as f64 * step, step));
+            if manual || looping {
+                if !ab || (looping && blocked) {
                     self.trigger(root, self.params.audition_vel.value());
                 } else if !blocked {
                     self.playback
                         .trigger(self.reference.offset(), reference_gain);
                 }
-            }
-            if start.is_some_and(|b| loop_hit(mode, b + i as f64 * step, step)) {
-                self.trigger(root, self.params.audition_vel.value());
             }
             while let Some(event) = next {
                 if event.timing() > i as u32 {
@@ -283,10 +288,6 @@ impl Plugin for ShynkickPlugin {
             }
             self.gain += (gain - self.gain) * smoothing;
             let [l, r] = self.render(tempo as f32, delay as usize);
-            if self.wave_frame < self.wave_len {
-                self.wave.push(self.wave_frame, self.wave_len, [l, r]);
-                self.wave_frame += 1;
-            }
             // Bypass the rack to keep reference tails out of subsequent host playback.
             let [l, r] = if self.playback.active() {
                 self.playback

@@ -144,6 +144,11 @@ impl MsegPublisher {
     }
 }
 impl MsegReader {
+    /// Retain the publication off-thread to detect edits by identity.
+    pub fn shared_snapshot(&self) -> Arc<ShynkickMsegBank> {
+        self.0.load_full()
+    }
+
     /// Prime ArcSwap's thread-local storage once on the render thread before playback.
     pub fn snapshot(&self) -> ShynkickMsegBank {
         **self.0.load()

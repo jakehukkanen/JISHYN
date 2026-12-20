@@ -1,5 +1,5 @@
 use super::*;
-use crate::worker::{DialogGuard, ReferenceSession};
+use crate::worker::ReferenceSession;
 use nih_plug_vizia::widgets::util::ModifiersExt;
 use std::sync::atomic::AtomicI32;
 
@@ -63,32 +63,7 @@ impl View for Adjustment {
 }
 pub(super) fn build(cx: &mut Context) {
     let _bar = HStack::new(cx, |cx| {
-        bold_label(cx, "REF", "mini-label")
-            .width(Pixels(32.))
-            .height(Pixels(CONTROL_H));
-        Button::new(
-            cx,
-            |cx| {
-                let reference = Ui::reference.get(cx);
-                let Some(guard) = DialogGuard::acquire(&reference.picking) else {
-                    return;
-                };
-                std::thread::spawn(move || {
-                    let _guard = guard;
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Reference WAV", &["wav", "WAV"])
-                        .pick_file()
-                    {
-                        reference.request(Some(path));
-                    }
-                });
-            },
-            |cx| bold_label(cx, Ui::reference.map(|r| r.label()), "tab-btn-label"),
-        )
-        .class("tab-btn")
-        .checked(Ui::reference.map(|r| r.drop_hover.load(Ordering::Acquire)))
-        .height(Pixels(CONTROL_H))
-        .width(Stretch(1.));
+        let available = || Ui::reference.map(|r| if r.loaded().is_some() { 1.0 } else { 0.45 });
         build_segmented_tab_bar(
             cx,
             &[0, 1, 2],
@@ -137,7 +112,7 @@ pub(super) fn build(cx: &mut Context) {
         button(cx, "MATCH", 56., |cx| {
             let r = Ui::reference.get(cx);
             if let Some(analysis) = r.loaded() {
-                let peak = Ui::wave.get(cx).peak();
+                let peak = Ui::wave.get(cx).load().peak();
                 if peak > 0. && analysis.peak_linear > 0. {
                     let tenths = (200. * (peak / analysis.peak_linear).log10()).round();
                     r.gain_tenths
@@ -145,22 +120,26 @@ pub(super) fn build(cx: &mut Context) {
                     cx.needs_redraw();
                 }
             }
-        });
+        })
+        .opacity(available());
         button(cx, "REF A/B", 72., |cx| {
             let r = Ui::reference.get(cx);
-            if r.loaded().is_some() {
-                r.audition.fetch_xor(true, Ordering::AcqRel);
+            if r.loaded().is_some() && !r.audition.fetch_xor(true, Ordering::AcqRel) {
+                Ui::audition.get(cx).store(true, Ordering::Release);
             }
         })
+        .opacity(available())
         .checked(Ui::reference.map(|r| r.audition.load(Ordering::Acquire)));
-        CrossButton::new(cx, |cx| Ui::reference.get(cx).request(None)).size(Pixels(CONTROL_H));
+        CrossButton::new(cx, |cx| Ui::reference.get(cx).request(None))
+            .opacity(available())
+            .size(Pixels(CONTROL_H));
     })
     .id("ref_bar")
     .on_drop(drop_file)
     .height(Pixels(CONTROL_H + SPACE_SM))
     .child_top(Stretch(1.))
     .child_bottom(Stretch(1.))
-    .col_between(Pixels(SPACE_SM));
+    .col_between(Stretch(1.));
     #[cfg(feature = "ui-inspector")]
     let _ = _bar.name("ref_bar");
 }

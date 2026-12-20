@@ -158,6 +158,16 @@ pub(crate) fn frequency(v: f32) -> String {
 impl Unit {
     fn format(self, v: f32) -> String {
         use Unit::*;
+        let scale = match self {
+            Percent | Tilt | Ratio | Pan => 100.,
+            Db | Index | Ms | Fade | Offset => 10.,
+            _ => 1.,
+        };
+        let v = if (v * scale).round_ties_even() == 0. {
+            0.
+        } else {
+            v
+        };
         match self {
             Db => format!("{v:+.1} dB"),
             Pan if v.abs() < 0.005 => "C".into(),
@@ -650,5 +660,15 @@ fn float_display_roundtrips() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn no_negative_zero() {
+    use Unit::*;
+    for unit in [
+        Db, Pan, Percent, Tilt, Degrees, Semitones, Cents, Ratio, Index, Ms, Fade, Offset, Hz,
+    ] {
+        assert!(!unit.format(-0.0001).starts_with("-0"));
     }
 }

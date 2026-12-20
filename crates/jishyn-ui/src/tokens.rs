@@ -193,10 +193,10 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
 }
 
 pub const SHYNKICK_WINDOW_W: u32 = 1040;
-pub const SHYNKICK_WINDOW_H: u32 = 704;
+pub const SHYNKICK_WINDOW_H: u32 = 728;
 pub const SHYNKICK_FX_WING_W: f32 = 228.0;
 pub const SHYNKICK_MSEG_H: f32 = 280.0;
-pub const SHYNKICK_SOURCE_STRIP_H: f32 = 166.0;
+pub const SHYNKICK_SOURCE_STRIP_H: f32 = 186.0;
 pub const SHYNKICK_VALUE_W: f32 = 88.0;
 
 #[cfg(test)]
