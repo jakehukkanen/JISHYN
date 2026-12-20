@@ -35,7 +35,7 @@ pub struct ReferenceSession {
     pub offset_tenths: AtomicI32,
     pub gain_tenths: AtomicI32,
     #[cfg(target_os = "linux")]
-    pub drop_bounds: Mutex<[i32; 4]>,
+    pub drop_bounds: Mutex<[[i32; 4]; 2]>,
 }
 impl ReferenceSession {
     pub fn request(&self, path: Option<PathBuf>) {
@@ -210,6 +210,7 @@ impl FxProvisionWorker {
         queue: Arc<SampleSwapQueue<ReferenceAnalysis>>,
         library: Arc<Library>,
         audition: Arc<AtomicBool>,
+        wave: Arc<arc_swap::ArcSwap<crate::editor::mseg_canvas::Wave>>,
     ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let done = stop.clone();
@@ -220,6 +221,10 @@ impl FxProvisionWorker {
                 let mut root = None;
                 let mut loaded: [Option<Arc<jishyn_dsp::LoadedSample>>; 6] = Default::default();
                 let mut preview = None;
+                let mut previous = None;
+                let mut next_preview = std::time::Instant::now();
+                let mut sample_revision = 0_u64;
+                let mut engine = jishyn_dsp::ShynkickEngine::default();
                 library.scan.store(true, Ordering::Release);
                 let mut embedded: [Option<Arc<String>>; 6] = Default::default();
                 let mut current: [Option<PathBuf>; 6] = Default::default();
@@ -310,8 +315,53 @@ impl FxProvisionWorker {
                             .map(Arc::new);
                         if samples.enqueue(i, sample.clone()).is_ok() {
                             loaded[i] = sample;
+                            sample_revision += 1;
                             embedded[i] = wav[i].clone();
                             current[i] = Some(path);
+                        }
+                    }
+                    if std::time::Instant::now() >= next_preview {
+                        next_preview = std::time::Instant::now() + Duration::from_millis(16);
+                        let bank = params.mseg_bank.reader.shared_snapshot();
+                        let state = (
+                            params.snapshot(),
+                            params.out_gain.value(),
+                            params.audition_vel.value(),
+                            sample_revision,
+                        );
+                        if !previous.as_ref().is_some_and(|(old, curves)| {
+                            *old == state && Arc::ptr_eq(curves, &bank)
+                        }) {
+                            engine.params = state.0;
+                            engine.set_sample_rate(48000.);
+                            let queue = engine.sample_queue();
+                            queue.drain_garbage();
+                            for (i, sample) in loaded.iter().enumerate() {
+                                // The private queue holds 16 commands and each trigger drains all six.
+                                queue
+                                    .enqueue(i, sample.clone())
+                                    .expect("preview sample queue");
+                            }
+                            engine.trigger(state.0.layers[0].root_midi, state.2, &bank);
+                            let len = state.0.global_len_ms.min(2000.);
+                            let frames = (len * 48.).round() as usize;
+                            let gain = nih_plug::util::db_to_gain(state.1);
+                            let mut hit = crate::editor::mseg_canvas::Wave::new(
+                                len,
+                                frames,
+                                wave.load().revision + 1,
+                            );
+                            // Sum the dry buses before the host-rate FX rack.
+                            for i in 0..frames {
+                                let mut frame = [0.; 2];
+                                for [l, r] in engine.process_sample() {
+                                    frame[0] += l * gain;
+                                    frame[1] += r * gain;
+                                }
+                                hit.push(i, frames, frame);
+                            }
+                            wave.store(Arc::new(hit));
+                            previous = Some((state, bank));
                         }
                     }
                     if let Some(i) = preview

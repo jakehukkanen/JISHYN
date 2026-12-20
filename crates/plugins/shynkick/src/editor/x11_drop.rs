@@ -160,9 +160,16 @@ fn listen(
                                 payload as i16,
                             )?
                             .reply()?;
-                        let [x, y, w, h] = *session.drop_bounds.lock().unwrap();
-                        let valid = (x..x + w).contains(&i32::from(point.dst_x))
-                            && (y..y + h).contains(&i32::from(point.dst_y));
+                        let valid =
+                            session
+                                .drop_bounds
+                                .lock()
+                                .unwrap()
+                                .iter()
+                                .any(|&[x, y, w, h]| {
+                                    (x..x + w).contains(&i32::from(point.dst_x))
+                                        && (y..y + h).contains(&i32::from(point.dst_y))
+                                });
                         session.drop_hover.store(valid, Ordering::Release);
                         inside = valid.then_some(source);
                         reply(

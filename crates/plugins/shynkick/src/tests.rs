@@ -106,6 +106,7 @@ fn lane_routes() {
 
 #[derive(Default)]
 struct Host {
+    transport: Option<Transport>,
     event: Option<PluginNoteEvent<ShynkickPlugin>>,
     latency: Cell<Option<u32>>,
 }
@@ -137,7 +138,7 @@ impl ProcessContext<ShynkickPlugin> for Host {
         // SAFETY: the pinned framework has a private constructor. Transport only
         // contains bool, f32 and optional primitives or pairs with valid zero bits.
         static STOPPED: Transport = unsafe { std::mem::zeroed() };
-        &STOPPED
+        self.transport.as_ref().unwrap_or(&STOPPED)
     }
     fn next_event(&mut self) -> Option<PluginNoteEvent<ShynkickPlugin>> {
         self.event.take()
@@ -290,5 +291,98 @@ fn factory_bank_assert_process_allocs() {
                 "{name} {note} peak {peak}"
             );
         }
+    }
+}
+
+#[test]
+fn preview_follows_amp_edits_without_processing() {
+    let mut plugin = ShynkickPlugin::default();
+    let cfg = BufferConfig {
+        sample_rate: 48000.,
+        min_buffer_size: None,
+        max_buffer_size: 128,
+        process_mode: ProcessMode::Realtime,
+    };
+    assert!(plugin.initialize(
+        &ShynkickPlugin::AUDIO_IO_LAYOUTS[0],
+        &cfg,
+        &mut Host::default()
+    ));
+    let wait = |revision| {
+        let start = std::time::Instant::now();
+        loop {
+            let wave = plugin.wave.load_full();
+            if wave.revision > revision {
+                return wave;
+            }
+            assert!(start.elapsed().as_secs() < 5, "preview timed out");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let before = wait(0);
+    assert!(before.points().any(|(_, v)| v.abs() > 0.01));
+    plugin.params.mseg_bank.edit(|bank| {
+        bank.layers[0].amp = jishyn_dsp::DrumMsegCurve::new(&[Default::default()], 420.);
+    });
+    let after = wait(before.revision);
+    assert!(after.points().all(|(_, v)| v == 0.));
+}
+
+#[test]
+fn reference_audition_and_stopped_loop_respect_transport_and_offline() {
+    let mut plugin = ShynkickPlugin::default();
+    let sample =
+        jishyn_dsp::LoadedSample::new(vec![0.25; 128], vec![0.25; 128], 44100., String::new());
+    let reference = jishyn_dsp::ReferenceAnalysis {
+        sample,
+        waveform_bins: [0.; 1024],
+        pitch_trace: vec![],
+        peak_linear: 0.25,
+    };
+    assert!(
+        plugin
+            .playback
+            .queue()
+            .enqueue(0, Some(Arc::new(reference)))
+            .is_ok()
+    );
+    plugin.reference.audition.store(true, Ordering::Release);
+    let mut host = Host::default();
+    let mut render = |plugin: &mut ShynkickPlugin, playing, offline, manual| {
+        // SAFETY: same zero-valid Transport fields as Host::transport.
+        host.transport
+            .get_or_insert_with(|| unsafe { std::mem::zeroed() })
+            .playing = playing;
+        plugin.offline = offline;
+        plugin.audition.store(manual, Ordering::Release);
+        let mut left = [0.; 64];
+        let mut right = [0.; 64];
+        let mut buf = Buffer::default();
+        // SAFETY: both channels are disjoint and live through processing.
+        unsafe {
+            buf.set_slices(64, |channels| {
+                channels.push(&mut left);
+                channels.push(&mut right);
+            });
+        }
+        let mut aux = AuxiliaryBuffers {
+            inputs: &mut [],
+            outputs: &mut [],
+        };
+        assert_no_alloc::assert_no_alloc(|| {
+            plugin.process(&mut buf, &mut aux, &mut host);
+        });
+        left
+    };
+    assert_eq!(render(&mut plugin, false, false, true), [0.25; 64]);
+    assert_eq!(render(&mut plugin, true, false, true), [0.; 64]);
+    for (mode, beat) in [
+        (LoopPreviewParam::Quarter, 0.),
+        (LoopPreviewParam::TwoAndFour, 1.),
+    ] {
+        Arc::get_mut(&mut plugin.params).unwrap().loop_mode = EnumParam::new("Loop", mode);
+        plugin.loop_beat = beat;
+        assert_eq!(render(&mut plugin, false, false, false), [0.25; 64]);
+        assert_eq!(render(&mut plugin, false, true, true), [0.; 64]);
     }
 }

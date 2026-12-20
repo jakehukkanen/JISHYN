@@ -22,7 +22,7 @@ fail_on_warnings = true
 [[steps]]
 action = "assert_window_size"
 width = 1040
-height = 704
+height = 728
 
 [[steps]]
 action = "screenshot"
@@ -219,16 +219,7 @@ action = "ui_click"
 selector = "text:REF A/B[0]"
 button = "left"
 
-[[steps]]
-action = "step"
-ms = 180.0
-realtime_pacing = true
-
-[[steps]]
-action = "ui_click"
-selector = "text:AUDITION[0]"
-button = "left"
-
+# Arming A/B alone must start the reference while stopped.
 [[steps]]
 action = "step"
 playing = false
@@ -297,6 +288,10 @@ action = "assert_ui_lint_clean"
 fail_on_warnings = true
 
 [[steps]]
+action = "screenshot"
+id = "shynkick_oscillator"
+
+[[steps]]
 action = "ui_click"
 selector = "text:SMP 1[0]"
 button = "left"
@@ -314,6 +309,10 @@ expect_visible = true
 [[steps]]
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "shynkick_sampler"
 
 [[steps]]
 action = "ui_click"
@@ -424,7 +423,7 @@ realtime_pacing = true
 [[steps]]
 action = "mouse_move"
 x = 51
-y = 374
+y = 383
 
 [[steps]]
 action = "step"
@@ -438,9 +437,9 @@ id = "pitch_hover"
 [[steps]]
 action = "mouse_drag"
 x1 = 71
-y1 = 389
+y1 = 398
 x2 = 71
-y2 = 285
+y2 = 294
 button = "right"
 
 [[steps]]
@@ -456,14 +455,14 @@ id = "tension"
 action = "assert_pixel_diff"
 before_id = "shynkick_layers"
 after_id = "pitch_hover"
-region = { x = 14, y = 332, width = 145, height = 28 }
+region = { x = 14, y = 341, width = 145, height = 28 }
 min_changed_pixels = 250
 
 [[steps]]
 action = "assert_pixel_diff"
 before_id = "shynkick_layers"
 after_id = "tension"
-region = { x = 58, y = 370, width = 74, height = 52 }
+region = { x = 58, y = 379, width = 74, height = 52 }
 min_changed_pixels = 120
 
 [[steps]]

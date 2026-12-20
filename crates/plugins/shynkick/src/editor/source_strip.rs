@@ -121,54 +121,69 @@ pub fn build(cx: &mut Context, i: usize) {
                 };
             }
             VStack::new(cx, |cx| {
-                mini(cx, "GENERATOR & PITCH");
+                mini(cx, "GENERATOR");
                 value_row(cx, |cx| match kind {
                     LayerKindParam::Osc => {
                         mseg_canvas::phase(cx, i);
                         value!(cx, harm, "HARM");
                         value!(cx, harm_tilt, "TILT");
-                        value!(cx, tune_st, "TUNE");
                     }
                     LayerKindParam::NoiseClap => {
                         value!(cx, clap_taps, "TAPS");
                         value!(cx, clap_spr, "SPREAD");
                         value!(cx, clap_jit, "JITTER");
-                        value!(cx, tune_st, "TUNE");
                     }
                     LayerKindParam::Sampler => {
                         value!(cx, smp_start, "START");
                         value!(cx, smp_end, "END");
                         value!(cx, smp_fi, "FADE IN");
                         value!(cx, smp_fo, "FADE OUT");
-                        value!(cx, smp_off, "OFFSET");
                     }
                     _ => {}
                 });
-                value_row(cx, |cx| {
-                    match kind {
-                        LayerKindParam::Osc => {
-                            value!(cx, fm_ratio, "RATIO");
-                            value!(cx, fm_idx, "INDEX");
-                        }
-                        LayerKindParam::NoiseClap => {
-                            value!(cx, clap_dec, "DECAY");
-                            value!(cx, humanize, "HUMAN");
-                        }
-                        LayerKindParam::Sampler => {
-                            value!(cx, smp_hp, "HP");
-                            value!(cx, smp_lp, "LP");
-                            value!(cx, smp_tilt, "TILT");
-                            value!(cx, tune_st, "TUNE");
-                        }
-                        _ => {}
+                value_row(cx, |cx| match kind {
+                    LayerKindParam::Osc => {
+                        value!(cx, fm_ratio, "RATIO");
+                        value!(cx, fm_idx, "INDEX");
                     }
-                    value!(cx, fine_ct, "FINE");
+                    LayerKindParam::NoiseClap => {
+                        value!(cx, clap_dec, "DECAY");
+                        value!(cx, humanize, "HUMAN");
+                    }
+                    LayerKindParam::Sampler => {
+                        value!(cx, smp_off, "OFFSET");
+                        value!(cx, smp_hp, "HP");
+                        value!(cx, smp_lp, "LP");
+                        value!(cx, smp_tilt, "TILT");
+                    }
+                    _ => {}
                 });
             })
             .child_space(Stretch(1.))
             .row_between(Pixels(SPACE_MD));
             divider(cx);
             VStack::new(cx, |cx| {
+                mini(cx, "PITCH");
+                HStack::new(cx, |cx| {
+                    build_flex_knob_cell(
+                        cx,
+                        Ui::params,
+                        move |p| &p.layers()[i].tune_st,
+                        "TUNE",
+                        true,
+                        KNOB_OSC,
+                    );
+                    build_flex_knob_cell(
+                        cx,
+                        Ui::params,
+                        move |p| &p.layers()[i].fine_ct,
+                        "FINE",
+                        true,
+                        KNOB_OSC,
+                    );
+                })
+                .width(Pixels(CONTROL_H * 7.5))
+                .height(Auto);
                 mini(cx, "FILTER & OUT");
                 HStack::new(cx, |cx| {
                     build_flex_knob_cell(
@@ -177,7 +192,7 @@ pub fn build(cx: &mut Context, i: usize) {
                         move |p| &p.layers()[i].flt_res,
                         "RES",
                         false,
-                        KNOB_SOURCE,
+                        KNOB_OSC,
                     );
                     build_flex_knob_cell(
                         cx,
@@ -185,7 +200,7 @@ pub fn build(cx: &mut Context, i: usize) {
                         move |p| &p.layers()[i].pan,
                         "PAN",
                         true,
-                        KNOB_SOURCE,
+                        KNOB_OSC,
                     );
                     build_flex_knob_cell(
                         cx,
@@ -193,7 +208,7 @@ pub fn build(cx: &mut Context, i: usize) {
                         move |p| &p.layers()[i].gain,
                         "GAIN",
                         false,
-                        KNOB_SOURCE,
+                        KNOB_OSC,
                     );
                 })
                 .width(Pixels(CONTROL_H * 11.))
@@ -201,12 +216,11 @@ pub fn build(cx: &mut Context, i: usize) {
             })
             .width(Pixels(CONTROL_H * 11.))
             .child_space(Stretch(1.))
-            .row_between(Pixels(SPACE_MD));
+            .row_between(Pixels(SPACE_XS));
         })
         .width(Stretch(1.))
         .height(Stretch(1.));
     })
-    .class("hardware-module")
     .child_space(Pixels(CARD_PAD))
     .row_between(Pixels(SPACE_MD))
     .height(Pixels(SHYNKICK_SOURCE_STRIP_H));

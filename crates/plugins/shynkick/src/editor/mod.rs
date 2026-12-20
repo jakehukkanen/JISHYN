@@ -49,7 +49,7 @@ struct ShynkickUiData {
     gui: Arc<dyn GuiContext>,
     host: Arc<ShynkickFxRackHost>,
     reference: Arc<crate::worker::ReferenceSession>,
-    wave: Arc<mseg_canvas::Wave>,
+    wave: Arc<arc_swap::ArcSwap<mseg_canvas::Wave>>,
     audition: Arc<AtomicBool>,
     layer_tabs_rev: u64,
     fx_ui_rev: u64,
@@ -502,36 +502,43 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                     header::top(cx);
                     HStack::new(cx, |cx| {
                         VStack::new(cx, |cx| {
-                            Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                Binding::new(cx, Ui::route, |cx, _| layer_tabs::build(cx));
-                            });
-                            Binding::new(cx, Ui::route, |cx, l| {
-                                if l.get(cx) {
-                                    VStack::new(cx, |cx| {
+                            VStack::new(cx, |cx| {
+                                Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                    Binding::new(cx, Ui::route, |cx, _| layer_tabs::build(cx));
+                                });
+                                Element::new(cx).class("route-divider").height(Pixels(1.));
+                                Binding::new(cx, Ui::route, |cx, l| {
+                                    if l.get(cx) {
+                                        VStack::new(cx, |cx| {
+                                            Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
+                                                routing_tab::build(cx)
+                                            });
+                                        })
+                                        .height(Stretch(1.))
+                                        .child_space(Pixels(CARD_PAD));
+                                    } else {
+                                        VStack::new(cx, |cx| {
+                                            mseg_canvas::controls(cx);
+                                            ref_bar::build(cx);
+                                            mseg_canvas::build(cx);
+                                        })
+                                        .height(Stretch(1.))
+                                        .child_space(Pixels(CARD_PAD))
+                                        .row_between(Pixels(SPACE_SM));
+                                        Element::new(cx).class("route-divider").height(Pixels(1.));
+
                                         Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                            routing_tab::build(cx)
+                                            Binding::new(cx, Ui::focus, |cx, l| {
+                                                source_strip::build(cx, l.get(cx))
+                                            });
                                         });
-                                    })
-                                    .class("hardware-module")
-                                    .height(Stretch(1.))
-                                    .child_space(Pixels(CARD_PAD));
-                                } else {
-                                    VStack::new(cx, |cx| {
-                                        mseg_canvas::controls(cx);
-                                        ref_bar::build(cx);
-                                        mseg_canvas::build(cx);
-                                    })
-                                    .class("hardware-module")
-                                    .height(Stretch(1.))
-                                    .child_space(Pixels(CARD_PAD))
-                                    .row_between(Pixels(SPACE_SM));
-                                    Binding::new(cx, Ui::layer_tabs_rev, |cx, _| {
-                                        Binding::new(cx, Ui::focus, |cx, l| {
-                                            source_strip::build(cx, l.get(cx))
-                                        });
-                                    });
-                                }
-                            });
+                                    }
+                                });
+                            })
+                            .class("hardware-module")
+                            .child_space(Pixels(0.))
+                            .row_between(Pixels(0.))
+                            .height(Stretch(1.));
                             header::footer(cx);
                         })
                         .width(Stretch(1.))

@@ -10,6 +10,39 @@ pub fn top(cx: &mut Context) {
         .child_bottom(Stretch(1.))
         .width(Auto);
         Element::new(cx);
+        use crate::worker::DialogGuard;
+        Button::new(
+            cx,
+            |cx| {
+                let reference = Ui::reference.get(cx);
+                let Some(guard) = DialogGuard::acquire(&reference.picking) else {
+                    return;
+                };
+                std::thread::spawn(move || {
+                    let _guard = guard;
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Reference WAV", &["wav", "WAV"])
+                        .pick_file()
+                    {
+                        reference.request(Some(path));
+                    }
+                });
+            },
+            |cx| bold_label(cx, Ui::reference.map(|r| r.label()), "tab-btn-label"),
+        )
+        .class("tab-btn")
+        .checked(Ui::reference.map(|r| r.drop_hover.load(Ordering::Acquire)))
+        .height(Pixels(CONTROL_H))
+        .width(Pixels(CONTROL_H * 7.))
+        .on_drop(ref_bar::drop_file)
+        .on_geo_changed(|cx, _| {
+            #[cfg(target_os = "linux")]
+            {
+                let b = cx.bounds();
+                Ui::reference.get(cx).drop_bounds.lock().unwrap()[1] =
+                    [b.x as i32, b.y as i32, b.w as i32, b.h as i32];
+            }
+        });
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(-1)), ArrowDir::Left)
             .class("tab-btn")
             .size(Pixels(CONTROL_H));

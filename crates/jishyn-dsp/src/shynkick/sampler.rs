@@ -121,7 +121,7 @@ fn decode<R: std::io::Read>(
     ))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SamplerParams {
     pub start_norm: f32,
     pub end_norm: f32,

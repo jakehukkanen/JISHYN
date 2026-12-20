@@ -1,56 +1,41 @@
 use super::*;
-use std::{
-    cell::Cell,
-    sync::atomic::{AtomicU32, AtomicUsize},
-};
+use std::cell::Cell;
 const POINTS: usize = 2048;
+
 #[derive(Default)]
 pub(crate) struct Wave {
-    samples: Vec<AtomicU32>,
-    end: AtomicUsize,
-    step_ms: AtomicU32,
-    stereo_peak: AtomicU32,
+    pub(crate) revision: u64,
+    samples: Vec<f32>,
+    step_ms: f32,
+    peak: f32,
 }
 impl Wave {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(len: f32, frames: usize, revision: u64) -> Self {
         Self {
-            samples: (0..POINTS).map(|_| AtomicU32::new(0)).collect(),
-            ..Default::default()
+            revision,
+            samples: Vec::with_capacity(POINTS),
+            step_ms: len / frames.clamp(1, POINTS) as f32,
+            peak: 0.,
         }
-    }
-    pub(crate) fn reset(&self, len: f32, frames: usize) {
-        self.step_ms.store(
-            (len / frames.clamp(1, POINTS) as f32).to_bits(),
-            Ordering::Relaxed,
-        );
-        self.stereo_peak.store(0, Ordering::Relaxed);
-        self.end.store(0, Ordering::Release);
     }
     pub(super) fn peak(&self) -> f32 {
-        f32::from_bits(self.stereo_peak.load(Ordering::Relaxed))
+        self.peak
     }
-    pub(crate) fn push(&self, i: usize, total: usize, [l, r]: [f32; 2]) {
-        let peak = l.abs().max(r.abs());
-        if peak > self.peak() {
-            self.stereo_peak.store(peak.to_bits(), Ordering::Relaxed);
-        }
+    pub(crate) fn push(&mut self, i: usize, total: usize, [l, r]: [f32; 2]) {
+        self.peak = self.peak.max(l.abs()).max(r.abs());
         let value = (l + r) * 0.5;
         let j = i * POINTS.min(total) / total;
-        let sample = &self.samples[j];
-        if j >= self.end.load(Ordering::Relaxed)
-            || value.abs() > f32::from_bits(sample.load(Ordering::Relaxed)).abs()
-        {
-            sample.store(value.to_bits(), Ordering::Relaxed);
-            self.end.store(j + 1, Ordering::Release);
+        if j == self.samples.len() {
+            self.samples.push(value);
+        } else if value.abs() > self.samples[j].abs() {
+            self.samples[j] = value;
         }
     }
-    pub(super) fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
-        let n = self.end.load(Ordering::Acquire);
-        let step = f32::from_bits(self.step_ms.load(Ordering::Relaxed));
-        self.samples[..n]
+    pub(crate) fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+        self.samples
             .iter()
             .enumerate()
-            .map(move |(i, s)| (i as f32 * step, f32::from_bits(s.load(Ordering::Relaxed))))
+            .map(|(i, &s)| (i as f32 * self.step_ms, s))
     }
     fn target(&self) -> f32 {
         self.points()
@@ -112,7 +97,7 @@ impl View for Phase {
                             &p.mseg_bank.reader.snapshot().layers[0].pitch,
                             raw,
                             rate(&p),
-                            Ui::wave.get(cx).target(),
+                            Ui::wave.get(cx).load().target(),
                         )
                     } else {
                         None
@@ -319,6 +304,9 @@ pub fn build(cx: &mut Context) {
         hover_node: None,
     }
     .build(cx, |_| {})
+    .bind(Ui::wave.map(|w| w.load().revision), |mut h, _| {
+        h.needs_redraw()
+    })
     .on_drop(ref_bar::drop_file)
     .height(Stretch(1.));
 }
@@ -492,7 +480,7 @@ impl View for FrameSyncView {
         #[cfg(target_os = "linux")]
         {
             let top = b.y - (CONTROL_H + SPACE_SM + SPACE_LG) * d;
-            *ui.reference.drop_bounds.lock().unwrap() =
+            ui.reference.drop_bounds.lock().unwrap()[0] =
                 [b.x as i32, top as i32, b.w as i32, (b.y + b.h - top) as i32];
         }
         let mode = ui.reference.mode.load(Ordering::Relaxed);
@@ -537,7 +525,7 @@ impl View for FrameSyncView {
         let mut wave = vg::Path::new();
         let center = if split { 0.75 } else { 0.5 };
         wave.move_to(g.x, g.y + g.h * center);
-        for (t, v) in ui.wave.points().take_while(|(t, _)| *t <= g.len) {
+        for (t, v) in ui.wave.load().points().take_while(|(t, _)| *t <= g.len) {
             wave.line_to(g.x(t), g.y + g.h * (center - amplitude * v.clamp(-1., 1.)));
         }
         stroke(c, &wave, &pal.accent_secondary, 130, 1.);
@@ -701,13 +689,12 @@ fn snap_window() {
 
 #[test]
 fn waveform_tracks_transient_and_discards_previous_hit() {
-    let wave = Wave::new();
-    wave.reset(420., 20160);
+    let mut wave = Wave::new(420., 20160, 1);
     for i in 0..20160 {
         wave.push(i, 20160, [if i == 96 { -0.9 } else { 0.1 }; 2]);
     }
     assert!((wave.target() - 2.).abs() < 0.21);
-    wave.reset(20., 960);
+    wave = Wave::new(20., 960, 2);
     wave.push(0, 960, [0.8, -0.8]);
     wave.push(1, 960, [0.5; 2]);
     assert_eq!(wave.peak(), 0.8);

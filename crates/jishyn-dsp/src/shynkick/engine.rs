@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicU32, AtomicUsize, Ordering},
 };
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShynkickLayerParams {
     pub kind: LayerKind,
     pub sampler: SamplerParams,
@@ -72,7 +72,7 @@ impl Default for ShynkickLayerParams {
         Self::new(LayerKind::Off)
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShynkickProcessParams {
     pub global_len_ms: f32,
     pub layers: [ShynkickLayerParams; SHYNKICK_MAX_LAYERS],
