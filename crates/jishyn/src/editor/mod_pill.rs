@@ -1,4 +1,4 @@
-//! Draggable modulation source pill (`E1..E8`, `MS1..MS8`, `VEL`, `KEY`, `MW`, `AT`, `SLD`, `M1..M8`, `NSE`, `O1..O4`).
+//! Draggable modulation source pill (`E1..E8`, `MS1..MS8`, `VEL`, `KEY`, `MW`, `AT`, `SLD`, `M1..M8`).
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use super::mod_bar::ModUiState;
 use super::modseq::ModSeqSubTab;
 use super::{BottomTab, UiEvent, theme};
 
-/// Draggable modulation source pill (`E1..E8`, `MS1..MS8`, `VEL`, `KEY`, `MW`, `AT`, `SLD`, `M1..M8`, `NSE`, `O1..O4`).
+/// Draggable modulation source pill (`E1..E8`, `MS1..MS8`, `VEL`, `KEY`, `MW`, `AT`, `SLD`, `M1..M8`).
 pub(crate) struct ModSourcePill {
     source: ModMatrixSource,
     mod_ui: Arc<ModUiState>,

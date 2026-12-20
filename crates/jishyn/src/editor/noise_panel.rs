@@ -32,7 +32,6 @@ pub(super) fn build_noise_panel(
 ) {
     let p_dim = params.clone();
     VStack::new(cx, move |cx| {
-        let m_hdr = mod_ui.clone();
         let p_hdr = params.clone();
         let g_hdr = gui_context.clone();
         HStack::new(cx, move |cx| {
@@ -40,13 +39,6 @@ pub(super) fn build_noise_panel(
                 .width(Pixels(tokens::DOCK_LED_W))
                 .height(Pixels(tokens::HEADER_STRIP_H));
 
-            super::mod_pill::ModSourcePill::new(
-                cx,
-                jishyn_dsp::ModMatrixSource::Noise,
-                m_hdr.clone(),
-            )
-            .width(Pixels(tokens::MACRO_PILL_W))
-            .height(Pixels(tokens::HEADER_STRIP_H));
             build_enum_dropdown(cx, p_hdr, g_hdr, |p| &p.noise.noise_type, NOISE_TYPE_ITEMS)
                 .width(Stretch(1.0))
                 .height(Pixels(tokens::HEADER_STRIP_H));
