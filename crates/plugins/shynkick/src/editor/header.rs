@@ -1,10 +1,14 @@
 use super::*;
 pub fn top(cx: &mut Context) {
     HStack::new(cx, |cx| {
-        Element::new(cx).class("brand-pill");
-        bold_label(cx, "SHYNKICK", "header-title")
-            .width(Auto)
-            .height(Pixels(CONTROL_H * 1.5));
+        HStack::new(cx, |cx| {
+            Element::new(cx).class("brand-pill");
+            bold_label(cx, "SHYNKICK", "header-title").width(Auto);
+        })
+        .col_between(Pixels(SPACE_MD))
+        .child_top(Stretch(1.))
+        .child_bottom(Stretch(1.))
+        .width(Auto);
         Element::new(cx);
         ArrowButton::new(cx, |cx| cx.emit(Action::Preset(-1)), ArrowDir::Left)
             .class("tab-btn")
@@ -53,6 +57,7 @@ pub fn top(cx: &mut Context) {
         button(cx, "AUDITION", 82., |cx| {
             Ui::audition.get(cx).store(true, Ordering::Release)
         });
+        build_header_knob_cell(cx, Ui::params, |p| &p.out_gain, "OUT", false);
         let _gear = Button::new(
             cx,
             |cx| cx.emit(Action::Settings),
@@ -119,9 +124,6 @@ pub fn footer(cx: &mut Context) {
             .height(Pixels(CONTROL_H));
         mini(cx, "ROOT");
         readout(cx, |p| &p.root_midi, 54.);
-        Element::new(cx);
-        mini(cx, "OUT");
-        readout(cx, |p| &p.out_gain, 64.);
     });
 }
 #[derive(Default)]

@@ -462,7 +462,7 @@ impl ShynkickParams {
             order: Default::default(),
             ir: Default::default(),
             len_ms: float(Unit::Ms, "Length ms", 420., 20., 4000.),
-            keytrack: BoolParam::new("Keytrack", true),
+            keytrack: BoolParam::new("Keytrack", false),
             os: EnumParam::new(
                 "Oversampling",
                 OversampleParam::from_index(factor.trailing_zeros() as usize),

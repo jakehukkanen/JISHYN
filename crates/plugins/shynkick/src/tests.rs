@@ -235,6 +235,7 @@ fn headless_process_and_pdc() {
 fn factory_bank_assert_process_allocs() {
     for (i, name) in presets::NAMES.iter().enumerate() {
         let params = Arc::new(presets::factory(i));
+        assert_eq!(params.keytrack.value(), *name == "Deep 808 Sub");
         assert_eq!(&*params.preset_name.lock().unwrap(), name);
         assert!(
             params

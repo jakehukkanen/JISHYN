@@ -964,7 +964,15 @@ scrollview:checked > scrollbar:active .thumb {
   background-color: #52463d;
 }
 
-.seg-tab-label {
+.layer-action {
+  cursor: hand;
+  background-color: transparent;
+  border-color: transparent;
+  border-width: 0px;
+  child-space: 1s;
+}
+
+.layer-solo, .seg-tab-label {
   font-size: 8.5;
   font-weight: bold;
   color: #cbb9a6;
@@ -979,7 +987,7 @@ scrollview:checked > scrollbar:active .thumb {
   background-color: #584533;
 }
 
-.seg-tab-active .seg-tab-label {
+.layer-action:hover, .layer-solo.solo-active, .seg-tab-active .seg-tab-label {
   color: #ffd382;
 }
 

@@ -85,16 +85,28 @@ impl View for Phase {
             let gui = Ui::gui.get(cx);
             let setter = ParamSetter::new(gui.as_ref());
             let param = &p.layers()[self.layer].phase;
-            let cursor = cx.mouse().cursorx - cx.mouse().cursory;
+            use nih_plug_vizia::widgets::util::ModifiersExt;
+            let cursor = -cx.mouse().cursory;
             match w {
                 WindowEvent::MouseDown(MouseButton::Left) => {
                     self.start = Some((cursor, param.value()));
                     setter.begin_set_parameter(param);
                     cx.capture();
                 }
+                WindowEvent::MouseDoubleClick(MouseButton::Left) => {
+                    if self.start.take().is_none() {
+                        setter.begin_set_parameter(param);
+                    }
+                    setter.set_parameter_normalized(param, param.default_normalized_value());
+                    setter.end_set_parameter(param);
+                    cx.release();
+                    cx.emit(Action::Snapped(false));
+                }
                 WindowEvent::MouseMove(..) if self.start.is_some() => {
                     let (x, v) = self.start.unwrap();
-                    let raw = (v + (cursor - x) * 2. / cx.scale_factor()).clamp(0., 360.);
+                    let speed = if cx.modifiers().shift() { 0.24 } else { 2. };
+                    let raw = (v + (cursor - x) * speed / cx.scale_factor()).clamp(0., 360.);
+                    self.start = Some((cursor, raw));
                     let snapped = if self.layer == 0 && p.sub_snap.value() {
                         scrub(
                             &p.mseg_bank.reader.snapshot().layers[0].pitch,
@@ -125,36 +137,22 @@ pub fn phase(cx: &mut Context, i: usize) {
         start: None,
     }
     .build(cx, |cx| {
-        bold_label(cx, "PHASE", "knob-title")
-            .height(Pixels(KNOB_TITLE_H))
-            .hoverable(false);
-        HStack::new(cx, |cx| {
-            bold_label(
-                cx,
-                Ui::params.map(move |p| p.layers()[i].phase.to_string()),
-                "knob-readout-text",
-            )
-            .width(Stretch(1.))
-            .height(Stretch(1.))
-            .child_space(Stretch(1.))
-            .hoverable(false);
-        })
-        .class("knob-readout-box")
-        .width(Pixels(62.))
-        .height(Pixels(CONTROL_H))
-        .hoverable(false);
         bold_label(
             cx,
-            Ui::snapped.map(|s| if *s { "SNAP Ø" } else { " " }),
-            "mini-label",
+            Ui::snapped.map(|s| if *s { "PHASE  [SNAP Ø]" } else { "PHASE" }),
+            "knob-title",
         )
-        .height(Pixels(KNOB_READOUT_H))
+        .height(Pixels(KNOB_TITLE_H))
         .hoverable(false);
+        build_param_readout_box(cx, Ui::params, move |p| &p.layers()[i].phase)
+            .width(Pixels(SHYNKICK_VALUE_W))
+            .height(Pixels(CONTROL_H))
+            .hoverable(false);
     })
     .layout_type(LayoutType::Column)
-    .width(Pixels(72.))
-    .height(Pixels(CONTROL_H * 3.))
-    .row_between(Pixels(SPACE_SM))
+    .width(Pixels(SHYNKICK_VALUE_W))
+    .height(Auto)
+    .row_between(Pixels(SPACE_XS))
     .child_space(Stretch(1.))
     .cursor(CursorIcon::NsResize);
 }
