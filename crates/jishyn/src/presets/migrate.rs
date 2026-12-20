@@ -580,6 +580,12 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                             let old_idx = (n * 4.0).round().clamp(0.0, 4.0);
                             return clamp_finite_norm(ptr.preview_normalized(old_idx + 1.0), ptr);
                         }
+                        if (5..14).contains(&patch.version)
+                            && (id.starts_with("warp_mode_") || id.starts_with("warp2_mode_"))
+                        {
+                            let old_idx = (n * 18.).round().clamp(0., 18.);
+                            return clamp_finite_norm(ptr.preview_normalized(old_idx), ptr);
+                        }
                         if patch.version < 5
                             && (id.starts_with("warp_mode_") || id.starts_with("warp2_mode_"))
                         {

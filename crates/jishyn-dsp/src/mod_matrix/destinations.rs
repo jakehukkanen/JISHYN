@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const NUM_MOD_SLOTS: usize = 256;
-pub const NUM_ACTIVE_SOURCES: usize = 29;
+pub const NUM_ACTIVE_SOURCES: usize = 34;
 
 pub const FX_MOD_BUSES: usize = 3;
 pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
@@ -54,9 +54,22 @@ pub enum ModMatrixSource {
     ModSeq6 = 27,
     ModSeq7 = 28,
     ModSeq8 = 29,
+    Noise = 30,
+    Osc1 = 31,
+    Osc2 = 32,
+    Osc3 = 33,
+    Osc4 = 34,
 }
 
 impl ModMatrixSource {
+    pub const OSCS: [Self; 4] = [Self::Osc1, Self::Osc2, Self::Osc3, Self::Osc4];
+    pub const AUDIO: [Self; 5] = [Self::Noise, Self::Osc1, Self::Osc2, Self::Osc3, Self::Osc4];
+    pub const fn is_audio_rate(self) -> bool {
+        matches!(
+            self,
+            Self::Noise | Self::Osc1 | Self::Osc2 | Self::Osc3 | Self::Osc4
+        )
+    }
     pub const ALL_ACTIVE: [ModMatrixSource; NUM_ACTIVE_SOURCES] = [
         Self::Env1,
         Self::Env2,
@@ -87,6 +100,11 @@ impl ModMatrixSource {
         Self::Macro6,
         Self::Macro7,
         Self::Macro8,
+        Self::Noise,
+        Self::Osc1,
+        Self::Osc2,
+        Self::Osc3,
+        Self::Osc4,
     ];
 
     pub const ENVS: [ModMatrixSource; 8] = [
@@ -162,6 +180,11 @@ impl ModMatrixSource {
             27 => Self::ModSeq6,
             28 => Self::ModSeq7,
             29 => Self::ModSeq8,
+            30 => Self::Noise,
+            31 => Self::Osc1,
+            32 => Self::Osc2,
+            33 => Self::Osc3,
+            34 => Self::Osc4,
             _ => Self::None,
         }
     }
@@ -196,6 +219,11 @@ impl ModMatrixSource {
             Self::ModSeq6 => "MS6",
             Self::ModSeq7 => "MS7",
             Self::ModSeq8 => "MS8",
+            Self::Noise => "NSE",
+            Self::Osc1 => "O1",
+            Self::Osc2 => "O2",
+            Self::Osc3 => "O3",
+            Self::Osc4 => "O4",
             Self::Velocity => "VEL",
             Self::Keytrack => "KEY",
             Self::ModWheel => "MW",
@@ -232,6 +260,11 @@ impl ModMatrixSource {
             Self::ModSeq6 => "MODSEQ 6",
             Self::ModSeq7 => "MODSEQ 7",
             Self::ModSeq8 => "MODSEQ 8",
+            Self::Noise => "NOISE",
+            Self::Osc1 => "OSC 1",
+            Self::Osc2 => "OSC 2",
+            Self::Osc3 => "OSC 3",
+            Self::Osc4 => "OSC 4",
             Self::Velocity => "VELOCITY",
             Self::Keytrack => "KEYTRACK",
             Self::ModWheel => "MOD WHEEL",
@@ -268,6 +301,11 @@ impl ModMatrixSource {
             Self::ModSeq6 => (76, 196, 255),
             Self::ModSeq7 => (20, 234, 224),
             Self::ModSeq8 => (118, 212, 255),
+            Self::Noise => (231, 181, 104),
+            Self::Osc1 => (255, 122, 143),
+            Self::Osc2 => (94, 218, 170),
+            Self::Osc3 => (174, 143, 255),
+            Self::Osc4 => (103, 183, 255),
             Self::Velocity => (255, 82, 82),
             Self::Keytrack => (255, 112, 96),
             Self::ModWheel => (255, 92, 130),

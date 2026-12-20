@@ -214,6 +214,7 @@ fn build_source_cascade_tree(ui: &ModUiState) -> Vec<CascadeEntry<ModMatrixSourc
         ("ModSeq / LFO", ModMatrixSource::MODSEQS.as_slice()),
         ("Macros", ModMatrixSource::MACROS.as_slice()),
         ("Performance", ModMatrixSource::PERF.as_slice()),
+        ("Audio", ModMatrixSource::AUDIO.as_slice()),
     ]
     .into_iter()
     .map(|(name, sources)| {
@@ -790,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn source_and_aux_cascade_trees_cover_all_29_active_sources_uniquely() {
+    fn source_and_aux_cascade_trees_cover_all_34_active_sources_uniquely() {
         let ui = ModUiState::new(
             Arc::new(JishynPluginParams::default()),
             Arc::new(ModUiTelemetry::new()),
@@ -806,15 +807,15 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(leaves(&aux).len(), 30);
+        assert_eq!(leaves(&aux).len(), 35);
         for tree in [&source[..], &aux[1..]] {
-            assert_eq!(tree.len(), 4);
+            assert_eq!(tree.len(), 5);
             assert!(
                 tree.iter()
                     .all(|e| matches!(e, CascadeEntry::Category { .. }))
             );
             let values = leaves(tree);
-            assert_eq!(values.len(), 29);
+            assert_eq!(values.len(), 34);
             assert!(values.contains(&("Bloom", ModMatrixSource::Macro3)));
             for src in ModMatrixSource::ALL_ACTIVE {
                 assert_eq!(values.iter().filter(|(_, s)| *s == src).count(), 1);

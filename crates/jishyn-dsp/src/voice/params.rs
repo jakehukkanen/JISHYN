@@ -73,6 +73,7 @@ impl VoiceControlOverrides {
 #[derive(Debug, Clone, Copy)]
 pub struct SynthParams {
     pub master_gain: f32,
+    pub audio_mod_smooth: bool,
     pub engine_mode: EngineMode,
     pub poly_mode: PolyMode,
     pub glide_ms: f32,
@@ -110,6 +111,7 @@ impl Default for SynthParams {
         let init_slots = std::array::from_fn(FxSlotParams::init_patch_slot);
         Self {
             master_gain: 0.707_106_77, // -3 dB
+            audio_mod_smooth: true,
             engine_mode: EngineMode::Vintage2007,
             poly_mode: PolyMode::Poly,
             glide_ms: 0.0,

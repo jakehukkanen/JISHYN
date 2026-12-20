@@ -1,11 +1,11 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::adaa::TanhAdaa2;
-use crate::wavetable::Wavetable;
 use crate::waveshaper::{
-    distortion_drive_db, distortion_drive_gain, shape_sample, shape_soft_clip, tube_saturate,
-    DistortionMode,
+    DistortionMode, distortion_drive_db, distortion_drive_gain, shape_sample, shape_soft_clip,
+    tube_saturate,
 };
+use crate::wavetable::Wavetable;
 
 pub const MAX_UNISON: usize = 8;
 
@@ -41,6 +41,8 @@ pub enum WarpMode {
     LinearFold = 16,
     SineFold = 17,
     Bitcrush = 18,
+    FmNoise = 19,
+    RmNoise = 20,
 }
 
 impl WarpMode {
@@ -64,6 +66,8 @@ impl WarpMode {
             16 => Self::LinearFold,
             17 => Self::SineFold,
             18 => Self::Bitcrush,
+            19 => Self::FmNoise,
+            20 => Self::RmNoise,
             _ => Self::None,
         }
     }
@@ -85,18 +89,31 @@ impl WarpMode {
             | Self::Diode
             | Self::LinearFold
             | Self::SineFold
+            | Self::FmNoise
+            | Self::RmNoise
             | Self::Bitcrush => None,
         }
     }
 
     #[inline]
     pub const fn is_fm(self) -> bool {
-        matches!(self, Self::Fm1 | Self::Fm2 | Self::Fm3 | Self::Fm4)
+        matches!(
+            self,
+            Self::Fm1 | Self::Fm2 | Self::Fm3 | Self::Fm4 | Self::FmNoise
+        )
     }
 
     #[inline]
     pub const fn is_rm(self) -> bool {
-        matches!(self, Self::Rm1 | Self::Rm2 | Self::Rm3 | Self::Rm4)
+        matches!(
+            self,
+            Self::Rm1 | Self::Rm2 | Self::Rm3 | Self::Rm4 | Self::RmNoise
+        )
+    }
+
+    #[inline]
+    pub const fn uses_noise(self) -> bool {
+        matches!(self, Self::FmNoise | Self::RmNoise)
     }
 
     #[inline]
@@ -347,11 +364,7 @@ pub fn evaluate_osc_shape(mode: WarpMode, x: f32, amount: f32) -> f32 {
     };
     let fade = (d * 20.0).min(1.0);
     let y = x + (wet - x) * fade;
-    if y.is_finite() {
-        y
-    } else {
-        0.0
-    }
+    if y.is_finite() { y } else { 0.0 }
 }
 
 const ADAA1_TOL: f64 = 1.0e-5;
@@ -474,7 +487,13 @@ impl OscShapeSlotState {
                 u,
                 x as f64 * g,
                 |v| v.clamp(-1.0, 1.0),
-                |v| if v.abs() <= 1.0 { 0.5 * v * v } else { v.abs() - 0.5 },
+                |v| {
+                    if v.abs() <= 1.0 {
+                        0.5 * v * v
+                    } else {
+                        v.abs() - 0.5
+                    }
+                },
             ),
             WarpMode::Diode => self.eval_adaa1(
                 u,
@@ -499,11 +518,7 @@ impl OscShapeSlotState {
                 x as f64 * g,
                 |v| {
                     let r = (v + 1.0).rem_euclid(4.0);
-                    if r <= 2.0 {
-                        r - 1.0
-                    } else {
-                        3.0 - r
-                    }
+                    if r <= 2.0 { r - 1.0 } else { 3.0 - r }
                 },
                 |v| {
                     let r = (v + 1.0).rem_euclid(4.0);
@@ -535,11 +550,7 @@ impl OscShapeSlotState {
 
         let fade = (d * 20.0).min(1.0);
         let y = x + (wet - x) * fade;
-        if y.is_finite() {
-            y
-        } else {
-            0.0
-        }
+        if y.is_finite() { y } else { 0.0 }
     }
 }
 
@@ -648,7 +659,9 @@ impl OscillatorState {
                     (params.pitch_semitones + params.coarse_semitones).clamp(-160.0, 160.0);
                 base_note_hz * (2.0_f32).powf(semitone_offset / 12.0)
             }
-            OscPitchMode::Ratio => (base_note_hz * params.ratio.max(0.0) + params.hz_offset).max(0.0),
+            OscPitchMode::Ratio => {
+                (base_note_hz * params.ratio.max(0.0) + params.hz_offset).max(0.0)
+            }
         };
         let raw_base_inc = osc_hz / sr;
         let base_inc = if raw_base_inc.is_finite() {
@@ -667,7 +680,10 @@ impl OscillatorState {
         }
         let mut conditioned_mods = [0.0_f32; 2];
         for s in 0..2 {
-            if slot_modes[s].mod_source_osc_index().is_none() {
+            if slot_modes[s].uses_noise() {
+                conditioned_mods[s] = mod_signals[s];
+                self.fb_lp_state[s] = 0.;
+            } else if slot_modes[s].mod_source_osc_index().is_none() {
                 self.fb_lp_state[s] = 0.0;
             } else if is_feedback_mod[s] {
                 self.fb_lp_state[s] += 0.5 * (mod_signals[s] - self.fb_lp_state[s]);
@@ -684,13 +700,15 @@ impl OscillatorState {
         let phase_offset = params.phase_offset.rem_euclid(1.0).fract();
 
         let unison_count = params.unison.clamp(1, MAX_UNISON);
-        let max_detune_semi =
-            params.detune.clamp(0.0, 1.0) * params.unison_range.max_semitones();
+        let max_detune_semi = params.detune.clamp(0.0, 1.0) * params.unison_range.max_semitones();
         let uni_wt_spread = params.unison_wt_spread.clamp(0.0, 1.0);
         let uni_warp_spread = params.unison_warp_spread.clamp(0.0, 1.0);
         let spread = params.spread.clamp(0.0, 1.0);
 
-        for (s, mode) in [params.warp1_mode, params.warp2_mode].into_iter().enumerate() {
+        for (s, mode) in [params.warp1_mode, params.warp2_mode]
+            .into_iter()
+            .enumerate()
+        {
             if !mode.is_shape() && self.shape_state[s].last_mode != WarpMode::None {
                 self.shape_state[s].reset();
             }
@@ -797,26 +815,17 @@ impl OscillatorState {
             );
 
             // Amplitude-domain WARP1 -> WARP2 stages (RM and Shape) per unison voice.
-            for (s, (mode, amt)) in [
-                (params.warp1_mode, v_w1_amt),
-                (params.warp2_mode, v_w2_amt),
-            ]
-            .into_iter()
-            .enumerate()
+            for (s, (mode, amt)) in [(params.warp1_mode, v_w1_amt), (params.warp2_mode, v_w2_amt)]
+                .into_iter()
+                .enumerate()
             {
                 if mode.is_rm() {
                     let depth = amt.clamp(0.0, 1.0);
                     let rm_gain = (1.0 - depth) + depth * conditioned_mods[s];
                     sample *= rm_gain;
                 } else if mode.is_shape() {
-                    sample = self.shape_state[s].process_sample(
-                        u,
-                        mode,
-                        sample,
-                        amt,
-                        engine_mode,
-                        sr,
-                    );
+                    sample =
+                        self.shape_state[s].process_sample(u, mode, sample, amt, engine_mode, sr);
                 }
             }
 
@@ -908,7 +917,7 @@ fn apply_warp_stage(
                 b.0 = warp_phase_bend(b.0, mode, amt);
             }
         }
-        WarpMode::Fm1 | WarpMode::Fm2 | WarpMode::Fm3 | WarpMode::Fm4 => {
+        WarpMode::Fm1 | WarpMode::Fm2 | WarpMode::Fm3 | WarpMode::Fm4 | WarpMode::FmNoise => {
             for b in &mut branches[..*len] {
                 b.0 = (b.0 + fm_offset).rem_euclid(1.0);
             }
@@ -942,6 +951,7 @@ fn apply_warp_stage(
         | WarpMode::Rm2
         | WarpMode::Rm3
         | WarpMode::Rm4
+        | WarpMode::RmNoise
         | WarpMode::SoftClip
         | WarpMode::HardClip
         | WarpMode::Tube
@@ -973,8 +983,20 @@ pub fn sample_with_dual_warp(
     branches[0] = (phase, 1.0, 1.0);
     let mut len = 1usize;
 
-    apply_warp_stage(&mut branches, &mut len, warp1_mode, warp1_amount, fm1_offset);
-    apply_warp_stage(&mut branches, &mut len, warp2_mode, warp2_amount, fm2_offset);
+    apply_warp_stage(
+        &mut branches,
+        &mut len,
+        warp1_mode,
+        warp1_amount,
+        fm1_offset,
+    );
+    apply_warp_stage(
+        &mut branches,
+        &mut len,
+        warp2_mode,
+        warp2_amount,
+        fm2_offset,
+    );
 
     let mut sum = 0.0_f32;
     for &(p, inc_mult, w) in &branches[..len] {
@@ -1000,8 +1022,8 @@ mod tests {
             let mut car_osc = OscillatorState::new();
             let mod_p = OscParams {
                 enabled: true,
-                wt_pos: 0.33, // sine frame in BasicShapes
-                pitch_semitones: 48.0, // oct +4
+                wt_pos: 0.33,           // sine frame in BasicShapes
+                pitch_semitones: 48.0,  // oct +4
                 coarse_semitones: 64.0, // coarse +64 -> +112 st (~168.8 kHz > Nyquist)
                 level: 0.0,
                 ..OscParams::default()
@@ -1155,7 +1177,8 @@ mod tests {
         let base_hz = 220.0_f32;
         let n = 4096usize;
 
-        for (range, expected_semi) in [(UnisonRange::Fine, 1.0_f32), (UnisonRange::Wide, 24.0_f32)] {
+        for (range, expected_semi) in [(UnisonRange::Fine, 1.0_f32), (UnisonRange::Wide, 24.0_f32)]
+        {
             let mut osc = OscillatorState::new();
             let params = OscParams {
                 enabled: true,
@@ -1365,8 +1388,14 @@ mod tests {
             .zip(&y_wp4)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0_f32, f32::max);
-        assert!(diff_wt > 0.02, "unison_wt_spread must alter multi-voice output, diff={diff_wt}");
-        assert!(diff_wp > 0.02, "unison_warp_spread must alter multi-voice output, diff={diff_wp}");
+        assert!(
+            diff_wt > 0.02,
+            "unison_wt_spread must alter multi-voice output, diff={diff_wt}"
+        );
+        assert!(
+            diff_wp > 0.02,
+            "unison_warp_spread must alter multi-voice output, diff={diff_wp}"
+        );
     }
 
     #[test]
@@ -1374,7 +1403,10 @@ mod tests {
         let mut osc = OscillatorState::new();
         let mut rng = 0xCAFE_BABE;
         osc.on_note_on(true, true, &mut rng);
-        assert_eq!(osc.phases[0], 0.0, "phases[0] must stay locked at 0.0 on retrig+rand");
+        assert_eq!(
+            osc.phases[0], 0.0,
+            "phases[0] must stay locked at 0.0 on retrig+rand"
+        );
         let mut any_diff_from_deterministic = false;
         for (i, &p) in osc.phases.iter().enumerate().skip(1) {
             assert!((0.0..1.0).contains(&p), "phase[{i}] out of [0,1): {p}");

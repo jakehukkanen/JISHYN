@@ -62,6 +62,7 @@ pub struct Voice {
     pub target_mod_offsets: [f32; NUM_VOICE_MOD_DESTS],
     pub last_sources: [f32; NUM_ACTIVE_SOURCES],
     pub osc_out: [f32; 4],
+    pub last_noise_raw: f32,
     pub prev_osc_out: [f32; 4],
 }
 
@@ -109,6 +110,7 @@ impl Voice {
             target_mod_offsets: [0.0; NUM_VOICE_MOD_DESTS],
             last_sources: [0.0; NUM_ACTIVE_SOURCES],
             osc_out: [0.0; 4],
+            last_noise_raw: 0.0,
             prev_osc_out: [0.0; 4],
         }
     }
@@ -137,6 +139,7 @@ impl Voice {
         self.target_mod_offsets = [0.0; NUM_VOICE_MOD_DESTS];
         self.last_sources = [0.0; NUM_ACTIVE_SOURCES];
         self.osc_out = [0.0; 4];
+        self.last_noise_raw = 0.0;
         self.prev_osc_out = [0.0; 4];
         self.noise.reset();
         self.inserts[0].reset();
@@ -248,6 +251,7 @@ impl Voice {
         sources[20] = global_slide.max(self.slide_smoothed).clamp(0.0, 1.0);
 
         self.last_sources = sources;
+        self.refresh_audio_sources(params);
         params
             .mod_matrix
             .evaluate_voice_destinations(&self.last_sources, &mut self.target_mod_offsets);
@@ -258,6 +262,42 @@ impl Voice {
             for i in 0..NUM_VOICE_MOD_DESTS {
                 self.mod_offsets[i] += (self.target_mod_offsets[i] - self.mod_offsets[i]) * 0.25;
             }
+            if !params.audio_mod_smooth && params.mod_matrix.has_audio_rate_routes() {
+                self.snap_audio_destinations(params);
+            }
+        }
+    }
+
+    fn refresh_audio_sources(&mut self, params: &SynthParams) {
+        let mut set = |source: ModMatrixSource, enabled: bool, raw: f32| {
+            self.last_sources[source.active_index().unwrap()] = if enabled {
+                (raw * 0.5 + 0.5).clamp(0., 1.)
+            } else {
+                0.5
+            };
+        };
+        set(
+            ModMatrixSource::Noise,
+            params.noise.enabled,
+            self.last_noise_raw,
+        );
+        for (i, src) in ModMatrixSource::OSCS.into_iter().enumerate() {
+            set(src, params.oscs[i].enabled, self.osc_out[i]);
+        }
+    }
+
+    pub(crate) fn update_audio_modulation(&mut self, params: &SynthParams) {
+        self.refresh_audio_sources(params);
+        // Hold control sources between ticks, including contributions to shared destinations.
+        params
+            .mod_matrix
+            .refresh_audio_destinations(&self.last_sources, &mut self.target_mod_offsets);
+        self.snap_audio_destinations(params);
+    }
+
+    fn snap_audio_destinations(&mut self, params: &SynthParams) {
+        for i in params.mod_matrix.audio_destinations() {
+            self.mod_offsets[i] = self.target_mod_offsets[i];
         }
     }
 
@@ -343,6 +383,7 @@ impl Voice {
         let out = process_voice_bus(
             &mut self.oscillators,
             &mut self.osc_out,
+            &mut self.last_noise_raw,
             &mut self.prev_osc_out,
             &mut self.noise,
             &mut self.filters,
@@ -378,6 +419,7 @@ pub struct TailVoice {
     pub feedback: VoiceFeedbackState,
     pub mod_offsets: [f32; NUM_VOICE_MOD_DESTS],
     pub osc_out: [f32; 4],
+    pub last_noise_raw: f32,
     pub prev_osc_out: [f32; 4],
 }
 
@@ -409,6 +451,7 @@ impl TailVoice {
             feedback: VoiceFeedbackState::new(),
             mod_offsets: [0.0; NUM_VOICE_MOD_DESTS],
             osc_out: [0.0; 4],
+            last_noise_raw: 0.0,
             prev_osc_out: [0.0; 4],
         }
     }
@@ -419,6 +462,7 @@ impl TailVoice {
         self.amp_at_steal = 0.0;
         self.mod_offsets = [0.0; NUM_VOICE_MOD_DESTS];
         self.osc_out = [0.0; 4];
+        self.last_noise_raw = 0.0;
         self.prev_osc_out = [0.0; 4];
         self.noise.reset();
         self.inserts[0].reset();
@@ -449,6 +493,7 @@ impl TailVoice {
         self.feedback = voice.feedback;
         self.mod_offsets = voice.mod_offsets;
         self.osc_out = voice.osc_out;
+        self.last_noise_raw = voice.last_noise_raw;
         self.prev_osc_out = voice.prev_osc_out;
     }
 
@@ -496,6 +541,7 @@ impl TailVoice {
         let out = process_voice_bus(
             &mut self.oscillators,
             &mut self.osc_out,
+            &mut self.last_noise_raw,
             &mut self.prev_osc_out,
             &mut self.noise,
             &mut self.filter_cores,

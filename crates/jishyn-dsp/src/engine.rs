@@ -791,6 +791,12 @@ impl SynthEngine {
                 }
             }
             self.refresh_global_mod_offsets(params);
+        } else if !params.audio_mod_smooth && params.mod_matrix.has_audio_rate_routes() {
+            for voice in &mut self.voices {
+                if voice.active {
+                    voice.update_audio_modulation(params);
+                }
+            }
         }
 
         let mut sum_a_l = 0.0_f32;
@@ -954,6 +960,9 @@ impl SynthEngine {
                     idle_sources[idx] = self.global_modseq_vals[i];
                 }
             }
+        }
+        for src in ModMatrixSource::AUDIO {
+            idle_sources[src.active_index().unwrap()] = 0.5;
         }
         idle_sources[10] = self.mod_wheel.clamp(0.0, 1.0);
         idle_sources[11] = self.aftertouch.clamp(0.0, 1.0);
@@ -1121,6 +1130,7 @@ impl SynthEngine {
             osc.on_note_on(params.oscs[i].retrig, params.oscs[i].unison_rand, rng_state);
         }
 
+        v.last_noise_raw = 0.0;
         v.noise.on_note_on(rng_state);
         v.inserts[0].reset();
         v.inserts[1].reset();

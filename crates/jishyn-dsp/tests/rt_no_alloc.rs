@@ -60,6 +60,9 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
     params.oscs[3].warp2_amount = 0.5;
 
     params.noise.enabled = true;
+    params.audio_mod_smooth = false;
+    params.oscs[0].warp1_mode = WarpMode::FmNoise;
+    params.oscs[1].warp1_mode = WarpMode::RmNoise;
     params.noise.noise_type = NoiseType::Pink;
     params.noise.level = 0.2;
 
@@ -133,6 +136,18 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
         };
     }
     params.mod_matrix.rebuild_index();
+    params
+        .mod_matrix
+        .assign_or_update(
+            ModMatrixSource::Noise,
+            ModDestination::filter_cutoff(0),
+            0.2,
+        )
+        .unwrap();
+    params
+        .mod_matrix
+        .assign_or_update(ModMatrixSource::Osc1, ModDestination::osc_pitch(1), 0.1)
+        .unwrap();
     params.macros = [0.6, 0.4, 0.5, 0.2, 0.1, 0.7, 0.8, 0.9];
 
     let all_fx: Vec<FxType> = FxType::ALL
@@ -215,6 +230,7 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
             }
         }
 
+        params.engine_mode = EngineMode::Vintage2007;
         // Release all notes and process release tail
         engine.all_notes_off();
         for _ in 0..128 {

@@ -167,7 +167,7 @@ id = "cleared"
 action = "assert_pixel_diff"
 before_id = "original"
 after_id = "cleared"
-region = { x = 200, y = 482, width = 900, height = 26 }
+region = { x = 200, y = 538, width = 900, height = 26 }
 min_changed_pixels = 100
 
 [[steps]]
@@ -192,7 +192,7 @@ id = "reset"
 action = "assert_pixel_diff"
 before_id = "original"
 after_id = "reset"
-region = { x = 200, y = 482, width = 900, height = 26 }
+region = { x = 200, y = 538, width = 900, height = 26 }
 max_changed_pixels = 0
 
 [[steps]]

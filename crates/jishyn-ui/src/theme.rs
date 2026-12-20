@@ -451,8 +451,9 @@ pub fn load_all_themes() -> Vec<ThemePalette> {
             }
             custom.sort_by_key(|a| a.name.to_lowercase());
             for pal in custom {
-                if let Some(existing) =
-                    themes.iter_mut().find(|t| t.name.eq_ignore_ascii_case(&pal.name))
+                if let Some(existing) = themes
+                    .iter_mut()
+                    .find(|t| t.name.eq_ignore_ascii_case(&pal.name))
                 {
                     *existing = pal;
                 } else {
@@ -484,6 +485,11 @@ pub fn current_palette(cx: &DrawContext) -> ThemePalette {
 #[inline]
 pub fn mod_source_rgb(pal: &ThemePalette, src: ModMatrixSource) -> (u8, u8, u8) {
     match src {
+        ModMatrixSource::Noise
+        | ModMatrixSource::Osc1
+        | ModMatrixSource::Osc2
+        | ModMatrixSource::Osc3
+        | ModMatrixSource::Osc4 => src.color_rgb(),
         ModMatrixSource::Env1
         | ModMatrixSource::Env2
         | ModMatrixSource::Env3

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::ModDestination;
 use jishyn_dsp::{
-    MAX_MODSEQ_STEPS, MODSEQ_ROW_STEPS, ModSeqRowMode, ModSeqRowStart, ModSeqStep,
-    ModSeqStepShape, ModSeqStepSpan, apply_groove_swing_tension, evaluate_step_shape,
+    MAX_MODSEQ_STEPS, MODSEQ_ROW_STEPS, ModSeqRowMode, ModSeqRowStart, ModSeqStep, ModSeqStepShape,
+    ModSeqStepSpan, apply_groove_swing_tension, evaluate_step_shape,
 };
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;

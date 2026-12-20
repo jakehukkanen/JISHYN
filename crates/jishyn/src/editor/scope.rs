@@ -11,13 +11,13 @@ use nih_plug_vizia::vizia::vg;
 use nih_plug_vizia::widgets::RawParamEvent;
 
 pub(crate) use jishyn_ui::scopes::{
-    filter_db_to_raw_y, filter_freq_to_norm, paint_filter_freq_grid, paint_filter_response_curve,
-    paint_scope_bg, paint_scope_border, scope_trace_rgb, MasterMeter,
+    MasterMeter, filter_db_to_raw_y, filter_freq_to_norm, paint_filter_freq_grid,
+    paint_filter_response_curve, paint_scope_bg, paint_scope_border, scope_trace_rgb,
 };
 
+use super::UiData;
 use super::mod_bar::ModUiState;
 use super::theme;
-use super::UiData;
 use crate::{JishynPluginParams, OscPluginParams};
 
 pub(crate) const PREVIEW_PTS: usize = 128;
@@ -80,7 +80,10 @@ pub(crate) fn simulate_osc_cycle(
     let mut prev_osc_out = [0.0_f32; 4];
     let mut fb_lp = [[0.0_f32; 2]; 4];
 
+    // Use one repeatable, shared noise sample per preview point.
+    let mut seed = 12345u32;
     for step in 0..(2 * PREVIEW_PTS) {
+        let noise = jishyn_dsp::oscillator::xorshift32_next(&mut seed) * 2. - 1.;
         let base_p = step as f32 / PREVIEW_PTS as f32;
         for a in 0..4 {
             let s = &snaps[a];
@@ -92,7 +95,9 @@ pub(crate) fn simulate_osc_cycle(
             let modes = [s.warp1_mode, s.warp2_mode];
             let mut cond_mods = [0.0_f32; 2];
             for slot in 0..2 {
-                if let Some(b) = modes[slot].mod_source_osc_index() {
+                if modes[slot].uses_noise() {
+                    cond_mods[slot] = noise;
+                } else if let Some(b) = modes[slot].mod_source_osc_index() {
                     if b < a {
                         fb_lp[a][slot] = 0.0;
                         cond_mods[slot] = osc_out[b];
@@ -176,6 +181,7 @@ impl WavetableScope {
                     osc_preview_signature(&p.oscs[1]),
                     osc_preview_signature(&p.oscs[2]),
                     osc_preview_signature(&p.oscs[3]),
+                    p.noise.enabled.value(),
                 )
             });
             Binding::new(cx, scope_lens, |cx, _| {
@@ -243,9 +249,9 @@ impl View for WavetableScope {
                     C3_HZ * 2.0_f32.powf(st.clamp(-160.0, 160.0) / 12.0)
                 }
                 OscPitchMode::Ratio => {
-                    let r =
-                        (o.ratio.value() + tel.dest_offset(ModDestination::osc_ratio(k)) * 32.0)
-                            .max(0.0);
+                    let r = (o.ratio.value()
+                        + tel.dest_offset(ModDestination::osc_ratio(k)) * 32.0)
+                        .max(0.0);
                     (C3_HZ * r + o.hz_offset.value()).max(0.0)
                 }
             }
@@ -272,16 +278,23 @@ impl View for WavetableScope {
                     .bank
                     .factory_table(jishyn_dsp::FactoryWavetable::BasicShapes),
             };
-            let wt_pos = (o.wt_pos.value() + tel.dest_offset(ModDestination::osc_wt_pos(k)))
-                .clamp(0.0, 1.0);
+            let wt_pos =
+                (o.wt_pos.value() + tel.dest_offset(ModDestination::osc_wt_pos(k))).clamp(0.0, 1.0);
             let phase_offset = ((o.phase.value() / 360.0)
                 + tel.dest_offset(ModDestination::osc_phase(k)))
             .rem_euclid(1.0);
-            let warp1_mode = WarpMode::from(o.warp1_mode.value());
+            let preview_mode = |mode: WarpMode| {
+                if mode.uses_noise() && !self.params.noise.enabled.value() {
+                    WarpMode::None
+                } else {
+                    mode
+                }
+            };
+            let warp1_mode = preview_mode(o.warp1_mode.value().into());
             let warp1_amount = (o.warp1_amount.value()
                 + tel.dest_offset(ModDestination::osc_warp(k)))
             .clamp(0.0, 1.0);
-            let warp2_mode = WarpMode::from(o.warp2_mode.value());
+            let warp2_mode = preview_mode(o.warp2_mode.value().into());
             let warp2_amount = (o.warp2_amount.value()
                 + tel.dest_offset(ModDestination::osc_mod_depth(k)))
             .clamp(0.0, 1.0);
