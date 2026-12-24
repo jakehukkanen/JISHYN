@@ -106,6 +106,18 @@ pub const FX_UNIT_2X2_TOP_PAD: f32 = 10.0;
 pub const FX_UNIT_2X2_BOTTOM_PAD: f32 = 6.0;
 
 // Standalone single-FX plugin shell metrics (built around FX_UNIT_W)
+pub const MBDIST_WINDOW_W: u32 = 720;
+pub const MBDIST_WINDOW_H: u32 = 520;
+pub const MBDIST_SCOPE_H: f32 = 110.0;
+pub const MBDIST_SCOPE_CARD_H: f32 = 2.0 * CARD_PAD + CONTROL_H + SPACE_MD + MBDIST_SCOPE_H;
+pub const MBDIST_BAND_H: f32 = 206.0;
+pub const MBDIST_MASTER_H: f32 = 92.0;
+pub const MBDIST_READOUT_W: f32 = 196.0;
+pub const MBDIST_MODE_W: f32 = 168.0;
+pub const MBDIST_SOLO_W: f32 = 24.0;
+pub const MBDIST_BANK_TITLE_H: f32 = 14.0;
+pub const MBDIST_DIVIDER_W: f32 = 1.0;
+
 pub const HENSHYN_WINDOW_W: u32 = 720;
 pub const HENSHYN_WINDOW_H: u32 = 452;
 pub const HENSHYN_KNOB: f32 = 38.0;
@@ -202,6 +214,24 @@ pub const SHYNKICK_VALUE_W: f32 = 88.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mbdist_workstation_fits_chassis() {
+        assert_eq!((MBDIST_WINDOW_W, MBDIST_WINDOW_H), (720, 520));
+        assert_eq!(
+            STANDALONE_FX_HEADER_H
+                + 2.0 * STANDALONE_FX_PAD
+                + MBDIST_SCOPE_CARD_H
+                + MBDIST_BAND_H
+                + MBDIST_MASTER_H
+                + 2.0 * SPACE_LG,
+            MBDIST_WINDOW_H as f32
+        );
+        assert_eq!(
+            MBDIST_WINDOW_W as f32 - 2.0 * (STANDALONE_FX_PAD + SPACE_MD),
+            3.0 * 228.0
+        );
+    }
 
     #[test]
     fn standalone_fx_window_sizes_match_spec() {

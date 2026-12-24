@@ -31,6 +31,7 @@ else
         "scenarios/henshyn_smoke.toml"
         "scenarios/shynkick_smoke.toml"
         "scenarios/j_phaser_smoke.toml"
+        "scenarios/j_mbdist_smoke.toml"
         "scenarios/j_filter_smoke.toml"
         "scenarios/filter_mix.toml"
         "scenarios/gate_and_routing.toml"

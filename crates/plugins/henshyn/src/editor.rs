@@ -72,6 +72,7 @@ pub fn create(
             params.clone(),
             theme,
             scale,
+            true,
             move |cx| {
                 use HenshynResParam::*;
                 presets::header(cx, header.params.clone());
