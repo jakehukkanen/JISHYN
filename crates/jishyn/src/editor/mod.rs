@@ -1150,6 +1150,7 @@ fn build_jishyn_ui_inner(
         fx_popout: Default::default(),
     }
     .build(cx);
+    jishyn_ui::fx_rack::popout::mount_fx_popout_models(cx);
 
     let bank_for_ui = bank;
     let params_for_ui = params;

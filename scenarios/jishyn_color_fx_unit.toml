@@ -256,6 +256,28 @@ action = "assert_ui_node"
 selector = "text:J-COLOR[0]"
 expect_visible = true
 
+# Reopening the editor while a Color slot is active must not panic on missing ScaleDialog model.
+[[steps]]
+action = "close_gui"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:EDIT[0]"
+expect_visible = true
+
 [[steps]]
 action = "set_param"
 param_id = "250031198" # bus_c_fx_type_1

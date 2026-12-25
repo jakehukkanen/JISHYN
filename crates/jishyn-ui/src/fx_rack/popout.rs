@@ -112,16 +112,24 @@ fn shell<P: FxRackParams>(
     .height(Pixels(size.1 as f32));
 }
 
+/// Registers pop-out models (`ScaleDialog`) before FX rack lanes are built so editors opened
+/// with a pre-populated `Color` slot can bind `ScaleDialog::user` immediately without panicking.
+pub fn mount_fx_popout_models(cx: &mut Context) {
+    if cx.data::<ScaleDialog>().is_none() {
+        ScaleDialog {
+            user: Arc::new(color_scales::load()),
+            ..Default::default()
+        }
+        .build(cx);
+    }
+}
+
 pub fn build_fx_popout_overlay<P: FxRackParams>(
     cx: &mut Context,
     host: Arc<dyn FxRackHost<Params = P>>,
     gui: Arc<dyn GuiContext>,
 ) {
-    ScaleDialog {
-        user: Arc::new(color_scales::load()),
-        ..Default::default()
-    }
-    .build(cx);
+    mount_fx_popout_models(cx);
     Binding::new(cx, P::fx_popout_lens(), move |cx, state| {
         let Some(target) = state.get(cx).0 else {
             return;

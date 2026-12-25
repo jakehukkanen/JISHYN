@@ -499,6 +499,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 snapped: false,
             }
             .build(cx);
+            jishyn_ui::fx_rack::popout::mount_fx_popout_models(cx);
             Binding::new(
                 cx,
                 Ui::library.map(|l| l.dialog_rev.load(Ordering::Acquire)),
