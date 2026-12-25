@@ -9,9 +9,9 @@ impl ParametricEqUnitParams for JEqParams {
     fn lens() -> impl Lens<Target = Arc<Self>> + Clone {
         StandaloneFxUiData::<Self>::params
     }
-    fn band(&self, i: usize) -> EqBandControls<'_> {
+    fn band(&self, i: usize) -> Option<EqBandControls<'_>> {
         let b = &self.bands[i];
-        EqBandControls {
+        Some(EqBandControls {
             used: &b.used,
             enabled: &b.enabled,
             solo: &b.solo,
@@ -19,16 +19,16 @@ impl ParametricEqUnitParams for JEqParams {
             slope: &b.slope,
             placement: &b.placement,
             values: [&b.freq, &b.gain, &b.q],
-        }
+        })
     }
-    fn global(&self) -> EqGlobalControls<'_> {
-        EqGlobalControls {
+    fn global(&self) -> Option<EqGlobalControls<'_>> {
+        Some(EqGlobalControls {
             enabled: &self.enabled,
             phase: &self.phase_mode,
             range: &self.range,
             tilt: &self.tilt,
             values: [&self.scale, &self.out_gain, &self.mix],
-        }
+        })
     }
 }
 

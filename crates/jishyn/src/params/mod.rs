@@ -25,17 +25,20 @@ pub use mod_params::*;
 pub use osc::*;
 
 /// Lock-free `ArcSwap<T>` wrapper persisted by `nih-plug` via JSON (`#[persist = "..."]`).
-pub struct PersistedArcSwap<T>(pub Arc<ArcSwap<T>>);
+pub struct PersistedArcSwap<T>(pub Arc<ArcSwap<T>>, Arc<Mutex<Vec<Arc<T>>>>);
 
 impl<T> Clone for PersistedArcSwap<T> {
     fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
+        Self(Arc::clone(&self.0), self.1.clone())
     }
 }
 
 impl<T: Default> Default for PersistedArcSwap<T> {
     fn default() -> Self {
-        Self(Arc::new(ArcSwap::from_pointee(T::default())))
+        Self(
+            Arc::new(ArcSwap::from_pointee(T::default())),
+            Default::default(),
+        )
     }
 }
 
@@ -53,7 +56,11 @@ impl<T: Copy> PersistedArcSwap<T> {
 
     #[inline]
     pub fn store_value(&self, val: T) {
-        self.0.store(Arc::new(val));
+        // Retain snapshots still borrowed by an audio callback. Only writers reclaim them.
+        let previous = self.0.swap(Arc::new(val));
+        let mut retired = self.1.lock().unwrap();
+        retired.push(previous);
+        retired.retain(|snapshot| Arc::strong_count(snapshot) > 1);
     }
 }
 
@@ -62,7 +69,7 @@ where
     T: Copy + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     fn set(&self, new_value: T) {
-        self.0.store(Arc::new(new_value));
+        self.store_value(new_value);
     }
 
     fn map<F, R>(&self, f: F) -> R
@@ -195,6 +202,8 @@ pub struct JishynPluginParams {
     #[persist = "modseq_steps"]
     pub modseq_steps: PersistedArcSwap<ModSeqStepBank>,
 
+    #[persist = "fx_eq_bank"]
+    pub fx_eq_bank: PersistedArcSwap<jishyn_dsp::FxEqBank>,
     #[persist = "fx_rack_order"]
     pub fx_rack_order: PersistedArcSwap<FxRackOrder>,
 
@@ -432,12 +441,14 @@ impl Default for JishynPluginParams {
                 String::new(),
             ])),
             fx_conv_ir_paths: Arc::new(Mutex::new(BTreeMap::new())),
+            fx_eq_bank: Default::default(),
             mod_matrix: PersistedArcSwap::default(),
             modseq_steps: PersistedArcSwap::default(),
             fx_collapsed_mask: PersistedArcSwap::default(),
-            fx_rack_order: PersistedArcSwap(Arc::new(ArcSwap::from_pointee(
-                FxRackOrder::empty_explicit(),
-            ))),
+            fx_rack_order: PersistedArcSwap(
+                Arc::new(ArcSwap::from_pointee(FxRackOrder::empty_explicit())),
+                Default::default(),
+            ),
             master_volume_db: FloatParam::new(
                 "Master Vol",
                 0.0,

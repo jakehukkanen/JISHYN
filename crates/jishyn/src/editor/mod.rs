@@ -792,7 +792,7 @@ impl Model for UiData {
                 self.fx_popout.0 = Some(jishyn_ui::fx_rack::popout::FxPopoutTarget {
                     bus: *bus,
                     slot: *slot,
-                    fx_type: jishyn_dsp::FxType::Color,
+                    fx_type: self.params.fx_bus_slots(*bus)[*slot].fx_type.value().into(),
                 });
                 meta.consume();
             }

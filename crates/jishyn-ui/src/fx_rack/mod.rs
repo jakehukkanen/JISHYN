@@ -89,6 +89,8 @@ pub trait FxRackParams: Sized + Send + Sync + 'static {
     fn fx_conv_ir_paths(&self) -> &Mutex<BTreeMap<String, String>>;
     fn scope_rate(&self) -> f32;
     fn reconciled_fx_rack_order(&self) -> FxRackOrder;
+    fn fx_eq_bank(&self) -> Arc<jishyn_dsp::FxEqBank>;
+    fn store_fx_eq_slot(&self, bus: usize, slot: usize, config: jishyn_dsp::EqSlotConfig);
     fn store_order(&self, order: FxRackOrder);
     fn matrix(&self) -> Option<ModMatrixState> {
         None
@@ -118,6 +120,9 @@ pub trait FxRackHost: Send + Sync + 'static {
     fn fx_swap_queue(&self) -> &FxEngineSwapQueue;
     fn conv_bank(&self) -> &ConvolutionBank;
     fn telemetry(&self) -> &ModUiTelemetry;
+    fn eq_telemetry(&self, bus: usize, slot: usize) -> &jishyn_dsp::EqTelemetry {
+        self.telemetry().eq_telemetry(bus, slot)
+    }
     fn color_telemetry(&self, bus: usize, slot: usize) -> &jishyn_dsp::ColorTelemetry {
         self.telemetry().color_telemetry(bus, slot)
     }

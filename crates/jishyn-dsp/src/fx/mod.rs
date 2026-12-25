@@ -122,6 +122,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 
 /// Lazy single 30-slot serial FX Bus (`Bus A`, `Bus B`, or `Bus C`).
 struct FxBusState {
+    eq: Box<[crate::EqSlotConfig; NUM_FX_SLOTS]>,
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
     last_stack_count: [u8; NUM_FX_SLOTS],
@@ -137,6 +138,7 @@ impl FxBusState {
             .into_boxed_slice();
         Self {
             bus_idx,
+            eq: Box::new([Default::default(); NUM_FX_SLOTS]),
             stages,
             last_stack_count: [0; NUM_FX_SLOTS],
             scope_accum: [FxScopeAccum::new(sr); NUM_FX_SLOTS],
@@ -332,6 +334,18 @@ impl FxBusState {
                             } else {
                                 None
                             },
+                            &self.eq[slot_idx],
+                            &mod_offsets[ModDestination::fx_bus_slot_param(
+                                self.bus_idx,
+                                slot_idx,
+                                0,
+                            )
+                            .index()..],
+                            telemetry
+                                .filter(|_| {
+                                    slot.fx_type == FxType::ParametricEq && index + 1 == stack_count
+                                })
+                                .map(|tel| tel.eq_telemetry(self.bus_idx, slot_idx)),
                         );
                         l = nl;
                         r = nr;
@@ -642,6 +656,26 @@ pub struct FxRackState {
 }
 
 impl FxRackState {
+    pub fn latency_samples(&self, rack: &FxRackParams) -> u32 {
+        rack.total_latency_samples(self.sample_rate)
+    }
+
+    /// Snapshot only active EQs once per block. The latency path sees the same phase as the engine.
+    pub fn load_eq_bank(
+        &mut self,
+        bank: &crate::FxEqBank,
+        buses: [&mut FxBusParams; NUM_FX_BUSES],
+    ) {
+        for (bus, params) in buses.into_iter().enumerate() {
+            for (slot, p) in params.slots.iter_mut().enumerate() {
+                if p.fx_type == FxType::ParametricEq {
+                    let config = bank.slot(bus, slot);
+                    self.buses[bus].eq[slot] = *config;
+                    p.eq_phase = config.phase_mode;
+                }
+            }
+        }
+    }
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(1_000.0);
         let total_slots = NUM_FX_BUSES * NUM_FX_SLOTS;
@@ -754,6 +788,9 @@ impl FxRackState {
                         && let Some(tel) = telemetry
                     {
                         tel.fx_scope(b, s).clear();
+                        if prev_ty == FxType::ParametricEq {
+                            tel.eq_telemetry(b, s).clear();
+                        }
                         if prev_ty == FxType::Color {
                             tel.color_telemetry(b, s).clear();
                         }
@@ -1093,4 +1130,71 @@ fn fx_rack_color_slot_remaps_and_follows_synth_midi_live_and_latch() {
     rack.buses[0].slots[0].fx_type = FxType::Off;
     tick(&mut state, &rack, 0., &offsets);
     assert_eq!(meters.peak_out.load(Relaxed), 0);
+}
+
+#[test]
+fn parametric_eq_modulates_all_controls_and_aligns_linear_phase() {
+    let mut rack = FxRackParams::default();
+    let ty = FxType::ParametricEq;
+    rack.buses[0].slots[0] = FxSlotParams {
+        fx_type: ty,
+        enabled: true,
+        params: FxSlotParams::default_params_for_type(ty),
+        ..Default::default()
+    };
+    let mut bank = crate::FxEqBank::default();
+    let mut c = crate::EqSlotConfig::default();
+    c.bands[15] = crate::EqBandParams {
+        used: true,
+        gain_db: 12.,
+        ..Default::default()
+    };
+    bank.set(0, 0, c);
+    let mut state = FxRackState::new(48000.);
+    state.load_eq_bank(&bank, rack.buses.each_mut());
+    state.prepare_for_params(&rack);
+    let meters = ModUiTelemetry::new();
+    assert_eq!(rack.total_latency_samples(48000.), 0);
+    let mut render = |i, amount| {
+        state.reset();
+        let mut offsets = [0.; NUM_MOD_DESTS];
+        offsets[ModDestination::fx_bus_slot_param(0, 0, i).index()] = amount;
+        std::array::from_fn::<_, 512, _>(|t| {
+            let x = if t == 0 { 0.25 } else { 0. };
+            let (l, r) = state.process_buses_sample(
+                (x, x),
+                (0., 0.),
+                (0., 0.),
+                &rack,
+                &offsets,
+                120.,
+                Some(&meters),
+            );
+            assert!(l.is_finite() && r.is_finite());
+            l
+        })
+    };
+    let base = render(0, 0.);
+    for (i, n) in [
+        (0, -0.25),
+        (1, 0.2),
+        (2, -1.),
+        (48, 0.2),
+        (49, -0.2),
+        (50, 0.35),
+    ] {
+        let out = render(i, n);
+        assert!(
+            out.iter().zip(base).any(|(x, y)| (x - y).abs() > 0.001),
+            "control {i}"
+        );
+    }
+    c.phase_mode = crate::EqPhaseMode::LinearPhase;
+    bank.set(0, 0, c);
+    state.load_eq_bank(&bank, rack.buses.each_mut());
+    assert_eq!(state.latency_samples(&rack), 2048);
+    rack.buses[0].slots[0].stack = 2;
+    assert_eq!(rack.total_latency_samples(48000.), 4096);
+    rack.buses[0].slots[0].enabled = false;
+    assert_eq!(rack.total_latency_samples(48000.), 0);
 }

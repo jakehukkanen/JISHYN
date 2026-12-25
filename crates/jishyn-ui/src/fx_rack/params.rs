@@ -187,6 +187,8 @@ pub enum FxTypeParam {
     TalkWah,
     #[name = "Color"]
     Color,
+    #[name = "Parametric EQ"]
+    ParametricEq,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -211,6 +213,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::Convolution => Self::Convolution,
             jishyn_dsp::FxType::TalkWah => Self::TalkWah,
             jishyn_dsp::FxType::Color => Self::Color,
+            jishyn_dsp::FxType::ParametricEq => Self::ParametricEq,
         }
     }
 }
@@ -237,6 +240,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::Convolution => Self::Convolution,
             FxTypeParam::TalkWah => Self::TalkWah,
             FxTypeParam::Color => Self::Color,
+            FxTypeParam::ParametricEq => Self::ParametricEq,
         }
     }
 }
@@ -637,6 +641,7 @@ impl FxSlotPluginParams {
             distortion_mode: self.distortion_mode.value().into(),
             chorus_sync: self.chorus_sync.value(),
             talk_wah_bright: self.talk_wah_bright.value(),
+            eq_phase: jishyn_dsp::EqPhaseMode::ZeroLatency,
             color_mode: self.color_mode.value().into(),
             color_resolution: self.color_res.value().into(),
             color_midi_mode: self.color_midi.value().into(),
@@ -672,21 +677,21 @@ mod tests {
         assert_all_params_text_roundtrip(&FxBusPluginParams::new_bus_b());
         assert_all_params_text_roundtrip(&FxBusPluginParams::new_bus_c());
     }
-}
 
-#[test]
-fn color_slot_maps_defaults_and_masks() {
-    let mut p = FxSlotPluginParams::new_slot(0);
-    p.fx_type = EnumParam::new("Type", FxTypeParam::Color);
-    assert_eq!(p.fx_type.value() as usize, 18);
-    let slot = p.to_dsp();
-    assert_eq!(slot.color_resolution, jishyn_dsp::ColorResolution::High);
-    assert_eq!(slot.color_active_mask, 1453);
-    assert_eq!(slot.color_suppress_mask, 0);
-    assert_eq!(slot.color_out_gain, 1.);
-    assert_eq!(p.param_at(12).value(), 0.5);
-    assert!(slot.color_gate_mute && !slot.color_formant_snap);
-    let notes = jishyn_dsp::notes_from_masks(3, 2);
-    use jishyn_dsp::PitchClassState::*;
-    assert_eq!(&notes[..3], &[Active, Suppress, Remap]);
+    #[test]
+    fn color_slot_maps_defaults_and_masks() {
+        let mut p = FxSlotPluginParams::new_slot(0);
+        p.fx_type = EnumParam::new("Type", FxTypeParam::Color);
+        assert_eq!(p.fx_type.value() as usize, 18);
+        let slot = p.to_dsp();
+        assert_eq!(slot.color_resolution, jishyn_dsp::ColorResolution::High);
+        assert_eq!(slot.color_active_mask, 1453);
+        assert_eq!(slot.color_suppress_mask, 0);
+        assert_eq!(slot.color_out_gain, 1.);
+        assert_eq!(p.param_at(12).value(), 0.5);
+        assert!(slot.color_gate_mute && !slot.color_formant_snap);
+        let notes = jishyn_dsp::notes_from_masks(3, 2);
+        use jishyn_dsp::PitchClassState::*;
+        assert_eq!(&notes[..3], &[Active, Suppress, Remap]);
+    }
 }

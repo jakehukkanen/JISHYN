@@ -275,6 +275,10 @@ impl SynthEngine {
         self.fx_rack.swap_queue()
     }
 
+    pub fn load_eq_bank(&mut self, bank: &crate::FxEqBank, p: &mut SynthParams) {
+        self.fx_rack
+            .load_eq_bank(bank, [&mut p.fx_bus_a, &mut p.fx_bus_b, &mut p.fx_bus_c]);
+    }
     pub fn convolution_bank(&self) -> Arc<ConvolutionBank> {
         self.fx_rack.convolution_bank()
     }

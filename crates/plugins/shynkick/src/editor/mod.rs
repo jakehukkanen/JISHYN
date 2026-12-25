@@ -285,7 +285,10 @@ impl Model for Ui {
                     self.fx_popout.0 = Some(jishyn_ui::fx_rack::popout::FxPopoutTarget {
                         bus,
                         slot,
-                        fx_type: jishyn_dsp::FxType::Color,
+                        fx_type: self.params.routing.rack_order()[bus].slots[slot]
+                            .fx_type
+                            .value()
+                            .into(),
                     });
                     meta.consume();
                     return;

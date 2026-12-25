@@ -62,6 +62,16 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
     g_unit: Arc<dyn GuiContext>,
     m_unit: Arc<dyn FxRackHost<Params = P>>,
 ) {
+    if fx_type == FxType::ParametricEq {
+        VStack::new(cx, |cx| {
+            let panel = eq_panel(cx, m_unit, g_unit, bus_idx, slot_idx, 0);
+            crate::fx_units::parametric_eq::build_parametric_eq_fx_unit_body(
+                cx, &panel, bus_idx, slot_idx,
+            );
+        })
+        .height(Auto);
+        return;
+    }
     if fx_type == FxType::Color {
         let panel = color_panel(m_unit, g_unit, bus_idx, slot_idx, 0);
         crate::fx_units::build_color_fx_unit_body(cx, &panel, bus_idx, slot_idx);
@@ -903,5 +913,118 @@ impl<P: FxRackParams> ColorUnitParams<P> for ColorSlot {
     }
     fn save_scale(self, cx: &mut EventContext, notes: Notes) {
         cx.emit(super::popout::SaveScale::Open(notes));
+    }
+}
+
+use crate::fx_units::parametric_eq::{
+    ParametricEqMeterSource, ParametricEqPanel, ParametricEqUnitParams,
+};
+use jishyn_dsp::{EqBandParams, EqPhaseMode, EqProcessParams, EqTelemetry, apply_eq_mod_offsets};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+pub(super) struct RackParametricEqAdapter<P: FxRackParams> {
+    host: Arc<dyn FxRackHost<Params = P>>,
+    params: Arc<P>,
+    bus: usize,
+    slot: usize,
+    tag: u8,
+    tilt: AtomicUsize,
+    range: AtomicUsize,
+}
+#[derive(Lens)]
+struct RackEqModel<P: FxRackParams> {
+    adapter: Arc<RackParametricEqAdapter<P>>,
+}
+impl<P: FxRackParams> Model for RackEqModel<P> {}
+pub(super) fn eq_panel<P: FxRackParams>(
+    cx: &mut Context,
+    host: Arc<dyn FxRackHost<Params = P>>,
+    gui: Arc<dyn GuiContext>,
+    bus: usize,
+    slot: usize,
+    tag: u8,
+) -> Arc<ParametricEqPanel<RackParametricEqAdapter<P>>> {
+    let adapter = Arc::new(RackParametricEqAdapter {
+        params: host.params(),
+        host,
+        bus,
+        slot,
+        tag,
+        tilt: AtomicUsize::new(2),
+        range: AtomicUsize::new(2),
+    });
+    RackEqModel {
+        adapter: adapter.clone(),
+    }
+    .build(cx);
+    ParametricEqPanel::new(cx, adapter.clone(), gui, adapter)
+}
+impl<P: FxRackParams> ParametricEqMeterSource for RackParametricEqAdapter<P> {
+    fn meters(&self) -> &EqTelemetry {
+        self.host.eq_telemetry(self.bus, self.slot)
+    }
+}
+impl<P: FxRackParams> ParametricEqUnitParams for RackParametricEqAdapter<P> {
+    fn lens() -> impl Lens<Target = Arc<Self>> + Clone {
+        RackEqModel::<P>::adapter
+    }
+    fn globals(&self) -> [&FloatParam; 3] {
+        let s = &self.params.fx_bus_slots(self.bus)[self.slot];
+        [&s.p1, &s.p2, &s.p3]
+    }
+    fn band_state(&self, i: usize) -> EqBandParams {
+        self.params.fx_eq_bank().slot(self.bus, self.slot).bands[i]
+    }
+    fn write_band(&self, i: usize, b: EqBandParams) {
+        let mut c = *self.params.fx_eq_bank().slot(self.bus, self.slot);
+        c.bands[i] = b;
+        self.params.store_fx_eq_slot(self.bus, self.slot, c);
+    }
+    fn phase(&self) -> EqPhaseMode {
+        self.params
+            .fx_eq_bank()
+            .slot(self.bus, self.slot)
+            .phase_mode
+    }
+    fn write_phase(&self, phase: EqPhaseMode) {
+        let mut c = *self.params.fx_eq_bank().slot(self.bus, self.slot);
+        c.phase_mode = phase;
+        self.params.store_fx_eq_slot(self.bus, self.slot, c);
+    }
+    fn display(&self) -> (usize, usize) {
+        (self.tilt.load(Relaxed), self.range.load(Relaxed))
+    }
+    fn set_display(&self, tilt: bool, index: usize) {
+        if tilt { &self.tilt } else { &self.range }.store(index, Relaxed)
+    }
+    fn mod_target(
+        &self,
+        band: Option<usize>,
+        k: usize,
+    ) -> Option<(ModDestination, super::ModHook, u8)> {
+        Some((
+            ModDestination::fx_bus_slot_param(
+                self.bus,
+                self.slot,
+                band.map_or(k, |i| 3 + i * 3 + k),
+            ),
+            self.host.active_mod_hook()?,
+            self.tag,
+        ))
+    }
+    fn snapshot(&self) -> EqProcessParams {
+        let mut p = apply_eq_mod_offsets(
+            self.params.fx_eq_bank().slot(self.bus, self.slot),
+            self.globals().map(|v| v.value()),
+            |i| {
+                self.host
+                    .telemetry()
+                    .dest_offset(ModDestination::fx_bus_slot_param(self.bus, self.slot, i))
+            },
+        );
+        p.enabled = self.params.fx_bus_slots(self.bus)[self.slot]
+            .enabled
+            .value();
+        p
     }
 }

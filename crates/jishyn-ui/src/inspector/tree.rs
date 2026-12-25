@@ -222,7 +222,9 @@ pub fn dump_vizia_tree(
                 }
 
                 if let Some(knob) = c.get_view::<RotaryKnob>() {
-                    let pid = param_ids.get(&knob.inspector_param_ptr()).cloned();
+                    let pid = knob
+                        .inspector_param_ptr()
+                        .and_then(|ptr| param_ids.get(&ptr).cloned());
                     let en = knob.inspector_enabled() && !disabled;
                     let op = if en { 1.0 } else { 0.38 };
                     return (

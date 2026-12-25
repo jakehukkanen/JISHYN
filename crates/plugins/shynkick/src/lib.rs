@@ -27,6 +27,7 @@ pub struct ShynkickPlugin {
     params: Arc<ShynkickParams>,
     engine: ShynkickEngine,
     rack: FxRackState,
+    telemetry: Arc<jishyn_dsp::mod_matrix::ModUiTelemetry>,
     fx: Box<FxRackParams>,
     pdc: PdcDebouncer,
     rate: f32,
@@ -57,6 +58,7 @@ impl ShynkickPlugin {
             params,
             engine: Default::default(),
             rack: FxRackState::new(44100.),
+            telemetry: Default::default(),
             fx: Box::default(),
             pdc: Default::default(),
             rate: 44100.,
@@ -101,7 +103,11 @@ impl ShynkickPlugin {
             }
         }
         self.fx.order.reconcile_with_active_mask(masks);
-        (self.fx.total_latency_samples(self.rate), active)
+        self.rack.load_eq_bank(
+            &self.params.fx_eq_bank.current.load(),
+            self.fx.buses.each_mut(),
+        );
+        (self.rack.latency_samples(&self.fx), active)
     }
 
     fn latency(&self, rack: u32) -> u32 {
@@ -133,7 +139,7 @@ impl ShynkickPlugin {
             &self.fx,
             &[0.; NUM_MOD_DESTS],
             tempo,
-            None,
+            Some(&self.telemetry),
         );
         let [dl, dr] = self.align_direct(direct, delay);
         [(l + dl) * self.gain, (r + dr) * self.gain]

@@ -1026,7 +1026,7 @@ mod tests {
         use jishyn_dsp::{ModDestination, NUM_VOICE_MOD_DESTS};
 
         assert_eq!(NUM_VOICE_MOD_DESTS, 112);
-        assert_eq!(jishyn_dsp::NUM_MOD_DESTS, 1552);
+        assert_eq!(jishyn_dsp::NUM_MOD_DESTS, 4702);
         assert_eq!(ModDestination::GlobalCoarse.index(), 111);
         assert_eq!(ModDestination::GlobalCoarse.name(), "GLOBAL COARSE");
         assert_eq!(

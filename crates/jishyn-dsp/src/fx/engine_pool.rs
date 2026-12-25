@@ -44,6 +44,7 @@ pub enum ActiveFxEngine {
     FreqShifter(Box<FreqShifterStereo>),
     TalkWah(Box<TalkWahStereo>),
     Color(Box<crate::ColorStereo>),
+    ParametricEq(Box<crate::ParametricEqStereo>),
     Convolution(Box<ConvolutionStereo>),
 }
 
@@ -70,6 +71,9 @@ impl ActiveFxEngine {
             FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
             FxType::TalkWah => Self::TalkWah(Box::new(TalkWahStereo::new(sr))),
             FxType::Color => Self::Color(Box::new(crate::ColorStereo::new(sr))),
+            FxType::ParametricEq => {
+                Self::ParametricEq(Box::new(crate::ParametricEqStereo::new(sr)))
+            }
             FxType::Convolution => Self::Convolution(Box::new(ConvolutionStereo::new(sr))),
         }
     }
@@ -95,6 +99,7 @@ impl ActiveFxEngine {
             Self::FreqShifter(_) => FxType::FreqShifter,
             Self::TalkWah(_) => FxType::TalkWah,
             Self::Color(_) => FxType::Color,
+            Self::ParametricEq(_) => FxType::ParametricEq,
             Self::Convolution(_) => FxType::Convolution,
         }
     }
@@ -125,6 +130,7 @@ impl ActiveFxEngine {
             Self::FreqShifter(e) => e.set_sample_rate(sr),
             Self::TalkWah(e) => e.set_sample_rate(sr),
             Self::Color(e) => e.set_sample_rate(sr),
+            Self::ParametricEq(e) => e.set_sample_rate(sr),
             Self::Convolution(e) => e.set_sample_rate(sr),
         }
     }
@@ -149,6 +155,7 @@ impl ActiveFxEngine {
             Self::FreqShifter(e) => e.reset(),
             Self::TalkWah(e) => e.reset(),
             Self::Color(e) => e.reset(),
+            Self::ParametricEq(e) => e.reset(),
             Self::Convolution(e) => e.reset(),
         }
     }
@@ -170,9 +177,31 @@ impl ActiveFxEngine {
         color_out_offset: f32,
         midi: (u16, u16),
         meters: Option<&crate::ColorTelemetry>,
+        eq_config: &crate::EqSlotConfig,
+        eq_offsets: &[f32],
+        eq_meters: Option<&crate::EqTelemetry>,
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
+            Self::ParametricEq(e) => {
+                let params = crate::apply_eq_mod_offsets(
+                    eq_config,
+                    [slot.params[0], slot.params[1], slot.params[2]],
+                    |i| eq_offsets[i],
+                );
+                let (mut l, mut r) = (in_l, in_r);
+                e.process_optional(
+                    std::slice::from_mut(&mut l),
+                    std::slice::from_mut(&mut r),
+                    &params,
+                    eq_meters,
+                );
+                if let Some(m) = eq_meters {
+                    m.reported_latency
+                        .store(e.latency_samples(), std::sync::atomic::Ordering::Relaxed);
+                }
+                (l, r, 0.)
+            }
             Self::Color(e) => {
                 let out_gain = if color_out_offset == 0. {
                     slot.color_out_gain

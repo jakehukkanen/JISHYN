@@ -572,3 +572,48 @@ fn parametric_eq_no_allocation_or_drop() {
         }
     });
 }
+
+#[test]
+fn rack_eq_provision_modulate_and_retire_without_allocation() {
+    use jishyn_dsp::{
+        EqPhaseMode, EqSlotConfig, FxEqBank, FxRackParams, FxRackState,
+        mod_matrix::{ModDestination, ModUiTelemetry, NUM_MOD_DESTS},
+    };
+    let mut rack = FxRackParams::default();
+    let mut state = FxRackState::new(48000.);
+    let tel = ModUiTelemetry::default();
+    let mut bank = FxEqBank::default();
+    let mut config = EqSlotConfig::default();
+    config.bands[15].used = true;
+    let mut offsets = [0.; NUM_MOD_DESTS];
+    offsets[ModDestination::fx_bus_slot_param(0, 0, 49).index()] = 0.1;
+    let queue = state.swap_queue();
+    for ty in [FxType::ParametricEq, FxType::Off] {
+        queue.provision_slot(0, 0, ty, 1);
+        rack.buses[0].slots[0] = FxSlotParams {
+            fx_type: ty,
+            enabled: true,
+            params: FxSlotParams::default_params_for_type(ty),
+            ..Default::default()
+        };
+        assert_no_alloc(|| {
+            for phase in [EqPhaseMode::ZeroLatency, EqPhaseMode::LinearPhase] {
+                config.phase_mode = phase;
+                bank.set(0, 0, config);
+                state.load_eq_bank(&bank, rack.buses.each_mut());
+                for _ in 0..4096 {
+                    let out = state.process_buses_sample(
+                        (0.2, 0.2),
+                        (0., 0.),
+                        (0., 0.),
+                        &rack,
+                        &offsets,
+                        120.,
+                        Some(&tel),
+                    );
+                    assert!(out.0.is_finite() && out.1.is_finite());
+                }
+            }
+        });
+    }
+}

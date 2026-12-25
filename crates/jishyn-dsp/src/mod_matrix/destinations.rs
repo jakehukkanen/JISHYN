@@ -10,13 +10,13 @@ pub const NUM_ACTIVE_SOURCES: usize = 34;
 
 pub const FX_MOD_BUSES: usize = 3;
 pub const FX_MOD_SLOTS_PER_BUS: usize = 30;
-pub const FX_MOD_PARAMS_PER_SLOT: usize = 16;
+pub const FX_MOD_PARAMS_PER_SLOT: usize = 51;
 
 /// Non-FX-slot destinations (`Osc`, `Noise`, `Filter`, `Insert`, `Routing`, `Glide`, `ModSeqRate`, `ModSeqRow`, `Sub`, `Bus Level/Pan`, `OscCoarse`, `OscUni*`, `GlobalCoarse`).
 pub const NUM_VOICE_MOD_DESTS: usize = 112;
-/// FX-slot parameter destinations (`3 buses × 30 slots × 16 params = 1,440`).
+/// FX-slot parameter destinations (`3 buses × 30 slots × 51 params = 4,590`).
 pub const NUM_FX_MOD_DESTS: usize = FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS * FX_MOD_PARAMS_PER_SLOT;
-/// Total modulatable destinations (`112 + 1,440 = 1,552`).
+/// Total modulatable destinations (`112 + 4,590 = 4,702`).
 pub const NUM_MOD_DESTS: usize = NUM_VOICE_MOD_DESTS + NUM_FX_MOD_DESTS;
 
 /// Modulation sources assignable in any matrix slot.
@@ -324,7 +324,7 @@ impl ModMatrixSource {
 }
 
 /// All modulatable continuous & pitch destinations across `JISHYN`, including all
-/// `3 × 30 × 16 = 1,440` Master FX Unit parameters via `FxSlotParam`.
+/// `3 × 30 × 51 = 4,590` Master FX Unit parameters via `FxSlotParam`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModDestination {
     #[default]
@@ -1206,7 +1206,7 @@ impl ModDestination {
         }
     }
 
-    /// Returns destination for `bus` (`0..3`), `slot` (`0..30`), and `param` (`0..16`).
+    /// Returns destination for `bus` (`0..3`), `slot` (`0..30`), and `param` (`0..51`).
     #[inline]
     pub const fn fx_bus_slot_param(bus: usize, slot: usize, param: usize) -> Self {
         let b = if bus < FX_MOD_BUSES {
@@ -1281,7 +1281,7 @@ impl ModDestination {
             return Some(BASE_MOD_DESTINATIONS[idx]);
         }
         // Accept legacy & extended FX names:
-        // "Fx1P1".."Fx30P16", "BusAFx1P1".."BusAFx30P16", "BusBFx...", "BusCFx..."
+        // "Fx1P1".."Fx30P51", "BusAFx1P1".."BusAFx30P51", "BusBFx...", "BusCFx..."
         let (bus, rest) = if let Some(r) = s.strip_prefix("Fx") {
             (0usize, r)
         } else if let Some(r) = s.strip_prefix("BusAFx") {

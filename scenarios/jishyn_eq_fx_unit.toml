@@ -1,0 +1,290 @@
+name = "jishyn_eq_fx_unit"
+description = "Parametric EQ FX Unit, workstation, drawer and modulation in JISHYN."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 160
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FILTER / EQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Parametric EQ[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p1_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p2_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p3_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:0 BANDS[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PARAMETRIC EQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:+ ADD[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:BANDS[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:DELETE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p4"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p5"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p6"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+# MODSEQ 1 in the workstation dock to band 1 frequency.
+[[steps]]
+action = "mouse_drag"
+x1 = 403
+y1 = 735
+x2 = 1014
+y2 = 282
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p4"
+expect_text_contains = "modseq1"
+
+# ENV 1 in the workstation dock to band 1 gain.
+[[steps]]
+action = "mouse_drag"
+x1 = 403
+y1 = 758
+x2 = 1087
+y2 = 282
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p5"
+expect_text_contains = "env1"
+
+# MACRO 1 in the workstation dock to band 1 Q.
+[[steps]]
+action = "mouse_drag"
+x1 = 403
+y1 = 780
+x2 = 1159
+y2 = 282
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mod_dst:fx_b3_s1_p6"
+expect_text_contains = "macro1"
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:BANDS[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "key_press"
+key = "escape"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:1 BAND[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+
+# Double-click the 80 px graph to reopen the same slot.
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 190
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 190
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PARAMETRIC EQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LIN PHASE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 500.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PDC 2048 smp[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

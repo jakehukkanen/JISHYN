@@ -1552,3 +1552,60 @@ fn limiter_punch_defaults_follow_patch_version_on_all_buses() {
         assert_eq!(rec.written_norm(&params, "fx_p8_3"), 0.75);
     }
 }
+
+#[test]
+fn eq_patch_preserves_band_config_and_modulation_and_legacy_type_indices() {
+    use jishyn_dsp::{EqPhaseMode, EqSlotConfig, FxEqBank, FxType};
+    let mut p = JishynPluginParams::default();
+    p.fx_slots[0].fx_type = nih_plug::prelude::EnumParam::new("Type", FxType::ParametricEq.into());
+    let mut bank = FxEqBank::default();
+    let mut c = EqSlotConfig {
+        phase_mode: EqPhaseMode::LinearPhase,
+        ..Default::default()
+    };
+    c.bands[15].used = true;
+    c.bands[15].freq_hz = 1750.;
+    c.bands[15].gain_db = 4.5;
+    bank.set(0, 0, c);
+    p.fx_eq_bank.store_value(bank);
+    let mut matrix = p.mod_matrix.snapshot();
+    for (i, slot) in matrix.slots.iter_mut().take(3).enumerate() {
+        slot.source = ModMatrixSource::ModSeq1;
+        slot.destination = ModDestination::fx_bus_slot_param(0, 0, 48 + i);
+        slot.enabled = true;
+        slot.depth = 0.25;
+    }
+    p.mod_matrix.store_value(matrix);
+    let patch = JishynPatch::capture("EQ", &Arc::new(p));
+    assert_eq!(patch.version, 17);
+    assert_eq!(patch.fx_eq_configs.len(), 1);
+    let decoded: JishynPatch =
+        serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
+    let p = Arc::new(JishynPluginParams::default());
+    let rec = Arc::new(RecordingGuiContext::default());
+    let gui: Arc<dyn GuiContext> = rec.clone();
+    let wt = Arc::new(WavetableBank::new());
+    decoded.apply(&p, &gui, &wt);
+    assert_eq!(rec.written_label(&p, "fx_type_1"), "Parametric EQ");
+    assert_eq!(p.fx_eq_bank.snapshot(), bank);
+    for (i, expected) in matrix.slots.iter().take(3).enumerate() {
+        assert_eq!(
+            p.mod_matrix.load().slots[i].destination,
+            expected.destination
+        );
+    }
+    for (version, n, label) in [
+        (1, 7. / 9., "Filter"),
+        (1, 1., "Dispersion"),
+        (15, 1., "Color"),
+        (16, 17. / 18., "Talk-Wah"),
+    ] {
+        let mut old = JishynPatch::default();
+        old.version = version;
+        old.params.insert("fx_diop_s_1".into(), 0.);
+        old.params.insert("fx_type_1".into(), n);
+        old.apply(&p, &gui, &wt);
+        assert_eq!(rec.written_label(&p, "fx_type_1"), label);
+        assert_eq!(p.fx_eq_bank.snapshot(), Default::default());
+    }
+}

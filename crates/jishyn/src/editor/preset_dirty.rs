@@ -182,6 +182,28 @@ impl PresetDirtyTracker {
         for curve in &seqs.msegs {
             h = compute_lfo_slot_hash(h, curve);
         }
+        let eq = self.params.fx_eq_bank.load();
+        for bus in 0..jishyn_dsp::NUM_FX_BUSES {
+            for slot in 0..jishyn_dsp::NUM_FX_SLOTS {
+                let config = eq.slot(bus, slot);
+                mix_u64(&mut h, config.phase_mode as u64);
+                for b in &config.bands {
+                    for v in [
+                        b.used as u64,
+                        b.enabled as u64,
+                        b.solo as u64,
+                        b.shape as u64,
+                        b.slope as u64,
+                        b.placement as u64,
+                    ] {
+                        mix_u64(&mut h, v);
+                    }
+                    for v in [b.freq_hz, b.gain_db, b.q] {
+                        mix_f32(&mut h, v);
+                    }
+                }
+            }
+        }
         let order = self.params.reconciled_fx_rack_order();
         for lane in &order.lanes {
             for &slot in lane {

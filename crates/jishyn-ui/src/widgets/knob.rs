@@ -5,24 +5,73 @@ use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource};
 use nih_plug::prelude::Param;
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::vizia::vg;
+use nih_plug_vizia::widgets::RawParamEvent;
 use nih_plug_vizia::widgets::param_base::ParamWidgetBase;
 use nih_plug_vizia::widgets::util::ModifiersExt;
-use nih_plug_vizia::widgets::RawParamEvent;
 
 use crate::shell::{ModUiHost, UiKitEvent};
 use crate::theme;
 
 use super::{
-    emit_widget_tooltip, format_mod_range_tooltip, handle_mod_depth_move,
-    DisabledTooltipFn, DragState, EnabledCheck, ModDepthDrag,
-    ModTargetBinding, ValueFormatter, KNOB_DRAG_PIXELS, KNOB_FINE_MULTIPLIER,
+    DisabledTooltipFn, DragState, EnabledCheck, KNOB_DRAG_PIXELS, KNOB_FINE_MULTIPLIER,
+    ModDepthDrag, ModTargetBinding, ValueFormatter, emit_widget_tooltip, format_mod_range_tooltip,
+    handle_mod_depth_move,
 };
 
+/// A continuous editor value that has no host parameter ID.
+enum KnobValue {
+    Host(ParamWidgetBase),
+    Local {
+        read: Box<dyn Fn() -> f32>,
+        write: Box<dyn Fn(f32)>,
+        default: f32,
+    },
+}
+impl KnobValue {
+    fn modulated_normalized_value(&self) -> f32 {
+        match self {
+            Self::Host(p) => p.modulated_normalized_value(),
+            Self::Local { read, .. } => read(),
+        }
+    }
+    fn unmodulated_normalized_value(&self) -> f32 {
+        match self {
+            Self::Host(p) => p.unmodulated_normalized_value(),
+            Self::Local { read, .. } => read(),
+        }
+    }
+    fn default_normalized_value(&self) -> f32 {
+        match self {
+            Self::Host(p) => p.default_normalized_value(),
+            Self::Local { default, .. } => *default,
+        }
+    }
+    fn begin_set_parameter(&self, cx: &mut EventContext) {
+        if let Self::Host(p) = self {
+            p.begin_set_parameter(cx)
+        }
+    }
+    fn end_set_parameter(&self, cx: &mut EventContext) {
+        if let Self::Host(p) = self {
+            p.end_set_parameter(cx)
+        }
+    }
+    fn set_normalized_value(&self, cx: &mut EventContext, n: f32) {
+        match self {
+            Self::Host(p) => p.set_normalized_value(cx, n),
+            Self::Local { write, .. } => {
+                write(n);
+                cx.emit(UiKitEvent::ModValChanged);
+                cx.needs_redraw();
+            }
+        }
+    }
+}
 /// Skeuomorphic 3D rotary knob widget rendered via `femtovg` (`vizia::vg`).
 pub struct RotaryKnob {
-    param_base: ParamWidgetBase,
+    param_base: KnobValue,
     #[cfg(feature = "ui-inspector")]
-    param_ptr: nih_plug::prelude::ParamPtr,
+    param_ptr: Option<nih_plug::prelude::ParamPtr>,
     drag_active: bool,
     drag_state: Option<DragState>,
     mod_depth_drag: Option<ModDepthDrag>,
@@ -82,6 +131,59 @@ impl KnobDimExt for Handle<'_, RotaryKnob> {
 }
 
 impl RotaryKnob {
+    fn from_value(
+        param_base: KnobValue,
+        #[cfg(feature = "ui-inspector")] param_ptr: Option<nih_plug::prelude::ParamPtr>,
+        bipolar: bool,
+        mod_binding: Option<ModTargetBinding>,
+        value_formatter: Option<ValueFormatter>,
+    ) -> Self {
+        Self {
+            param_base,
+            #[cfg(feature = "ui-inspector")]
+            param_ptr,
+            drag_active: false,
+            drag_state: None,
+            mod_depth_drag: None,
+            scrolled_lines: 0.0,
+            hovered: false,
+            bipolar,
+            mod_binding,
+            value_formatter,
+            enabled_check: None,
+            disabled_tooltip: None,
+            snap_steps: None,
+            default_override: None,
+        }
+    }
+    pub(crate) fn local(
+        cx: &mut Context,
+        read: impl Fn() -> f32 + 'static,
+        write: impl Fn(f32) + 'static,
+        default: f32,
+        bipolar: bool,
+        target: Option<(ModDestination, Arc<dyn ModUiHost>, u8)>,
+        formatter: ValueFormatter,
+    ) -> Handle<'_, Self> {
+        Self::from_value(
+            KnobValue::Local {
+                read: Box::new(read),
+                write: Box::new(write),
+                default,
+            },
+            #[cfg(feature = "ui-inspector")]
+            None,
+            bipolar,
+            target.map(|(dest, mod_ui, tab_tag)| ModTargetBinding {
+                dest,
+                mod_ui,
+                tab_tag,
+            }),
+            Some(formatter),
+        )
+        .build(cx, |_| {})
+        .cursor(CursorIcon::NsResize)
+    }
     pub fn new<'a, L, Params, P, FMap>(
         cx: &'a mut Context,
         params: L,
@@ -224,28 +326,18 @@ impl RotaryKnob {
     {
         #[cfg(feature = "ui-inspector")]
         let param_ptr = params.map(move |p| params_to_param(p).as_ptr()).get(cx);
-        Self {
-            param_base: ParamWidgetBase::new(cx, params.clone(), params_to_param),
+        Self::from_value(
+            KnobValue::Host(ParamWidgetBase::new(cx, params.clone(), params_to_param)),
             #[cfg(feature = "ui-inspector")]
-            param_ptr,
-            drag_active: false,
-            drag_state: None,
-            mod_depth_drag: None,
-            scrolled_lines: 0.0,
-            hovered: false,
+            Some(param_ptr),
             bipolar,
             mod_binding,
             value_formatter,
-            enabled_check: None,
-            disabled_tooltip: None,
-            snap_steps: None,
-            default_override: None,
-        }
+        )
         .build(
             cx,
             ParamWidgetBase::build_view(params, params_to_param, move |cx, param_data| {
-                let norm_lens =
-                    param_data.make_lens(|param| param.modulated_normalized_value());
+                let norm_lens = param_data.make_lens(|param| param.modulated_normalized_value());
                 Binding::new(cx, norm_lens, |cx, _| {
                     cx.needs_redraw();
                     Element::new(cx).hoverable(false);
@@ -257,7 +349,7 @@ impl RotaryKnob {
 
     #[cfg(feature = "ui-inspector")]
     #[inline]
-    pub fn inspector_param_ptr(&self) -> nih_plug::prelude::ParamPtr {
+    pub fn inspector_param_ptr(&self) -> Option<nih_plug::prelude::ParamPtr> {
         self.param_ptr
     }
 
@@ -284,21 +376,24 @@ impl RotaryKnob {
         if let Some(ref fmt) = self.value_formatter {
             fmt(clamped, mod_offset)
         } else {
-            self.param_base.normalized_value_to_string(clamped, true)
+            match &self.param_base {
+                KnobValue::Host(p) => p.normalized_value_to_string(clamped, true),
+                KnobValue::Local { .. } => clamped.to_string(),
+            }
         }
     }
 
     fn format_tooltip_text(&self) -> String {
         if let (Some(md), Some(mb)) = (self.mod_depth_drag, self.mod_binding.as_ref()) {
-            let base_norm = self.param_base.unmodulated_normalized_value().clamp(0.0, 1.0);
-            format_mod_range_tooltip(base_norm, mb, md, |n, off| {
-                self.format_norm_value(n, off)
-            })
+            let base_norm = self
+                .param_base
+                .unmodulated_normalized_value()
+                .clamp(0.0, 1.0);
+            format_mod_range_tooltip(base_norm, mb, md, |n, off| self.format_norm_value(n, off))
         } else if let Some(md) = self.mod_depth_drag {
             format!("Mod: {:+.0}%", md.start_depth * 100.0)
         } else if !self.drag_active {
-            if let (Some(check), Some(disabled_fmt)) =
-                (&self.enabled_check, &self.disabled_tooltip)
+            if let (Some(check), Some(disabled_fmt)) = (&self.enabled_check, &self.disabled_tooltip)
             {
                 if !check() {
                     return disabled_fmt();
@@ -433,7 +528,9 @@ impl View for RotaryKnob {
                 cx.needs_redraw();
                 meta.consume();
             }
-            WindowEvent::MouseDoubleClick(MouseButton::Left) if super::pointer_inside_control(cx) => {
+            WindowEvent::MouseDoubleClick(MouseButton::Left)
+                if super::pointer_inside_control(cx) =>
+            {
                 self.reset_to_default(cx);
                 meta.consume();
             }
@@ -582,12 +679,8 @@ impl View for RotaryKnob {
                 let is_hover = mb.mod_ui.is_drop_target(mb.dest);
                 let mut ring = vg::Path::new();
                 ring.circle(center_x, center_y, mod_ring_r + 1.0 * dpx);
-                let mut ring_paint = vg::Paint::color(vg::Color::rgba(
-                    sr,
-                    sg,
-                    sb,
-                    if is_hover { 245 } else { 80 },
-                ));
+                let mut ring_paint =
+                    vg::Paint::color(vg::Color::rgba(sr, sg, sb, if is_hover { 245 } else { 80 }));
                 ring_paint.set_line_width((if is_hover { 2.2 } else { 1.1 }) * dpx);
                 canvas.stroke_path(&ring, &ring_paint);
             }
@@ -676,8 +769,12 @@ impl View for RotaryKnob {
                 arc_a1,
                 vg::Solidity::Hole,
             );
-            let mut val_paint =
-                vg::Paint::color(vg::Color::rgba(ar, ag, ab, if is_enabled { 250 } else { 150 }));
+            let mut val_paint = vg::Paint::color(vg::Color::rgba(
+                ar,
+                ag,
+                ab,
+                if is_enabled { 250 } else { 150 },
+            ));
             val_paint.set_line_width(2.4 * dpx);
             val_paint.set_line_cap(vg::LineCap::Round);
             canvas.stroke_path(&val_path, &val_paint);
@@ -795,7 +892,10 @@ impl View for RotaryKnob {
                 mod_track_paint.set_line_cap(vg::LineCap::Round);
                 canvas.stroke_path(&mod_track, &mod_track_paint);
 
-                let base_norm = self.param_base.unmodulated_normalized_value().clamp(0.0, 1.0);
+                let base_norm = self
+                    .param_base
+                    .unmodulated_normalized_value()
+                    .clamp(0.0, 1.0);
                 let active_slot = mb.mod_ui.active_slot_for_dest(mb.dest).map(|(_, s)| s);
 
                 if let Some(slot) = active_slot {
@@ -820,30 +920,15 @@ impl View for RotaryKnob {
                         let a1 = start_angle + hi_norm * sweep_angle;
                         if arc_active {
                             let mut mglow = vg::Path::new();
-                            mglow.arc(
-                                center_x,
-                                center_y,
-                                mod_ring_r,
-                                a0,
-                                a1,
-                                vg::Solidity::Hole,
-                            );
-                            let mut mglow_paint =
-                                vg::Paint::color(vg::Color::rgba(sr, sg, sb, 75));
+                            mglow.arc(center_x, center_y, mod_ring_r, a0, a1, vg::Solidity::Hole);
+                            let mut mglow_paint = vg::Paint::color(vg::Color::rgba(sr, sg, sb, 75));
                             mglow_paint.set_line_width(4.2 * dpx);
                             mglow_paint.set_line_cap(vg::LineCap::Round);
                             canvas.stroke_path(&mglow, &mglow_paint);
                         }
 
                         let mut mpath = vg::Path::new();
-                        mpath.arc(
-                            center_x,
-                            center_y,
-                            mod_ring_r,
-                            a0,
-                            a1,
-                            vg::Solidity::Hole,
-                        );
+                        mpath.arc(center_x, center_y, mod_ring_r, a0, a1, vg::Solidity::Hole);
                         let mut mpaint = vg::Paint::color(vg::Color::rgba(
                             sr,
                             sg,
@@ -896,7 +981,10 @@ impl View for RotaryKnob {
                 canvas.fill_path(
                     &dot,
                     &vg::Paint::color(if is_enabled {
-                        theme::vg_color(&pal.text_bright, if active_slot.is_some() { 255 } else { 205 })
+                        theme::vg_color(
+                            &pal.text_bright,
+                            if active_slot.is_some() { 255 } else { 205 },
+                        )
                     } else {
                         theme::vg_color(&pal.text_dim, 165)
                     }),
@@ -946,7 +1034,12 @@ mod tests {
         let other = Element::new(&mut cx).entity();
         let mut context = EventContext::new_with_current(&mut cx, knob);
         let (x, y) = (context.mouse().cursorx, context.mouse().cursory);
-        context.set_bounds(BoundingBox::from_min_max(x - 10., y - 10., x + 10., y + 10.));
+        context.set_bounds(BoundingBox::from_min_max(
+            x - 10.,
+            y - 10.,
+            x + 10.,
+            y + 10.,
+        ));
 
         let counts = Rc::new(Cell::new((0, 0)));
         let observed = counts.clone();
