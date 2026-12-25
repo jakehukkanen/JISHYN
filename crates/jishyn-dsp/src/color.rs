@@ -79,7 +79,7 @@ pub struct ColorProcessParams {
     pub midi_mode: ColorMidiMode,
     pub notes: [PitchClassState; 12],
     pub pull: f32,
-    pub purify: f32,
+    pub focus: f32,
     pub glide: f32,
     pub shift_st: f32,
     pub formant_st: f32,
@@ -116,7 +116,7 @@ impl Default for ColorProcessParams {
                 Remap,
             ],
             pull: 1.,
-            purify: 0.35,
+            focus: 0.35,
             glide: 0.15,
             shift_st: 0.,
             formant_st: 0.,
@@ -437,7 +437,7 @@ impl Frame {
         for (k, b) in self.bins[..=n / 2].iter_mut().enumerate() {
             b.map = Mapping {
                 dst: k as f32,
-                gain: 1. - p.purify,
+                gain: 1. - p.focus,
                 ratio: 1.,
                 sweet: false,
             };
@@ -446,13 +446,13 @@ impl Frame {
             }
             let note = midi(b.instant * sr / n as f32);
             if suppress & (1 << pc(note)) != 0 {
-                b.map.gain = 1. - p.pull.max(p.purify);
+                b.map.gain = 1. - p.pull.max(p.focus);
                 b.shift = 0.;
             } else if active != 0 {
                 let d = nearest(note, active);
                 if p.mode == ColorMode::Resonate {
                     b.shift = 0.;
-                    let w = (-0.5 * (d / mix(0.42, 0.10, p.purify)).powi(2)).exp();
+                    let w = (-0.5 * (d / mix(0.42, 0.10, p.focus)).powi(2)).exp();
                     b.map.gain = mix(1., w * (1. + 0.65 * p.pull), p.pull);
                 } else {
                     let target = d * p.pull + p.shift_st;
@@ -514,7 +514,7 @@ impl Frame {
             ch.synth[k] = phase;
             ch.rotation[k] = Complex32::from_polar(1., phase - ch.phase[k]);
         }
-        let sigma_bins = mix(6., 0.75, p.purify);
+        let sigma_bins = mix(6., 0.75, p.focus);
         let mut input = 0.;
         let mut retained = 0.;
         for k in 0..=half {
@@ -541,9 +541,9 @@ impl Frame {
                 gain = mix(ch.resonate_gain[k], gain, self.glide_alpha);
             } else {
                 let dist = k.abs_diff(owner);
-                if dist > 0 && p.purify > 0. {
+                if dist > 0 && p.focus > 0. {
                     let skirt = (-0.5 * (dist as f32 / sigma_bins).powi(2)).exp();
-                    gain *= mix(1., skirt, p.purify);
+                    gain *= mix(1., skirt, p.focus);
                 }
             }
             ch.resonate_gain[k] = gain;
@@ -1004,7 +1004,7 @@ mod tests {
     fn lo_and_hi_split_preserve_sub_and_air_bands() {
         let mut p = params();
         p.notes.fill(Remap);
-        p.purify = 1.;
+        p.focus = 1.;
         p.lo_split_hz = 400.;
         p.hi_split_hz = 4000.;
         for f in [40., 16000.] {
@@ -1059,12 +1059,12 @@ mod tests {
         }
     }
     #[test]
-    fn empty_mask_preserves_pitch_and_respects_purify() {
+    fn empty_mask_preserves_pitch_and_respects_focus() {
         for mode in MODES {
             let mut p = ColorProcessParams {
                 mode,
                 notes: [Remap; 12],
-                purify: 0.6,
+                focus: 0.6,
                 shift_st: 12.,
                 ..params()
             };
@@ -1111,7 +1111,7 @@ mod tests {
             let p = ColorProcessParams {
                 mode,
                 pull: 0.,
-                purify: 0.,
+                focus: 0.,
                 ..params()
             };
             for (i, x) in render(p, 466.16, 1.).iter().enumerate() {
@@ -1134,7 +1134,7 @@ mod tests {
         let p = ColorProcessParams {
             resolution,
             pull: 0.,
-            purify: 0.,
+            focus: 0.,
             ..params()
         };
         let mut l: Vec<_> = (0..16384).map(|i| sine(473., i)).collect();
@@ -1147,16 +1147,16 @@ mod tests {
         }
     }
     #[test]
-    fn purify_tapers_owned_skirts() {
+    fn focus_tapers_owned_skirts() {
         let mut p = ColorProcessParams {
             pull: 0.,
-            purify: 0.,
+            focus: 0.,
             ..params()
         };
         let mut engine = ColorStereo::new(48000.);
         let t = ColorTelemetry::default();
-        let mut skirt = |purify| {
-            p.purify = purify;
+        let mut skirt = |focus| {
+            p.focus = focus;
             let mut l: Vec<_> = (0..8192).map(|i| sine(468.75, i)).collect();
             let mut r = l.clone();
             engine.process(&mut l, &mut r, &p, &t);

@@ -66,7 +66,8 @@ preset_fields! {
     note_as: PitchClassStateParam,
     note_b: PitchClassStateParam,
     pull: f32,
-    purify: f32,
+    #[serde(alias = "purify")]
+    focus: f32,
     glide: f32,
     shift: f32,
     formant: f32,
@@ -148,7 +149,7 @@ fn load(dir: &Path, name: &str) -> Result<Preset, String> {
     let data = fs::read(dir.join(format!("{name}.json"))).map_err(|_| "Cannot open preset")?;
     let p: Preset = serde_json::from_slice(&data).map_err(|_| "Invalid J-COLOR preset")?;
     if ![
-        p.pull, p.purify, p.glide, p.bloom, p.lo_split, p.hi_split, p.snap, p.mix,
+        p.pull, p.focus, p.glide, p.bloom, p.lo_split, p.hi_split, p.snap, p.mix,
     ]
     .iter()
     .all(|v| (0.0..=1.).contains(v))
@@ -456,10 +457,12 @@ mod tests {
         let legacy = serde_json::to_string(&p)
             .unwrap()
             .replace("2048", "512")
+            .replace("\"focus\"", "\"purify\"")
             .replace("\"snap\"", "\"trans\"");
         let restored: Preset = serde_json::from_str(&legacy).unwrap();
         assert_eq!(restored.resolution, ColorResParam::Standard);
         assert_eq!(restored.snap, p.snap);
+        assert_eq!(restored.focus, p.focus);
         p.resolution = ColorResParam::ChordHq;
         p.formant_snap = true;
         p.lo_split = 0.37;

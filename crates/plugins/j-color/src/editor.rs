@@ -165,7 +165,7 @@ fn build_body(cx: &mut Context, panel: &Panel) {
                             panel,
                             "PITCH",
                             &[
-                                ("PURIFY", |p| &p.purify, false),
+                                ("FOCUS", |p| &p.focus, false),
                                 ("GLIDE", |p| &p.glide, false),
                             ],
                         );

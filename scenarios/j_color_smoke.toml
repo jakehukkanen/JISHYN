@@ -666,7 +666,7 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:PURIFY[0]"
+selector = "text:FOCUS[0]"
 expect_visible = true
 
 [[steps]]

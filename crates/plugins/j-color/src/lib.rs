@@ -147,8 +147,8 @@ pub struct JColorParams {
     pub note_b: EnumParam<PitchClassStateParam>,
     #[id = "pull"]
     pub pull: FloatParam,
-    #[id = "purify"]
-    pub purify: FloatParam,
+    #[id = "focus"]
+    pub focus: FloatParam,
     #[id = "glide"]
     pub glide: FloatParam,
     #[id = "shift"]
@@ -238,7 +238,7 @@ impl Default for JColorParams {
             note_as: EnumParam::new("Note A#", PitchClassStateParam::Active),
             note_b: EnumParam::new("Note B", PitchClassStateParam::Remap),
             pull: percent("Pull", defaults.pull),
-            purify: percent("Purify", defaults.purify),
+            focus: percent("Focus", defaults.focus),
             glide: percent("Glide", defaults.glide),
             shift: signed("Shift", " st", 12.),
             formant: signed("Formant", " st", 24.),
@@ -297,7 +297,7 @@ impl JColorParams {
             midi_mode: self.midi_mode.value().into(),
             notes: self.notes().map(|n| n.value().into()),
             pull: self.pull.value(),
-            purify: self.purify.value(),
+            focus: self.focus.value(),
             glide: self.glide.value(),
             shift_st: self.shift.value(),
             formant_st: self.formant.value(),
@@ -353,6 +353,9 @@ impl Plugin for JColorPlugin {
     }
     fn filter_state(state: &mut PluginState) {
         use nih_plug::wrapper::state::ParamValue;
+        if let Some(value) = state.params.remove("purify") {
+            state.params.entry("focus".into()).or_insert(value);
+        }
         // Legacy states store the four resolutions starting at 512.
         if let Some(value) = state.params.remove("trans") {
             state.params.entry("snap".into()).or_insert(value);
@@ -454,6 +457,8 @@ mod tests {
         assert_eq!(ids.len(), 32);
         assert!(ids.iter().any(|entry| entry.0 == "snap"));
         assert_eq!(p.snap.name(), "Snap");
+        assert!(ids.iter().any(|entry| entry.0 == "focus"));
+        assert_eq!(p.focus.name(), "Focus");
         assert_eq!(p.snapshot().snap, 0.30);
         assert_eq!(p.snapshot().bloom, 0.);
         assert_eq!(
@@ -525,6 +530,7 @@ mod tests {
                 params: [
                     ("res".into(), ParamValue::I32(old)),
                     ("trans".into(), ParamValue::F32(0.7)),
+                    ("purify".into(), ParamValue::F32(0.8)),
                 ]
                 .into(),
                 fields: Default::default(),
@@ -533,6 +539,7 @@ mod tests {
             JColorPlugin::filter_state(&mut state);
             assert!(matches!(state.params["res"],ParamValue::I32(i) if i==new));
             assert!(matches!(state.params["snap"], ParamValue::F32(0.7)));
+            assert!(matches!(state.params["focus"], ParamValue::F32(0.8)));
         }
     }
 }
