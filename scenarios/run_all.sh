@@ -32,6 +32,7 @@ else
         "scenarios/j_color_smoke.toml"
         "scenarios/jishyn_color_fx_unit.toml"
         "scenarios/shynkick_smoke.toml"
+        "scenarios/j_limiter_smoke.toml"
         "scenarios/j_phaser_smoke.toml"
         "scenarios/j_mbdist_smoke.toml"
         "scenarios/j_filter_smoke.toml"

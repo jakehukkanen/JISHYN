@@ -3637,7 +3637,7 @@ fn fx_limiter_lookahead_scurve_transient_clipping_and_modulation() {
     }
 
     // 2. 0 ms lookahead lets micro-transient hit clipper without ducking subsequent audio
-    //    as deeply as 2.0 ms lookahead (Pro-L 2 style punch vs kHs lookahead smoothness).
+    //    as deeply as 2.0 ms lookahead.
     let measure_post_spike_rms = |la_norm: f32| -> f32 {
         let mut rack = FxRackState::new(sr);
         let mut params = FxRackParams::default();
@@ -6398,5 +6398,216 @@ fn raw_audio_modulation_preserves_high_frequency_energy_in_both_modes() {
             smooth > 0. && raw > smooth * 4.,
             "{mode:?} raw={raw}, smooth={smooth}"
         );
+    }
+}
+
+mod limiter_regression {
+    use jishyn_dsp::fx::limiter::{LimiterStereo, limiter_lookahead_samples};
+    use std::f64::consts::TAU;
+
+    const CEIL: f32 = 0.9999;
+    fn advanced(punch: f32) -> [f32; 4] {
+        [8_f32.ln() / 50_f32.ln(), 0., 1., punch] // 80 ms, hard knee, linked
+    }
+
+    #[test]
+    fn step_clip_duration_falls_with_lookahead_at_all_rates() {
+        for sr in [44100., 48000., 96000., 192000.] {
+            for punch in [0., 1.] {
+                let mut previous = f32::INFINITY;
+                for tenth in 0..=30 {
+                    let p = [0.5, 1., tenth as f32 / 30., 1.];
+                    let delay = limiter_lookahead_samples(sr, p[2]);
+                    let mut limiter = LimiterStereo::new(sr);
+                    let mut clipped = 0;
+                    for i in 0..delay + (sr * 0.007) as u32 {
+                        let (_, _, activity) =
+                            limiter.process(1., 1., p, advanced(punch), false, false);
+                        if i < delay {
+                            continue;
+                        }
+                        // At full mix the meter takes max(envelope GR, clip GR).
+                        // Once past half the required dB reduction the envelope
+                        // dominates, exposing the pre-clip settling threshold.
+                        let excess = 12. + 20. * ((1. - activity) / CEIL).log10();
+                        if excess > 0.15 {
+                            clipped = i - delay + 1;
+                        }
+                        if tenth >= 10 {
+                            assert!(excess.abs() <= 0.02, "{sr} {tenth} {punch}: {excess} dB");
+                        }
+                    }
+                    let ms = clipped as f32 * 1000. / sr;
+                    assert!(ms <= previous, "{sr} {punch} {tenth}: {ms} > {previous}");
+                    if tenth == 0 {
+                        let expected = if punch == 0. { 1.534 } else { 4.382 };
+                        assert!((ms - expected).abs() < 0.04, "{sr} {punch}: {ms} ms");
+                    }
+                    previous = ms;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn punch_has_no_effect_on_full_lookahead_or_true_peak() {
+        for (ms, tp) in [(1., false), (2., false), (3., false), (0.3, true)] {
+            let mut a = LimiterStereo::new(48000.);
+            let mut b = LimiterStereo::new(48000.);
+            for i in 0..4096 {
+                let x = if i % 811 == 0 { 1. } else { 0.02 };
+                let p = [0.5, 1., ms / 3., 1.];
+                assert_eq!(
+                    a.process(x, -x, p, advanced(0.), tp, false),
+                    b.process(x, -x, p, advanced(1.), tp, false)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sustained_bass_thd_and_two_tone_imd() {
+        const SR: usize = 48000;
+        for ms in [0., 0.3, 1., 3.] {
+            for two_tone in [false, true] {
+                let mut limiter = LimiterStereo::new(SR as f32);
+                let db = if two_tone { 9. } else { 12. };
+                let p = [db / 24., 1., ms / 3., 1.];
+                // Discard one second, then analyze a coherent one-second window.
+                let mut spectrum = Vec::with_capacity(SR);
+                for i in 0..2 * SR {
+                    let phase = TAU * i as f64 / SR as f64;
+                    let x = if two_tone {
+                        0.7 * (phase * 50.).sin() + 0.3 * (phase * 1000.).sin()
+                    } else {
+                        (phase * 40.).sin()
+                    } as f32;
+                    let y = limiter.process(x, x, p, advanced(0.), false, false).0;
+                    if i >= SR {
+                        spectrum.push(rustfft::num_complex::Complex::new(y as f64, 0.));
+                    }
+                }
+                rustfft::FftPlanner::new()
+                    .plan_fft_forward(SR)
+                    .process(&mut spectrum);
+                let power = |hz: usize| spectrum[hz].norm_sqr();
+                if two_tone {
+                    // Sum both sidebands for the first four modulation orders,
+                    // relative to the 1 kHz carrier.
+                    let sidebands: f64 = (1..=4)
+                        .map(|k| power(1000 - k * 50) + power(1000 + k * 50))
+                        .sum();
+                    let imd = 10. * (sidebands / power(1000)).log10();
+                    eprintln!("{ms} ms: IMD {imd} dB");
+                    assert!(imd < -34., "{ms} ms: IMD {imd} dB");
+                } else {
+                    let harmonics: f64 = (80..SR / 2).step_by(40).map(power).sum();
+                    let thd = (harmonics / power(40)).sqrt();
+                    eprintln!("{ms} ms: THD {thd}");
+                    assert!(thd < 0.0025, "{ms} ms: THD {thd}");
+                }
+            }
+        }
+    }
+
+    // Independent direct convolution in f64. Mirror the first two FIR phases
+    // to meter both sides of each half-sample.
+    fn meter(samples: &[f32]) -> f64 {
+        let phases = [
+            [
+                -0.000736376,
+                0.008582075,
+                -0.035099794,
+                0.122478925,
+                0.972100259,
+                -0.087466776,
+                0.025620320,
+                -0.005478632,
+            ],
+            [
+                -0.004163442,
+                0.030839805,
+                -0.114695486,
+                0.440706951,
+                0.765796185,
+                -0.154894996,
+                0.044262507,
+                -0.007851525,
+            ],
+        ];
+        let mut pk = 0_f64;
+        for w in samples.windows(8) {
+            pk = pk.max(w[3].abs() as f64);
+            for h in phases {
+                let dot = |k: usize| (0..8).map(|i| w[i] as f64 * h[i ^ k]).sum::<f64>().abs();
+                pk = pk.max(dot(0)).max(dot(7));
+            }
+        }
+        pk
+    }
+
+    #[test]
+    fn true_peak_limits_windowed_quarter_rate_and_double_impulse() {
+        for ms in [0.3, 1., 3.] {
+            for impulse in [false, true] {
+                let mut limiter = LimiterStereo::new(48000.);
+                let mut output = Vec::new();
+                for i in 0..1536 {
+                    let x = if impulse {
+                        if i == 512 || i == 513 { 1. } else { 0. }
+                    } else if i < 1024 {
+                        let t = i as f64;
+                        ((TAU * t / 1024. / 2.).sin().powi(2) * (TAU * (t / 4. + 0.125)).sin())
+                            as f32
+                    } else {
+                        0.
+                    };
+                    output.push(
+                        limiter
+                            .process(x, x, [0.25, 1., ms / 3., 1.], advanced(1.), true, false)
+                            .0,
+                    );
+                }
+                let peak = meter(&output);
+                eprintln!("{ms} ms impulse={impulse}: {peak}");
+                assert!(
+                    (0.99..=CEIL as f64 + 0.005).contains(&peak),
+                    "{ms} ms impulse={impulse}: {peak}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bypassed_clipper_does_not_replay_a_transient() {
+        let mut limiter = LimiterStereo::new(48000.);
+        let mut run = |x, tp| limiter.process(x, x, [0., 1., 0., 1.], [0.5, 1., 1., 0.], tp, false);
+        run(0.9, false);
+        for _ in 0..512 {
+            run(0., true);
+        }
+        for _ in 0..64 {
+            assert_eq!(run(0., false).0, 0.);
+        }
+    }
+
+    #[test]
+    fn wakes_from_silence_at_unattenuated_gain() {
+        for tp in [false, true] {
+            let mut limiter = LimiterStereo::new(48000.);
+            let mut run = |x| limiter.process(x, x, [0.5, 1., 0.1, 1.], advanced(0.), tp, false);
+            for _ in 0..24000 {
+                run(1.);
+            }
+            for _ in 0..144000 {
+                run(0.);
+            }
+            for _ in 0..100 {
+                run(0.1);
+            }
+            let (y, _, activity) = run(0.1);
+            assert_eq!(activity, 0.);
+            assert!((20. * (y / 0.1).log10() - 12.).abs() < 0.5, "{y}");
+        }
     }
 }
