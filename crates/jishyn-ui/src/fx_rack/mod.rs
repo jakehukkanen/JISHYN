@@ -417,7 +417,12 @@ impl View for FxInsertSeam {
     }
 
     fn draw(&self, cx: &mut DrawContext, _canvas: &mut Canvas) {
-        if self.hovered {
+        if self.hovered
+            && self
+                .hovered_seam
+                .get()
+                .is_some_and(|(pos, _)| pos == self.insert_pos)
+        {
             self.hovered_seam.set(Some((self.insert_pos, cx.bounds())));
         }
     }
