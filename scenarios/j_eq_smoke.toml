@@ -1,0 +1,380 @@
+name = "j_eq_smoke"
+description = "J-EQ interaction, drawer layout, phase latency and scaled editor."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-eq.clap"
+instance_id = "j-eq"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 880
+height = 540
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "screenshot"
+id = "idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "idle"
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PDC 0 smp[0]"
+expect_visible = true
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -18.0
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+
+# Add on the graph, bypass the node, then remove it with Backspace.
+[[steps]]
+action = "mouse_click"
+x = 308
+y = 172
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 308
+y = 172
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:DELETE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_click"
+x = 308
+y = 172
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 308
+y = 172
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3117595"
+expected = 0
+tolerance = 0.01
+
+[[steps]]
+action = "key_press"
+key = "backspace"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Double-click curve to add a band[0]"
+expect_visible = true
+
+# Add from the header and verify the host receives the drag.
+[[steps]]
+action = "ui_click"
+selector = "text:+ ADD[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:DELETE[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_drag"
+x1 = 497
+y1 = 230
+x2 = 597
+y2 = 160
+steps = 14
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "drag"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "drag"
+
+# freq_1, normalized to the 10 Hz through 22 kHz log range
+[[steps]]
+action = "assert_param"
+param_id = "881091626"
+expected = 0.703
+tolerance = 0.015
+
+[[steps]]
+action = "mouse_click"
+x = 597
+y = 160
+button = "right"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:CLOSE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:CLOSE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:BANDS[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_window_size"
+width = 880
+height = 540
+
+[[steps]]
+action = "screenshot"
+id = "drawer"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "drawer"
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:LIN PHASE[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "step"
+ms = 450.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PDC 2048 smp[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:ZERO LAT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "step"
+ms = 400.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PDC 0 smp[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 863
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 444
+y = 312
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:150%[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 1293
+y = 26
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1320
+height = 810
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "screenshot"
+id = "scaled"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "scaled"
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:BANDS[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1320
+height = 810
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:CLEAR[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 220.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Double-click curve to add a band[0]"
+expect_visible = true

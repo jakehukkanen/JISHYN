@@ -104,3 +104,6 @@ pub use wavetable::{
     FRAME_LEN, FactoryWavetable, MAX_FRAMES, NUM_FACTORY_WAVETABLES, NUM_MIP_LEVELS, Wavetable,
     WavetableBank,
 };
+
+pub mod parametric_eq;
+pub use parametric_eq::*;

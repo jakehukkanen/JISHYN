@@ -118,6 +118,14 @@ pub const MBDIST_SOLO_W: f32 = 24.0;
 pub const MBDIST_BANK_TITLE_H: f32 = 14.0;
 pub const MBDIST_DIVIDER_W: f32 = 1.0;
 
+pub const EQ_WINDOW_W: u32 = 880;
+pub const EQ_WINDOW_H: u32 = 540;
+pub const EQ_DRAWER_W: f32 = 240.;
+pub const EQ_FOOTER_H: f32 = 74.;
+pub const EQ_INSPECTOR_H: f32 = 28.;
+pub const EQ_KNOB: f32 = 34.;
+pub const EQ_GLOBAL_KNOB: f32 = 38.;
+pub const EQ_ROW_H: f32 = 52.;
 pub const COLOR_WINDOW_W: u32 = 480;
 pub const COLOR_WINDOW_H: u32 = 532;
 pub const COLOR_SPECTRUM_CARD_H: f32 = 186.;
@@ -275,4 +283,14 @@ mod tests {
             COLOR_WINDOW_H as f32
         );
     }
+}
+
+#[test]
+fn eq_chassis_fit() {
+    let w = EQ_WINDOW_W as f32 - 2. * STANDALONE_FX_PAD;
+    let h = EQ_WINDOW_H as f32 - 2. * STANDALONE_FX_PAD - STANDALONE_FX_HEADER_H;
+    assert_eq!((w, h), (856., 482.));
+    assert_eq!(w - EQ_DRAWER_W - SPACE_MD, 610.);
+    assert_eq!(h - EQ_FOOTER_H - EQ_INSPECTOR_H - 2. * SPACE_MD, 368.);
+    assert!(std::hint::black_box(EQ_ROW_H) >= KNOB_TITLE_H + SPACE_XS + EQ_KNOB);
 }

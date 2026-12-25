@@ -506,6 +506,193 @@ pub const COLOR_KEY_ITEMS: [(&str, ColorRootKeyParam); 12] = [
     ("B", ColorRootKeyParam::B),
 ];
 
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqShapeParam {
+    #[name = "Bell"]
+    Bell,
+    #[name = "Low Shelf"]
+    LowShelf,
+    #[name = "High Shelf"]
+    HighShelf,
+    #[name = "Low Cut"]
+    LowCut,
+    #[name = "High Cut"]
+    HighCut,
+    #[name = "Notch"]
+    Notch,
+    #[name = "Band Pass"]
+    BandPass,
+    #[name = "Tilt Shelf"]
+    TiltShelf,
+    #[name = "All Pass"]
+    AllPass,
+}
+pub const EQ_SHAPE_ITEMS: &[(&str, EqShapeParam)] = &[
+    ("Bell", EqShapeParam::Bell),
+    ("Low Shelf", EqShapeParam::LowShelf),
+    ("High Shelf", EqShapeParam::HighShelf),
+    ("Low Cut", EqShapeParam::LowCut),
+    ("High Cut", EqShapeParam::HighCut),
+    ("Notch", EqShapeParam::Notch),
+    ("Band Pass", EqShapeParam::BandPass),
+    ("Tilt Shelf", EqShapeParam::TiltShelf),
+    ("All Pass", EqShapeParam::AllPass),
+];
+impl From<EqShapeParam> for jishyn_dsp::EqShape {
+    fn from(x: EqShapeParam) -> Self {
+        match x {
+            EqShapeParam::Bell => Self::Bell,
+            EqShapeParam::LowShelf => Self::LowShelf,
+            EqShapeParam::HighShelf => Self::HighShelf,
+            EqShapeParam::LowCut => Self::LowCut,
+            EqShapeParam::HighCut => Self::HighCut,
+            EqShapeParam::Notch => Self::Notch,
+            EqShapeParam::BandPass => Self::BandPass,
+            EqShapeParam::TiltShelf => Self::TiltShelf,
+            EqShapeParam::AllPass => Self::AllPass,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqSlopeParam {
+    #[name = "6 dB"]
+    Db6,
+    #[name = "12 dB"]
+    Db12,
+    #[name = "18 dB"]
+    Db18,
+    #[name = "24 dB"]
+    Db24,
+    #[name = "36 dB"]
+    Db36,
+    #[name = "48 dB"]
+    Db48,
+    #[name = "72 dB"]
+    Db72,
+    #[name = "96 dB"]
+    Db96,
+}
+pub const EQ_SLOPE_ITEMS: &[(&str, EqSlopeParam)] = &[
+    ("6 dB", EqSlopeParam::Db6),
+    ("12 dB", EqSlopeParam::Db12),
+    ("18 dB", EqSlopeParam::Db18),
+    ("24 dB", EqSlopeParam::Db24),
+    ("36 dB", EqSlopeParam::Db36),
+    ("48 dB", EqSlopeParam::Db48),
+    ("72 dB", EqSlopeParam::Db72),
+    ("96 dB", EqSlopeParam::Db96),
+];
+impl From<EqSlopeParam> for jishyn_dsp::EqSlope {
+    fn from(x: EqSlopeParam) -> Self {
+        match x {
+            EqSlopeParam::Db6 => Self::Db6,
+            EqSlopeParam::Db12 => Self::Db12,
+            EqSlopeParam::Db18 => Self::Db18,
+            EqSlopeParam::Db24 => Self::Db24,
+            EqSlopeParam::Db36 => Self::Db36,
+            EqSlopeParam::Db48 => Self::Db48,
+            EqSlopeParam::Db72 => Self::Db72,
+            EqSlopeParam::Db96 => Self::Db96,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqPlacementParam {
+    #[name = "ST"]
+    Stereo,
+    #[name = "L"]
+    Left,
+    #[name = "R"]
+    Right,
+    #[name = "M"]
+    Mid,
+    #[name = "S"]
+    Side,
+}
+pub const EQ_PLACEMENT_ITEMS: &[(&str, EqPlacementParam)] = &[
+    ("ST", EqPlacementParam::Stereo),
+    ("L", EqPlacementParam::Left),
+    ("R", EqPlacementParam::Right),
+    ("M", EqPlacementParam::Mid),
+    ("S", EqPlacementParam::Side),
+];
+impl From<EqPlacementParam> for jishyn_dsp::EqPlacement {
+    fn from(x: EqPlacementParam) -> Self {
+        match x {
+            EqPlacementParam::Stereo => Self::Stereo,
+            EqPlacementParam::Left => Self::Left,
+            EqPlacementParam::Right => Self::Right,
+            EqPlacementParam::Mid => Self::Mid,
+            EqPlacementParam::Side => Self::Side,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqPhaseModeParam {
+    #[name = "ZERO LAT"]
+    ZeroLatency,
+    #[name = "LIN PHASE"]
+    LinearPhase,
+}
+pub const EQ_PHASEMODE_ITEMS: &[(&str, EqPhaseModeParam)] = &[
+    ("ZERO LAT", EqPhaseModeParam::ZeroLatency),
+    ("LIN PHASE", EqPhaseModeParam::LinearPhase),
+];
+impl From<EqPhaseModeParam> for jishyn_dsp::EqPhaseMode {
+    fn from(x: EqPhaseModeParam) -> Self {
+        match x {
+            EqPhaseModeParam::ZeroLatency => Self::ZeroLatency,
+            EqPhaseModeParam::LinearPhase => Self::LinearPhase,
+        }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqRangeParam {
+    #[name = "±6 dB"]
+    R6,
+    #[name = "±12 dB"]
+    R12,
+    #[name = "±18 dB"]
+    R18,
+    #[name = "±30 dB"]
+    R30,
+}
+pub const EQ_RANGE_ITEMS: &[(&str, EqRangeParam)] = &[
+    ("±6 dB", EqRangeParam::R6),
+    ("±12 dB", EqRangeParam::R12),
+    ("±18 dB", EqRangeParam::R18),
+    ("±30 dB", EqRangeParam::R30),
+];
+impl EqRangeParam {
+    pub fn db(self) -> f32 {
+        [6., 12., 18., 30.][self as usize]
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqTiltParam {
+    #[name = "0 dB/oct"]
+    Flat,
+    #[name = "3 dB/oct"]
+    Three,
+    #[name = "4.5 dB/oct"]
+    FourHalf,
+}
+pub const EQ_TILT_ITEMS: &[(&str, EqTiltParam)] = &[
+    ("0 dB/oct", EqTiltParam::Flat),
+    ("3 dB/oct", EqTiltParam::Three),
+    ("4.5 dB/oct", EqTiltParam::FourHalf),
+];
+impl EqTiltParam {
+    pub fn db(self) -> f32 {
+        [0., 3., 4.5][self as usize]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
