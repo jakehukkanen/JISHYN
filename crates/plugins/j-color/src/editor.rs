@@ -2,6 +2,7 @@
 use crate::{
     ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam, JColorParams,
     PitchClassStateParam as State, presets,
+    scales::{self, rotated},
 };
 use jishyn_dsp::{
     ColorTelemetry, color_hi_split_hz, color_hi_split_norm, color_lo_split_hz, color_lo_split_norm,
@@ -88,24 +89,23 @@ pub fn create(params: Arc<JColorParams>, meters: Arc<ColorTelemetry>) -> Option<
                     header.gui,
                     |p| &p.resolution,
                     &[
-                        ("512", Tight),
                         ("1024", Standard),
                         ("2048", High),
                         ("4096", Chord),
+                        ("4096 HQ", ChordHq),
                     ],
                 )
                 .id("j-color-res")
-                .width(Pixels(64.))
+                .width(Pixels(76.))
                 .height(Pixels(CONTROL_H))
                 .top(Stretch(1.))
                 .bottom(Stretch(1.));
                 MidiBadgeView {
-                    params: header.params,
                     meters,
                     bold_font: Font::default(),
                 }
                 .build(cx, |_| {})
-                .width(Pixels(88.))
+                .width(Pixels(52.))
                 .height(Pixels(PILL_H))
                 .top(Stretch(1.))
                 .bottom(Stretch(1.));
@@ -116,54 +116,97 @@ pub fn create(params: Arc<JColorParams>, meters: Arc<ColorTelemetry>) -> Option<
     })
 }
 
+#[derive(Default, Lens)]
+struct Deck {
+    sculpt: bool,
+}
+impl Model for Deck {
+    fn event(&mut self, _: &mut EventContext, event: &mut Event) {
+        event.map(|tab: &SelectTab, meta| {
+            self.sculpt = tab.0;
+            meta.consume();
+        });
+    }
+}
+struct SelectTab(bool);
 fn build_body(cx: &mut Context, panel: &Panel) {
     VStack::new(cx, |cx| {
-        for (height, build) in [
-            (COLOR_SPECTRUM_CARD_H, spectrum as fn(&mut Context, &Panel)),
-            (COLOR_KEYBOARD_CARD_H, keyboard),
+        for (height, gap, build) in [
+            (
+                COLOR_SPECTRUM_CARD_H,
+                SPACE_MD,
+                spectrum as fn(&mut Context, &Panel),
+            ),
+            (COLOR_KEYBOARD_CARD_H, SPACE_SM, keyboard),
         ] {
             VStack::new(cx, |cx| build(cx, panel))
                 .class("hardware-module")
                 .height(Pixels(height))
                 .child_space(Pixels(CARD_PAD))
-                .row_between(Pixels(SPACE_MD));
+                .row_between(Pixels(gap));
         }
-        HStack::new(cx, |cx| {
-            bank(
+        VStack::new(cx, |cx| {
+            Deck::default().build(cx);
+            build_segmented_tab_bar(
                 cx,
-                panel,
-                "PITCH",
-                &[
-                    ("PULL", |p| &p.pull, false),
-                    ("PURIFY", |p| &p.purify, false),
-                    ("GLIDE", |p| &p.glide, false),
-                ],
-            );
-            divider(cx);
-            bank(
-                cx,
-                panel,
-                "COLOR",
-                &[
-                    ("FRMNT", |p| &p.formant, true),
-                    ("BLOOM", |p| &p.bloom, false),
-                    ("TILT", |p| &p.tilt, true),
-                ],
-            );
-            divider(cx);
-            bank(cx, panel, "GATE", &[("THRESH", |p| &p.thresh, false)]);
-            divider(cx);
-            bank(
-                cx,
-                panel,
-                "I/O",
-                &[("MIX", |p| &p.mix, false), ("OUT", |p| &p.out_gain, true)],
-            );
+                &[false, true],
+                Deck::sculpt,
+                |s| if s { "SCULPT" } else { "MAIN" },
+                |cx, s| cx.emit(SelectTab(s)),
+            )
+            .height(Pixels(PILL_H));
+            let panel = panel.clone();
+            Binding::new(cx, Deck::sculpt, move |cx, selected| {
+                let panel = &panel;
+                HStack::new(cx, |cx| {
+                    if selected.get(cx) {
+                        bank(
+                            cx,
+                            panel,
+                            "PITCH",
+                            &[
+                                ("PURIFY", |p| &p.purify, false),
+                                ("GLIDE", |p| &p.glide, false),
+                            ],
+                        );
+                        divider(cx);
+                        bank(
+                            cx,
+                            panel,
+                            "COLOR",
+                            &[
+                                ("FRMNT", |p| &p.formant, true),
+                                ("BLOOM", |p| &p.bloom, false),
+                                ("TILT", |p| &p.tilt, true),
+                            ],
+                        );
+                    } else {
+                        bank(
+                            cx,
+                            panel,
+                            "MAP & GATE",
+                            &[
+                                ("PULL", |p| &p.pull, false),
+                                ("THRESH", |p| &p.thresh, false),
+                                ("SNAP", |p| &p.snap, false),
+                            ],
+                        );
+                        divider(cx);
+                        bank(
+                            cx,
+                            panel,
+                            "I/O",
+                            &[("MIX", |p| &p.mix, false), ("OUT", |p| &p.out_gain, true)],
+                        );
+                    }
+                })
+                .col_between(Pixels(SPACE_MD));
+            });
         })
         .class("hardware-module")
         .height(Pixels(COLOR_DECK_CARD_H))
         .child_space(Pixels(CARD_PAD))
-        .col_between(Pixels(SPACE_MD));
+        .row_between(Pixels(SPACE_SM));
     })
     .row_between(Pixels(SPACE_LG));
 }
@@ -208,7 +251,7 @@ fn bank(
                 .height(Pixels(PILL_H));
             }
 
-            if title == "GATE" {
+            if title == "MAP & GATE" {
                 let host = panel.clone();
                 Button::new(
                     cx,
@@ -264,9 +307,7 @@ fn bank(
         })
         .height(Stretch(1.));
     })
-    .width(Stretch(
-        items.len() as f32 + if title == "GATE" { 0.35 } else { 0. },
-    ))
+    .width(Stretch(items.len() as f32))
     .row_between(Pixels(SPACE_SM));
 }
 struct Scrub {
@@ -425,9 +466,9 @@ fn spectrum(cx: &mut Context, panel: &Panel) {
     HStack::new(cx, |cx| {
         scrub(cx, panel, "LO", "j-color-lo-scrub", 54., |p| &p.lo_split);
         scrub(cx, panel, "HI", "j-color-hi-scrub", 54., |p| &p.hi_split);
-        scrub(cx, panel, "TRANS", "j-color-trans-scrub", 44., |p| &p.trans);
+
         Element::new(cx).width(Stretch(1.));
-        label(cx, "MODE");
+
         let host = panel.clone();
         use ColorModeParam::{Remap, Resonate};
         build_segmented_tab_bar(
@@ -497,7 +538,6 @@ fn dot(canvas: &mut Canvas, x: f32, y: f32, r: f32, color: &str, alpha: u8) {
 }
 
 struct MidiBadgeView {
-    params: Arc<JColorParams>,
     meters: Arc<ColorTelemetry>,
     bold_font: Font,
 }
@@ -521,12 +561,7 @@ impl View for MidiBadgeView {
             &self.bold_font,
             b.x + b.w * 0.56,
             y,
-            match self.params.midi_mode.value() {
-                ColorMidiModeParam::Off => "MIDI OFF",
-                _ if !active => "MIDI IDLE",
-                ColorMidiModeParam::Live => "MIDI LIVE",
-                ColorMidiModeParam::Latch => "LATCHED",
-            },
+            "MIDI",
             10. * d,
             color,
         );
@@ -546,40 +581,6 @@ const KEYS: [(&str, ColorRootKeyParam); 12] = [
     ("A#", ColorRootKeyParam::As),
     ("B", ColorRootKeyParam::B),
 ];
-const SCALES: [(&str, &[usize]); 15] = [
-    ("Minor", &[0, 2, 3, 5, 7, 8, 10]),
-    ("Major", &[0, 2, 4, 5, 7, 9, 11]),
-    ("Min9", &[0, 2, 3, 7, 10]),
-    ("Maj9", &[0, 2, 4, 7, 11]),
-    ("Min7", &[0, 3, 7, 10]),
-    ("Maj7", &[0, 4, 7, 11]),
-    ("Dom7", &[0, 4, 7, 10]),
-    ("Dorian", &[0, 2, 3, 5, 7, 9, 10]),
-    ("Lydian", &[0, 2, 4, 6, 7, 9, 11]),
-    ("Pentatonic", &[0, 2, 4, 7, 9]),
-    ("Harm Min", &[0, 2, 3, 5, 7, 8, 11]),
-    ("Sus2", &[0, 2, 7]),
-    ("Sus4", &[0, 5, 7]),
-    ("Whole Tone", &[0, 2, 4, 6, 8, 10]),
-    ("Chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-];
-fn rotated(mut notes: [State; 12], old: usize, new: usize) -> [State; 12] {
-    notes.rotate_right((new + 12 - old) % 12);
-    notes
-}
-fn pattern(root: usize, steps: &[usize]) -> [State; 12] {
-    let mut notes = [State::Remap; 12];
-    for step in steps {
-        notes[(step + root) % 12] = State::Active;
-    }
-    notes
-}
-fn scale_index(p: &JColorParams) -> Option<usize> {
-    let notes = p.notes().map(|n| n.value());
-    SCALES
-        .iter()
-        .position(|(_, steps)| pattern(p.root_key.value() as usize, steps) == notes)
-}
 impl Panel {
     fn apply(&self, cx: &mut EventContext, states: [State; 12]) {
         for (n, v) in self.params.notes().into_iter().zip(states) {
@@ -597,9 +598,6 @@ impl Panel {
         );
         self.set(cx, &self.params.root_key, key);
         self.apply(cx, notes);
-    }
-    fn scale(&self, cx: &mut EventContext, steps: &[usize]) {
-        self.apply(cx, pattern(self.params.root_key.value() as usize, steps))
     }
     fn state(&self, i: usize) -> State {
         if self.params.midi_mode.value() == ColorMidiModeParam::Off {
@@ -636,59 +634,23 @@ fn keyboard(cx: &mut Context, panel: &Panel) {
         .width(Pixels(46.))
         .height(Pixels(CONTROL_H));
         label(cx, "SCALE");
-        let wheel = panel.clone();
         let host = panel.clone();
-        build_multi_sectioned_enum_dropdown(
+        let params = panel.params.clone();
+        jishyn_ui::controls::build_cascading_menu_dropdown(
             cx,
-            DataModel::params.map(|p| scale_index(p).map_or("Custom", |i| SCALES[i].0).to_owned()),
-            || true,
-            move |cx, d| {
-                wheel.scale(
-                    cx,
-                    SCALES[(scale_index(&wheel.params).unwrap_or(0) as isize + d)
-                        .rem_euclid(SCALES.len() as isize) as usize]
-                        .1,
-                )
+            move |cx| presets::scale_trigger(cx, params.clone()),
+            scales::menu,
+            move |cx, choice| {
+                if let Some(notes) = choice {
+                    host.apply(cx, rotated(notes, 0, host.params.root_key.value() as usize));
+                } else {
+                    presets::open_scale(cx);
+                }
             },
-            move |cx, s| host.scale(cx, s),
-            &[EnumDropdownCategory {
-                name: "SCALE",
-                items: &SCALES,
-            }],
         )
         .id("j-color-scale")
-        .width(Pixels(96.))
+        .width(Pixels(136.))
         .height(Pixels(CONTROL_H));
-        for (name, id) in [
-            ("ALL", "j-color-all"),
-            ("CLR", "j-color-clr"),
-            ("INV", "j-color-inv"),
-        ] {
-            let host = panel.clone();
-            Button::new(
-                cx,
-                move |cx| {
-                    let states = host.params.notes().map(|n| match name {
-                        "ALL" => State::Active,
-                        "CLR" => State::Remap,
-                        _ => match n.value() {
-                            State::Active => State::Remap,
-                            State::Remap => State::Active,
-                            State::Suppress => State::Suppress,
-                        },
-                    });
-                    host.apply(cx, states);
-                },
-                move |cx| bold_label(cx, name, "fx-subtab-lbl").hoverable(false),
-            )
-            .id(id)
-            .class("fx-mb-side-btn")
-            .width(Pixels(32.))
-            .height(Pixels(PILL_H))
-            .top(Stretch(1.))
-            .bottom(Stretch(1.));
-        }
-        scrub(cx, panel, "SHFT", "j-color-shift-scrub", 48., |p| &p.shift);
         Element::new(cx).width(Stretch(1.));
         label(cx, "MIDI");
         use ColorMidiModeParam::*;
@@ -720,6 +682,41 @@ fn keyboard(cx: &mut Context, panel: &Panel) {
     .id("j-color-piano")
     .height(Pixels(88.))
     .width(Stretch(1.));
+    HStack::new(cx, |cx| {
+        for (name, id) in [
+            ("ALL", "j-color-all"),
+            ("CLR", "j-color-clr"),
+            ("INV", "j-color-inv"),
+        ] {
+            let host = panel.clone();
+            Button::new(
+                cx,
+                move |cx| {
+                    let states = host.params.notes().map(|n| match name {
+                        "ALL" => State::Active,
+                        "CLR" => State::Remap,
+                        _ => match n.value() {
+                            State::Active => State::Remap,
+                            State::Remap => State::Active,
+                            State::Suppress => State::Suppress,
+                        },
+                    });
+                    host.apply(cx, states);
+                },
+                move |cx| bold_label(cx, name, "fx-subtab-lbl").hoverable(false),
+            )
+            .id(id)
+            .class("fx-mb-side-btn")
+            .width(Pixels(32.))
+            .height(Pixels(PILL_H))
+            .top(Stretch(1.))
+            .bottom(Stretch(1.));
+        }
+        Element::new(cx).width(Stretch(1.));
+        scrub(cx, panel, "SHFT", "j-color-shift-scrub", 64., |p| &p.shift);
+    })
+    .height(Pixels(PILL_H))
+    .col_between(Pixels(SPACE_MD));
 }
 const WHITE: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
 const BLACK: [(usize, usize); 5] = [(1, 1), (2, 3), (4, 6), (5, 8), (6, 10)];
@@ -967,6 +964,7 @@ impl ColorSpectrumScope {
     fn cursor(&mut self, cx: &mut EventContext, on: Option<Edge>) {
         if self.hover != on {
             self.hover = on;
+            cx.needs_redraw();
             cx.emit(WindowEvent::SetCursor(if on == Some(Edge::Thr) {
                 CursorIcon::NsResize
             } else if on.is_some() {
@@ -1051,10 +1049,21 @@ impl View for ColorSpectrumScope {
                     } else {
                         let on = self.hit(cx);
                         self.cursor(cx, on);
+                        if let Some(edge) = on {
+                            self.tooltip(
+                                cx,
+                                edge,
+                                edge.param(&self.panel.params)
+                                    .unmodulated_normalized_value(),
+                            );
+                        } else {
+                            cx.emit(UiKitEvent::HideTooltip);
+                        }
                         return;
                     }
                 }
                 WindowEvent::MouseOut if self.drag.is_none() => {
+                    cx.emit(UiKitEvent::HideTooltip);
                     self.cursor(cx, None);
                     return;
                 }
@@ -1177,7 +1186,17 @@ impl View for ColorSpectrumScope {
             let tab_y = if low { f.iy + 6. * d } else { bottom - 6. * d };
             let mut tab = vg::Path::new();
             tab.rounded_rect(tab_x - 11. * d, tab_y - 6. * d, 22. * d, 12. * d, 2. * d);
-            canvas.fill_path(&tab, &vg::Paint::color(vg_color(&p.surface_hover, 245)));
+            canvas.fill_path(
+                &tab,
+                &vg::Paint::color(vg_color(
+                    if self.hover == Some(edge) {
+                        &p.accent_primary
+                    } else {
+                        &p.surface_hover
+                    },
+                    245,
+                )),
+            );
             text(
                 canvas,
                 &self.bold_font,
@@ -1212,7 +1231,17 @@ impl View for ColorSpectrumScope {
             12. * d,
             2. * d,
         );
-        canvas.fill_path(&tab, &vg::Paint::color(vg_color(&p.surface_hover, 255)));
+        canvas.fill_path(
+            &tab,
+            &vg::Paint::color(vg_color(
+                if self.hover == Some(Edge::Thr) {
+                    &p.surface_mid
+                } else {
+                    &p.surface_hover
+                },
+                255,
+            )),
+        );
         text(
             canvas,
             &self.bold_font,
@@ -1268,7 +1297,8 @@ mod tests {
     }
     #[test]
     fn key_rotation_keeps_suppression() {
-        let mut notes = pattern(0, SCALES[0].1);
+        let mut notes = [State::Remap; 12];
+        notes[0] = State::Active;
         notes[1] = State::Suppress;
         let shifted = rotated(notes, 0, 11);
         assert_eq!(shifted[0], State::Suppress);

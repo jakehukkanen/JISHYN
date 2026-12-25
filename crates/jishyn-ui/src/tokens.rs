@@ -118,11 +118,11 @@ pub const MBDIST_SOLO_W: f32 = 24.0;
 pub const MBDIST_BANK_TITLE_H: f32 = 14.0;
 pub const MBDIST_DIVIDER_W: f32 = 1.0;
 
-pub const COLOR_WINDOW_W: u32 = 720;
-pub const COLOR_WINDOW_H: u32 = 496;
+pub const COLOR_WINDOW_W: u32 = 480;
+pub const COLOR_WINDOW_H: u32 = 532;
 pub const COLOR_SPECTRUM_CARD_H: f32 = 186.;
-pub const COLOR_KEYBOARD_CARD_H: f32 = 126.;
-pub const COLOR_DECK_CARD_H: f32 = 110.;
+pub const COLOR_KEYBOARD_CARD_H: f32 = 146.;
+pub const COLOR_DECK_CARD_H: f32 = 126.;
 pub const COLOR_KNOB: f32 = 42.;
 
 pub const HENSHYN_WINDOW_W: u32 = 720;
@@ -254,6 +254,15 @@ mod tests {
 
     #[test]
     fn j_color_workstation_fits_chassis() {
+        assert_eq!((COLOR_WINDOW_W, COLOR_WINDOW_H), (480, 532));
+        assert_eq!(
+            COLOR_KEYBOARD_CARD_H,
+            2. * CARD_PAD + 2. * SPACE_SM + CONTROL_H + 88. + PILL_H
+        );
+        assert_eq!(
+            COLOR_SPECTRUM_CARD_H,
+            2. * CARD_PAD + 2. * SPACE_MD + 126. + 2. * PILL_H
+        );
         assert_eq!(
             STANDALONE_FX_HEADER_H
                 + 2. * STANDALONE_FX_PAD

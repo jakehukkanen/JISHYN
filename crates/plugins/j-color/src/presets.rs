@@ -1,7 +1,7 @@
 //! The workstation bank is local to this editor. No filesystem access on the audio thread.
 use crate::{
     ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam, JColorParams,
-    PitchClassStateParam,
+    PitchClassStateParam, scales,
 };
 use jishyn_ui::{
     controls::{ArrowButton, ArrowDir, bold_label, build_dropdown_trigger_labels},
@@ -18,10 +18,10 @@ use std::{
 
 // Keep capture, Init and automation gestures on the same list of typed, plain values.
 macro_rules! preset_fields {
-    ($($field:ident: $ty:ty),+ $(,)?) => {
+    ($($(#[$attr:meta])* $field:ident: $ty:ty),+ $(,)?) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         struct Preset {
-            $($field: $ty,)+
+            $($(#[$attr])* $field: $ty,)+
         }
 
         impl Preset {
@@ -77,7 +77,7 @@ preset_fields! {
     gate_mute: bool,
     lo_split: f32,
     hi_split: f32,
-    trans: f32,
+    #[serde(alias="trans")] snap: f32,
     mix: f32,
     out_gain: f32,
 }
@@ -148,7 +148,7 @@ fn load(dir: &Path, name: &str) -> Result<Preset, String> {
     let data = fs::read(dir.join(format!("{name}.json"))).map_err(|_| "Cannot open preset")?;
     let p: Preset = serde_json::from_slice(&data).map_err(|_| "Invalid J-COLOR preset")?;
     if ![
-        p.pull, p.purify, p.glide, p.bloom, p.lo_split, p.hi_split, p.trans, p.mix,
+        p.pull, p.purify, p.glide, p.bloom, p.lo_split, p.hi_split, p.snap, p.mix,
     ]
     .iter()
     .all(|v| (0.0..=1.).contains(v))
@@ -171,6 +171,8 @@ struct Browser {
     names: Vec<String>,
     loaded: Arc<(String, Preset)>,
     editing: bool,
+    scale: bool,
+    user: Arc<Vec<scales::Scale>>,
     draft: String,
     error: String,
 }
@@ -178,7 +180,7 @@ struct Browser {
 enum Action {
     Load(String),
     Step(isize),
-    Open,
+    Open(bool),
     Edit(String),
     Save,
     Cancel,
@@ -196,6 +198,11 @@ impl Browser {
         Ok(())
     }
     fn save(&mut self) -> Result<(), String> {
+        if self.scale {
+            self.user = Arc::new(scales::save(&self.draft, &self.params)?);
+            self.editing = false;
+            return Ok(());
+        }
         let dir = folder()?;
         let name = self.draft.trim().to_owned();
         let preset = Preset::capture(&self.params);
@@ -223,8 +230,9 @@ impl Model for Browser {
                         (index as isize + delta).rem_euclid(self.names.len() as isize) as usize;
                     self.select(self.names[next].clone())
                 }
-                Action::Open => {
-                    self.draft = if self.loaded.0 == "Init" {
+                Action::Open(scale) => {
+                    self.scale = *scale;
+                    self.draft = if self.scale || self.loaded.0 == "Init" {
                         String::new()
                     } else {
                         self.loaded.0.clone()
@@ -262,6 +270,8 @@ pub(super) fn install(cx: &mut Context, params: Arc<JColorParams>, gui: Arc<dyn 
         names,
         loaded,
         editing: false,
+        scale: false,
+        user: Arc::new(scales::load()),
         draft: String::new(),
         error: String::new(),
     }
@@ -289,8 +299,8 @@ pub(super) fn header(cx: &mut Context, params: Arc<JColorParams>) {
                         ""
                     };
                     let name = &loaded.0;
-                    let short = if name.chars().count() > 17 {
-                        format!("{}…", name.chars().take(16).collect::<String>())
+                    let short = if name.chars().count() > 8 {
+                        format!("{}…", name.chars().take(7).collect::<String>())
                     } else {
                         name.clone()
                     };
@@ -316,24 +326,23 @@ pub(super) fn header(cx: &mut Context, params: Arc<JColorParams>) {
             },
         )
         .id("j-color-presets")
-        .width(Pixels(166.))
+        .width(Pixels(88.))
         .height(Pixels(CONTROL_H));
         step(cx, ArrowDir::Right, 1);
         Button::new(
             cx,
-            |cx| cx.emit(Action::Open),
+            |cx| cx.emit(Action::Open(false)),
             |cx| bold_label(cx, "SAVE", "mini-label").hoverable(false),
         )
         .class("fx-mb-side-btn")
-        .width(Pixels(46.))
+        .width(Pixels(40.))
         .height(Pixels(CONTROL_H));
     })
     .width(Auto)
     .height(Pixels(CONTROL_H))
     .col_between(Pixels(SPACE_SM))
     .top(Stretch(1.))
-    .bottom(Stretch(1.))
-    .right(Pixels(SPACE_LG));
+    .bottom(Stretch(1.));
 }
 
 pub(super) fn overlay(cx: &mut Context) {
@@ -358,7 +367,11 @@ pub(super) fn overlay(cx: &mut Context) {
                     bold_label(
                         cx,
                         if editing {
-                            "SAVE PRESET"
+                            if Browser::scale.get(cx) {
+                                "SAVE SCALE"
+                            } else {
+                                "SAVE PRESET"
+                            }
                         } else {
                             "PRESET ERROR"
                         },
@@ -422,6 +435,16 @@ pub(super) fn overlay(cx: &mut Context) {
     );
 }
 
+pub fn open_scale(cx: &mut EventContext) {
+    cx.emit(Action::Open(true));
+}
+pub fn scale_trigger(cx: &mut Context, params: Arc<JColorParams>) {
+    build_dropdown_trigger_labels(
+        cx,
+        Browser::user.map(move |user| scales::display(&params, user)),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,7 +453,14 @@ mod tests {
         let params = JColorParams::default();
         let mut p = Preset::init(&params);
         assert_eq!(p, Preset::capture(&params));
-        p.resolution = ColorResParam::Tight;
+        let legacy = serde_json::to_string(&p)
+            .unwrap()
+            .replace("2048", "512")
+            .replace("\"snap\"", "\"trans\"");
+        let restored: Preset = serde_json::from_str(&legacy).unwrap();
+        assert_eq!(restored.resolution, ColorResParam::Standard);
+        assert_eq!(restored.snap, p.snap);
+        p.resolution = ColorResParam::ChordHq;
         p.formant_snap = true;
         p.lo_split = 0.37;
         p.note_cs = PitchClassStateParam::Suppress;
