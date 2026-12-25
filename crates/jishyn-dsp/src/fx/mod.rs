@@ -594,7 +594,8 @@ impl SubBusProcessor {
     }
 }
 
-const MAX_BUS_ALIGN_SAMPLES: usize = 32768;
+/// Ring capacity shared by rack buses and parallel direct outputs.
+pub const MAX_BUS_ALIGN_SAMPLES: usize = 32768;
 
 struct BusDelayLine {
     history: [(f32, f32); MAX_BUS_ALIGN_SAMPLES],

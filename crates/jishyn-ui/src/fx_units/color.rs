@@ -989,7 +989,7 @@ impl Edge {
                 (v, p.hz(false, v))
             }
             Self::Hi => {
-                let v = if pos >= 1. {
+                let v = if pos >= 1. || (p.rack && pos > self.position_for_hz(18000.)) {
                     p.norm(true, 0.)
                 } else {
                     p.norm(true, hz.max(p.hz(false, p.lo)))
@@ -998,7 +998,7 @@ impl Edge {
             }
         };
         // Anchor the next delta at the limit even if the host applies edits later.
-        // Keep sub-threshold movement so small drags can leave LO's OFF range.
+        // Keep sub-threshold movement so small drags can leave either OFF range.
         let anchor = if effective_hz == 0. {
             pos
         } else {
@@ -1589,6 +1589,26 @@ mod tests {
         let (hi, anchor) = Edge::Hi.drag_value(0.05, p);
         assert_eq!(hi, 0.);
         assert!(Edge::Hi.drag_value(anchor + 0.001, p).0 > hi);
+    }
+
+    #[test]
+    fn rack_high_split_enters_and_leaves_off_in_fine_steps() {
+        let mut p = Splits {
+            lo: 0.,
+            hi: 1.,
+            thr: 0.,
+            rack: true,
+        };
+        let limit = Edge::Hi.position(p);
+        assert!(Edge::Hi.drag_value(limit, p).0 > 0.);
+        let (off, _) = Edge::Hi.drag_value(limit + 0.001, p);
+        assert_eq!(off, 0.);
+        p.hi = off;
+        let mut anchor = Edge::Hi.position(p);
+        for _ in 0..16 {
+            (p.hi, anchor) = Edge::Hi.drag_value(anchor - 0.001, p);
+        }
+        assert!((0.99..1.).contains(&p.hi));
     }
 
     #[test]

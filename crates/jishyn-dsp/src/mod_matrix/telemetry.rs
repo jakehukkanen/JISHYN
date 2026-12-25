@@ -393,14 +393,17 @@ impl ModUiTelemetry {
     }
 
     #[inline]
+    fn fx_index(bus: usize, slot: usize) -> usize {
+        bus.min(FX_MOD_BUSES - 1) * FX_MOD_SLOTS_PER_BUS + slot.min(FX_MOD_SLOTS_PER_BUS - 1)
+    }
+
+    #[inline]
     pub fn color_telemetry(&self, bus: usize, slot: usize) -> &crate::ColorTelemetry {
-        &self.color_telemetry[bus * FX_MOD_SLOTS_PER_BUS + slot]
+        &self.color_telemetry[Self::fx_index(bus, slot)]
     }
     #[inline]
     pub fn fx_scope(&self, bus: usize, slot: usize) -> &FxScopeRing {
-        let idx =
-            bus.min(FX_MOD_BUSES - 1) * FX_MOD_SLOTS_PER_BUS + slot.min(FX_MOD_SLOTS_PER_BUS - 1);
-        &self.fx_scopes[idx]
+        &self.fx_scopes[Self::fx_index(bus, slot)]
     }
 
     #[inline]
@@ -443,4 +446,17 @@ impl ModUiTelemetry {
             0.0
         }
     }
+}
+
+#[test]
+fn color_telemetry_clamps_bus_and_slot_independently() {
+    let ui = ModUiTelemetry::new();
+    assert!(std::ptr::eq(
+        ui.color_telemetry(usize::MAX, 0),
+        ui.color_telemetry(FX_MOD_BUSES - 1, 0)
+    ));
+    assert!(std::ptr::eq(
+        ui.color_telemetry(0, usize::MAX),
+        ui.color_telemetry(0, FX_MOD_SLOTS_PER_BUS - 1)
+    ));
 }

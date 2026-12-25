@@ -792,6 +792,8 @@ impl ColorMidiTracker {
     }
 }
 pub struct ColorStereo {
+    level_slew: f32,
+    peak_decay: f32,
     sr: f32,
     plans: [Plan; 3],
     resolution: ColorResolution,
@@ -817,6 +819,8 @@ impl ColorStereo {
             .max()
             .unwrap();
         Self {
+            level_slew: 1. - (-1. / (sample_rate * 0.005)).exp(),
+            peak_decay: (-1. / (sample_rate * 0.15)).exp(),
             sr: sample_rate,
             plans,
             resolution: ColorResolution::default(),
@@ -945,7 +949,7 @@ impl ColorStereo {
             },
         ];
         let levels = self.levels.get_or_insert(targets);
-        let slew = 1. - (-1. / (self.sr * 0.005)).exp();
+        let slew = self.level_slew;
         let mut peaks = [0_f32; 2];
         let len = left.len().min(right.len());
         for (l, r) in left.iter_mut().zip(right) {
@@ -982,7 +986,11 @@ impl ColorStereo {
             }
         }
         if let Some(t) = t {
-            let decay = (-(len as f32) / (self.sr * 0.15)).exp();
+            let decay = if len == 1 {
+                self.peak_decay
+            } else {
+                (-(len as f32) / (self.sr * 0.15)).exp()
+            };
             for (slot, peak) in [&t.peak_in, &t.peak_out].into_iter().zip(peaks) {
                 slot.store(
                     peak.max(f32::from_bits(slot.load(Relaxed)) * decay)
@@ -1010,6 +1018,28 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn rack_slew_and_peak_decay_follow_sample_rate_changes() {
+        let mut engine = ColorStereo::new(48000.);
+        let t = ColorTelemetry::default();
+        for sr in [48000., 96000.] {
+            engine.set_sample_rate(sr);
+            let mut p = params();
+            p.mix = 0.;
+            engine.process_sample(1., 1., &p, Some(&t), None);
+            p.mix = 1.;
+            engine.process_sample(0., 0., &p, Some(&t), None);
+            assert_eq!(engine.levels.unwrap()[0], 1. - (-1. / (sr * 0.005)).exp());
+            assert_eq!(
+                f32::from_bits(t.peak_in.load(Relaxed)),
+                (-1. / (sr * 0.15)).exp()
+            );
+            engine.process(&mut [0.; 64], &mut [0.; 64], &p, &t);
+            let peak = f32::from_bits(t.peak_in.load(Relaxed));
+            assert!((peak - (-65. / (sr * 0.15)).exp()).abs() < 1e-6);
+        }
+    }
+
     fn sine(hz: f32, i: usize) -> f32 {
         (TAU * hz * i as f32 / 48000.).sin()
     }
