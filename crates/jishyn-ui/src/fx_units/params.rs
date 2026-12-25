@@ -2,8 +2,12 @@
 //! consumed by both `JISHYN` and standalone FX plugins (`crates/plugins/*`).
 
 use crate::controls::EnumDropdownCategory;
-use jishyn_dsp::{DistortionMode, FilterMode, FxFilterSlope};
+use jishyn_dsp::{
+    ColorMidiMode, ColorMode, ColorResolution, DistortionMode, FilterMode, FxFilterSlope,
+    PitchClassState,
+};
 use nih_plug::prelude::Enum;
+use serde::{Deserialize, Serialize};
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DistortionModeParam {
@@ -374,71 +378,6 @@ pub const FX_FILTER_SLOPE_ITEMS: &[(&str, FxFilterSlopeParam)] = &[
     ("48 dB", FxFilterSlopeParam::Db48),
 ];
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn assert_categories_match_items<E: Enum + Copy + PartialEq + std::fmt::Debug>(
-        trigger_items: &[(&str, E)],
-        categories: &[EnumDropdownCategory<E>],
-        expected_len: usize,
-    ) {
-        let mut flat: Vec<(&str, E)> = Vec::new();
-        let mut seen: Vec<E> = Vec::new();
-        for cat in categories {
-            assert!(!cat.items.is_empty(), "Empty category: {}", cat.name);
-            for &(lbl, val) in cat.items {
-                assert!(
-                    !seen.contains(&val),
-                    "Duplicate variant {val:?} in category {}",
-                    cat.name
-                );
-                seen.push(val);
-                flat.push((lbl, val));
-            }
-        }
-        assert_eq!(seen.len(), expected_len, "Missing variants in categories");
-        assert_eq!(
-            flat, trigger_items,
-            "Category flattened order must match trigger_items 1:1"
-        );
-    }
-
-    #[test]
-    fn distortion_categories_complete_and_ordered() {
-        assert_categories_match_items(MB_DIST_MODE_ITEMS, DISTORTION_MODE_CATEGORIES, 14);
-    }
-
-    #[test]
-    fn filter_categories_complete_and_ordered() {
-        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 19);
-        for &(_, mode) in FX_FILTER_MODE_ITEMS {
-            assert_eq!(FilterMode::from(mode) as usize, mode.to_index());
-        }
-        assert_eq!(
-            FX_FILTER_MODE_CATEGORIES
-                .iter()
-                .map(|cat| cat.name)
-                .collect::<Vec<_>>(),
-            ["NORMAL", "SPECIAL", "MULTI"]
-        );
-    }
-
-    #[test]
-    fn distortion_short_labels_are_compact() {
-        for &(_, mode) in MB_DIST_MODE_ITEMS {
-            let short = mode.short_label();
-            assert!(
-                !short.is_empty() && short.len() <= 4,
-                "short_label({mode:?}) = {short:?} must be 1..=4 chars"
-            );
-        }
-    }
-}
-
-use jishyn_dsp::{ColorMidiMode, ColorMode, ColorResolution, PitchClassState};
-use serde::{Deserialize, Serialize};
-
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColorResParam {
     #[name = "1024"]
@@ -566,3 +505,65 @@ pub const COLOR_KEY_ITEMS: [(&str, ColorRootKeyParam); 12] = [
     ("A#", ColorRootKeyParam::As),
     ("B", ColorRootKeyParam::B),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_categories_match_items<E: Enum + Copy + PartialEq + std::fmt::Debug>(
+        trigger_items: &[(&str, E)],
+        categories: &[EnumDropdownCategory<E>],
+        expected_len: usize,
+    ) {
+        let mut flat: Vec<(&str, E)> = Vec::new();
+        let mut seen: Vec<E> = Vec::new();
+        for cat in categories {
+            assert!(!cat.items.is_empty(), "Empty category: {}", cat.name);
+            for &(lbl, val) in cat.items {
+                assert!(
+                    !seen.contains(&val),
+                    "Duplicate variant {val:?} in category {}",
+                    cat.name
+                );
+                seen.push(val);
+                flat.push((lbl, val));
+            }
+        }
+        assert_eq!(seen.len(), expected_len, "Missing variants in categories");
+        assert_eq!(
+            flat, trigger_items,
+            "Category flattened order must match trigger_items 1:1"
+        );
+    }
+
+    #[test]
+    fn distortion_categories_complete_and_ordered() {
+        assert_categories_match_items(MB_DIST_MODE_ITEMS, DISTORTION_MODE_CATEGORIES, 14);
+    }
+
+    #[test]
+    fn filter_categories_complete_and_ordered() {
+        assert_categories_match_items(FX_FILTER_MODE_ITEMS, FX_FILTER_MODE_CATEGORIES, 19);
+        for &(_, mode) in FX_FILTER_MODE_ITEMS {
+            assert_eq!(FilterMode::from(mode) as usize, mode.to_index());
+        }
+        assert_eq!(
+            FX_FILTER_MODE_CATEGORIES
+                .iter()
+                .map(|cat| cat.name)
+                .collect::<Vec<_>>(),
+            ["NORMAL", "SPECIAL", "MULTI"]
+        );
+    }
+
+    #[test]
+    fn distortion_short_labels_are_compact() {
+        for &(_, mode) in MB_DIST_MODE_ITEMS {
+            let short = mode.short_label();
+            assert!(
+                !short.is_empty() && short.len() <= 4,
+                "short_label({mode:?}) = {short:?} must be 1..=4 chars"
+            );
+        }
+    }
+}
