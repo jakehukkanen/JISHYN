@@ -131,7 +131,7 @@ pub fn fx_accent_rgb(fx_type: FxType) -> (u8, u8, u8) {
         FxType::Flanger => (156, 168, 255),
         FxType::TalkWah => (238, 128, 188),
         FxType::FreqShifter => (116, 214, 245),
-        FxType::Convolution => (164, 178, 255),
+        FxType::Color | FxType::Convolution => (164, 178, 255),
     }
 }
 
@@ -202,7 +202,12 @@ impl View for FxSlotVisualizer {
                 let font = ensure_canvas_bold_font(canvas, &self.bold_font);
                 paint_convolution_scope(canvas, bounds, dpx, &snap, &pal, font);
             }
-            FxType::Off | FxType::Utility | FxType::Chorus | FxType::Delay | FxType::Reverb => {}
+            FxType::Color
+            | FxType::Off
+            | FxType::Utility
+            | FxType::Chorus
+            | FxType::Delay
+            | FxType::Reverb => {}
         }
     }
 }

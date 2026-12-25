@@ -16,9 +16,6 @@ use std::sync::{
 };
 use worker::FxProvisionWorker;
 
-// Match the rack alignment history.
-const ALIGN_FRAMES: usize = 8192;
-
 mod presets;
 
 pub struct ShynkickPlugin {
@@ -65,7 +62,7 @@ impl ShynkickPlugin {
             rate: 44100.,
             factor: 1,
             audition: Default::default(),
-            direct: vec![[0.; 2]; ALIGN_FRAMES],
+            direct: vec![[0.; 2]; jishyn_dsp::fx::MAX_BUS_ALIGN_SAMPLES],
             cursor: 0,
             wave: Default::default(),
             loop_beat: 0.,
@@ -138,11 +135,16 @@ impl ShynkickPlugin {
             tempo,
             None,
         );
+        let [dl, dr] = self.align_direct(direct, delay);
+        [(l + dl) * self.gain, (r + dr) * self.gain]
+    }
+
+    fn align_direct(&mut self, direct: [f32; 2], delay: usize) -> [f32; 2] {
         let n = self.direct.len();
         self.direct[self.cursor] = direct;
-        let [dl, dr] = self.direct[(self.cursor + n - delay.min(n - 1)) % n];
+        let aligned = self.direct[(self.cursor + n - delay.min(n - 1)) % n];
         self.cursor = (self.cursor + 1) % n;
-        [(l + dl) * self.gain, (r + dr) * self.gain]
+        aligned
     }
 }
 

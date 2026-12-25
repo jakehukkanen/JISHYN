@@ -1,0 +1,271 @@
+name = "jishyn_color_fx_unit"
+description = "Color rack controls and centered spectral workstation in JISHYN."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 160
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:SPECTRAL[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+# The noise oscillator also has a COLOR label.
+[[steps]]
+action = "ui_click"
+selector = "text:Color[1]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p1_1"
+expect_text_contains = "100.0%"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p2_1"
+expect_text_contains = "30.0%"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p4_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:EDIT[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-COLOR[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:THRESH[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:SCULPT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FRMNT[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_click"
+x = 675
+y = 585
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:THRESH[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p13_1"
+expect_enabled = true
+
+# Drag MS1 from the pop-out source dock to OUT on the MAIN deck.
+[[steps]]
+action = "mouse_drag"
+x1 = 579
+y1 = 732
+x2 = 962
+y2 = 665
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "send_note"
+channel = 0
+note = 60
+velocity = 0.9
+on = true
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "key_press"
+key = "escape"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-COLOR[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 160
+y = 120
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-COLOR[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 1007
+y = 192
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-COLOR[0]"
+expect_visible = true
+
+[[steps]]
+action = "set_param"
+param_id = "250031198" # bus_c_fx_type_1
+normalized = 0.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

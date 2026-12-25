@@ -259,6 +259,7 @@ pub(crate) struct UiData {
     pub impulses_dir_display: String,
     pub mod_menu: ModContextMenuState,
     pub fx_menu: FxOverlayMenuState,
+    pub fx_popout: jishyn_ui::fx_rack::popout::FxPopoutState,
 }
 
 impl UiData {
@@ -787,6 +788,18 @@ impl Model for UiData {
             }
         });
         event.map(|event, meta| match event {
+            FxRackEvent::OpenFxPopout(bus, slot) => {
+                self.fx_popout.0 = Some(jishyn_ui::fx_rack::popout::FxPopoutTarget {
+                    bus: *bus,
+                    slot: *slot,
+                    fx_type: jishyn_dsp::FxType::Color,
+                });
+                meta.consume();
+            }
+            FxRackEvent::CloseFxPopout => {
+                self.fx_popout.0 = Option::None;
+                meta.consume();
+            }
             FxRackEvent::ToggleIrFolder(folder) => {
                 fx_rack::convolution_ops::toggle_ir_folder(self, folder);
                 meta.consume();
@@ -1133,7 +1146,8 @@ fn build_jishyn_ui_inner(
         wavetables_dir_display: format_dir_display(initial_cfg.wavetables_dir.as_deref()),
         impulses_dir_display: format_dir_display(initial_cfg.impulses_dir.as_deref()),
         mod_menu: ModContextMenuState::default(),
-        fx_menu: FxOverlayMenuState::default(),
+        fx_menu: Default::default(),
+        fx_popout: Default::default(),
     }
     .build(cx);
 
@@ -1165,6 +1179,7 @@ fn build_jishyn_ui_inner(
                         cx.needs_redraw();
                     }
                     cx.emit(FxRackEvent::HideFxOverlayMenu);
+                    cx.emit(FxRackEvent::CloseFxPopout);
                     cx.emit(UiEvent::HideModContextMenu);
                     meta.consume();
                 }
@@ -1233,6 +1248,11 @@ fn build_jishyn_ui_inner(
         .height(Stretch(1.0));
 
         // Global floating value tooltip overlay
+        jishyn_ui::fx_rack::popout::build_fx_popout_overlay(
+            cx,
+            Arc::new(JishynFxRackHost(mod_ui_fx_menu.clone())),
+            gui_ctx_fx_menu.clone(),
+        );
         jishyn_ui::build_tooltip_overlay(cx, BASE_WIDTH as f32, BASE_HEIGHT as f32);
 
         build_mod_context_menu_overlay(cx, mod_ui.clone(), params_menu, gui_ctx_menu);

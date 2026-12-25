@@ -62,6 +62,11 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
     g_unit: Arc<dyn GuiContext>,
     m_unit: Arc<dyn FxRackHost<Params = P>>,
 ) {
+    if fx_type == FxType::Color {
+        let panel = color_panel(m_unit, g_unit, bus_idx, slot_idx, 0);
+        crate::fx_units::build_color_fx_unit_body(cx, &panel, bus_idx, slot_idx);
+        return;
+    }
     if fx_type == FxType::Utility {
         #[derive(Clone, Copy)]
         struct RackUtilitySlotParams {
@@ -798,5 +803,105 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
             move || slot_scope_snapshot(bus_idx, slot_idx, &p_scope, &m_scope),
             tokens::KNOB_FX_UNIT_2X2,
         );
+    }
+}
+
+use crate::fx_units::{
+    PitchClassStateParam as State,
+    color::{ColorControls, ColorMeterSource, ColorPanel, ColorUnitParams},
+    color_scales::{self, Notes},
+};
+#[derive(Clone, Copy)]
+pub(super) struct ColorSlot(usize, usize);
+struct RackMeters<P: FxRackParams>(Arc<dyn FxRackHost<Params = P>>, ColorSlot);
+impl<P: FxRackParams> ColorMeterSource for RackMeters<P> {
+    fn meters(&self) -> &jishyn_dsp::ColorTelemetry {
+        self.0.color_telemetry(self.1.0, self.1.1)
+    }
+}
+pub(super) fn color_panel<P: FxRackParams>(
+    host: Arc<dyn FxRackHost<Params = P>>,
+    gui: Arc<dyn GuiContext>,
+    bus: usize,
+    slot: usize,
+    tag: u8,
+) -> Arc<ColorPanel<P, ColorSlot>> {
+    let a = ColorSlot(bus, slot);
+    let targets = slot_mod_targets(host.as_ref(), bus, slot).map(|(d, h, _)| (d, h, tag));
+    ColorPanel::new(
+        host.params(),
+        gui,
+        a,
+        Arc::new(RackMeters(host, a)),
+        targets,
+    )
+}
+impl<P: FxRackParams> ColorUnitParams<P> for ColorSlot {
+    fn lens() -> impl Lens<Target = Arc<P>> + Clone {
+        P::params_lens()
+    }
+    fn revision() -> impl Lens<Target = u64> + Clone {
+        P::mod_val_rev_lens()
+    }
+    fn slot(self) -> Option<(usize, usize)> {
+        Some((self.0, self.1))
+    }
+    fn controls(self, p: &P) -> ColorControls<'_> {
+        let s = &p.fx_bus_slots(self.0)[self.1];
+        ColorControls {
+            enabled: &s.enabled,
+            resolution: &s.color_res,
+            root_key: &s.color_key,
+            mode: &s.color_mode,
+            midi_mode: &s.color_midi,
+            formant_snap: &s.color_formant_snap,
+            gate_mute: &s.color_gate_mute,
+            values: std::array::from_fn(|i| s.param_at(i)),
+        }
+    }
+    fn notes(self, p: &P) -> Notes {
+        let s = &p.fx_bus_slots(self.0)[self.1];
+        jishyn_dsp::notes_from_masks(
+            s.color_active_mask.value() as u16,
+            s.color_suppress_mask.value() as u16,
+        )
+        .map(|state| match state {
+            jishyn_dsp::PitchClassState::Active => State::Active,
+            jishyn_dsp::PitchClassState::Suppress => State::Suppress,
+            _ => State::Remap,
+        })
+    }
+    fn write(self, p: &P, setter: &nih_plug::prelude::ParamSetter, notes: Notes) {
+        let s = &p.fx_bus_slots(self.0)[self.1];
+        for (param, state) in [
+            (&s.color_active_mask, State::Active),
+            (&s.color_suppress_mask, State::Suppress),
+        ] {
+            let mask = notes
+                .iter()
+                .enumerate()
+                .fold(0, |mask, (i, n)| mask | (((*n == state) as i32) << i));
+            if mask != param.value() {
+                setter.begin_set_parameter(param);
+                setter.set_parameter(param, mask);
+                setter.end_set_parameter(param);
+            }
+        }
+    }
+    fn scale_trigger(self, cx: &mut Context, p: Arc<P>) {
+        crate::controls::build_dropdown_trigger_labels(
+            cx,
+            super::popout::ScaleDialog::user.map(move |user| {
+                let notes = color_scales::rotated(
+                    self.notes(p.as_ref()),
+                    self.controls(p.as_ref()).root_key.value() as usize,
+                    0,
+                );
+                color_scales::display(&notes, user)
+            }),
+        );
+    }
+    fn save_scale(self, cx: &mut EventContext, notes: Notes) {
+        cx.emit(super::popout::SaveScale::Open(notes));
     }
 }

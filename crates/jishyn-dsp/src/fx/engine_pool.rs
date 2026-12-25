@@ -43,6 +43,7 @@ pub enum ActiveFxEngine {
     Flanger(Box<FlangerStereo>),
     FreqShifter(Box<FreqShifterStereo>),
     TalkWah(Box<TalkWahStereo>),
+    Color(Box<crate::ColorStereo>),
     Convolution(Box<ConvolutionStereo>),
 }
 
@@ -68,6 +69,7 @@ impl ActiveFxEngine {
             FxType::Flanger => Self::Flanger(Box::new(FlangerStereo::new(sr))),
             FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
             FxType::TalkWah => Self::TalkWah(Box::new(TalkWahStereo::new(sr))),
+            FxType::Color => Self::Color(Box::new(crate::ColorStereo::new(sr))),
             FxType::Convolution => Self::Convolution(Box::new(ConvolutionStereo::new(sr))),
         }
     }
@@ -92,6 +94,7 @@ impl ActiveFxEngine {
             Self::Flanger(_) => FxType::Flanger,
             Self::FreqShifter(_) => FxType::FreqShifter,
             Self::TalkWah(_) => FxType::TalkWah,
+            Self::Color(_) => FxType::Color,
             Self::Convolution(_) => FxType::Convolution,
         }
     }
@@ -121,6 +124,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.set_sample_rate(sr),
             Self::FreqShifter(e) => e.set_sample_rate(sr),
             Self::TalkWah(e) => e.set_sample_rate(sr),
+            Self::Color(e) => e.set_sample_rate(sr),
             Self::Convolution(e) => e.set_sample_rate(sr),
         }
     }
@@ -144,6 +148,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.reset(),
             Self::FreqShifter(e) => e.reset(),
             Self::TalkWah(e) => e.reset(),
+            Self::Color(e) => e.reset(),
             Self::Convolution(e) => e.reset(),
         }
     }
@@ -162,9 +167,47 @@ impl ActiveFxEngine {
         tempo_bpm: f32,
         keytrack_hz: f32,
         conv_impulse: Option<&PreparedImpulse>,
+        color_out_offset: f32,
+        midi: (u16, u16),
+        meters: Option<&crate::ColorTelemetry>,
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
+            Self::Color(e) => {
+                let out_gain = if color_out_offset == 0. {
+                    slot.color_out_gain
+                } else {
+                    (slot.color_out_gain * 10_f32.powf(2.4 * color_out_offset))
+                        .clamp(10_f32.powf(-1.2), 10_f32.powf(1.2))
+                };
+                let params = crate::ColorProcessParams {
+                    enabled: slot.enabled,
+                    mode: slot.color_mode,
+                    resolution: slot.color_resolution,
+                    midi_mode: slot.color_midi_mode,
+                    notes: crate::notes_from_masks(
+                        slot.color_active_mask,
+                        slot.color_suppress_mask,
+                    ),
+                    pull: p[0],
+                    snap: p[1],
+                    thresh_db: -72. + 72. * p[2],
+                    mix: p[3],
+                    focus: eq[0],
+                    glide: eq[1],
+                    bloom: eq[2],
+                    tilt: 2. * eq[3] - 1.,
+                    formant_st: (extra[0] - 0.5) * 48.,
+                    shift_st: (extra[1] - 0.5) * 24.,
+                    lo_split_hz: crate::color_rack_split_hz(false, extra[2]),
+                    hi_split_hz: crate::color_rack_split_hz(true, extra[3]),
+                    out_gain,
+                    gate_mute: slot.color_gate_mute,
+                    formant_snap: slot.color_formant_snap,
+                };
+                let (l, r) = e.process_sample(in_l, in_r, &params, meters, Some(midi));
+                (l, r, 0.)
+            }
             Self::Ott(e) => e.process(in_l, in_r, p, eq, extra),
             Self::Distortion(e) => e.process(in_l, in_r, slot.distortion_mode, p),
             Self::Chorus(e) => e.process(in_l, in_r, p, eq, slot.chorus_sync, tempo_bpm),
@@ -174,7 +217,14 @@ impl ActiveFxEngine {
                 e.process(in_l, in_r, p, slot.clipper_pcm, slot.clipper_dc_block)
             }
             Self::Filter(e) => e.process(in_l, in_r, slot.filter_mode, slot.filter_slope, p, eq[0]),
-            Self::Phaser(e) => e.process(in_l, in_r, p, eq, slot.phaser_poles as usize, slot.phaser_invert),
+            Self::Phaser(e) => e.process(
+                in_l,
+                in_r,
+                p,
+                eq,
+                slot.phaser_poles as usize,
+                slot.phaser_invert,
+            ),
             Self::Diopser(e) => e.process(in_l, in_r, p, slot.diopser_stages as usize),
             Self::TubeResonator(e) => e.process(
                 in_l,
@@ -185,9 +235,14 @@ impl ActiveFxEngine {
                 slot.tube_res_dirty_lfo,
             ),
             Self::Utility(e) => e.process(in_l, in_r, p, slot.utility_inv_l, slot.utility_inv_r),
-            Self::Limiter(e) => {
-                e.process(in_l, in_r, p, eq, slot.limiter_true_peak, slot.limiter_dc_block)
-            }
+            Self::Limiter(e) => e.process(
+                in_l,
+                in_r,
+                p,
+                eq,
+                slot.limiter_true_peak,
+                slot.limiter_dc_block,
+            ),
             Self::MultibandDist(e) => e.process(in_l, in_r, eff_bands, p),
             Self::Flanger(e) => e.process(in_l, in_r, p, eq),
             Self::FreqShifter(e) => e.process(

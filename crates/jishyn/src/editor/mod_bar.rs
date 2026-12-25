@@ -18,6 +18,15 @@ use super::{BottomTab, UiData, UiEvent};
 use crate::JishynPluginParams;
 use crate::presets::{ModCurvePresetFile, ModCurvePresetKind};
 
+use jishyn_ui::fx_rack::popout::POPOUT_MOD_TAG;
+fn drop_target_visible(tag: u8, active_tab: u8, modal: bool) -> bool {
+    if modal {
+        tag == POPOUT_MOD_TAG
+    } else {
+        tag == 0 || tag == active_tab
+    }
+}
+
 const UNSET_U8: u8 = 255;
 const UNSET_DEST: u16 = u16::MAX;
 
@@ -223,11 +232,12 @@ impl ModUiState {
             return Vec::new();
         };
         let mut out = Vec::new();
+        let modal = rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
         for (idx, &(rx, ry, rw, rh, tag)) in rects.iter().enumerate() {
             if rw <= 1.0 || rh <= 1.0 {
                 continue;
             }
-            if tag != 0 && tag != active_tab {
+            if !drop_target_visible(tag, active_tab, modal) {
                 continue;
             }
             if let Some(dest) = ModDestination::from_index(idx) {
@@ -830,11 +840,12 @@ impl ModUiState {
         }
         let active_tab = self.active_bottom_tab.load(Ordering::Relaxed);
         let rects = self.drop_rects.lock().ok()?;
+        let modal = rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
         for (idx, &(rx, ry, rw, rh, tag)) in rects.iter().enumerate() {
             if rw <= 1.0 || rh <= 1.0 {
                 continue;
             }
-            if tag != 0 && tag != active_tab {
+            if !drop_target_visible(tag, active_tab, modal) {
                 continue;
             }
             if x >= rx && x <= rx + rw && y >= ry && y <= ry + rh {

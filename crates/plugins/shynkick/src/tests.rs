@@ -386,3 +386,16 @@ fn reference_audition_and_stopped_loop_respect_transport_and_offline() {
         assert_eq!(render(&mut plugin, false, true, true), [0.; 64]);
     }
 }
+
+#[test]
+fn direct_preserves_stacked_color_latency_across_wrap() {
+    let mut plugin = ShynkickPlugin::default();
+    plugin.cursor = plugin.direct.len() - 1;
+    let delay = 4 * 4096;
+    let impulse = [1., -1.];
+    assert_eq!(plugin.align_direct(impulse, delay), [0.; 2]);
+    for _ in 1..delay {
+        assert_eq!(plugin.align_direct([0.; 2], delay), [0.; 2]);
+    }
+    assert_eq!(plugin.align_direct([0.; 2], delay), impulse);
+}

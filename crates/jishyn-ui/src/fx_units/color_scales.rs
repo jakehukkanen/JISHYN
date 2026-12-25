@@ -1,5 +1,5 @@
-use crate::{JColorParams, PitchClassStateParam as State};
-use jishyn_ui::{controls::CascadeEntry, theme::ecosystem_config_dir};
+use super::PitchClassStateParam as State;
+use crate::{controls::CascadeEntry, theme::ecosystem_config_dir};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type Notes = [State; 12];
+pub type Notes = [State; 12];
 type Group = (&'static str, &'static [(&'static str, &'static [usize])]);
 const GROUPS: &[Group] = &[
     (
@@ -66,8 +66,18 @@ pub fn rotated(mut notes: Notes, old: usize, new: usize) -> Notes {
     notes.rotate_right((new + 12 - old) % 12);
     notes
 }
-pub fn normalized(p: &JColorParams) -> Notes {
-    rotated(p.notes().map(|n| n.value()), p.root_key.value() as usize, 0)
+pub trait ScaleSource {
+    fn normalized(&self) -> Notes;
+}
+impl ScaleSource for Notes {
+    fn normalized(&self) -> Notes {
+        *self
+    }
+}
+impl<T: ScaleSource> ScaleSource for std::sync::Arc<T> {
+    fn normalized(&self) -> Notes {
+        self.as_ref().normalized()
+    }
 }
 fn pattern(steps: &[usize]) -> Notes {
     let mut notes = [State::Remap; 12];
@@ -76,8 +86,8 @@ fn pattern(steps: &[usize]) -> Notes {
     }
     notes
 }
-pub fn display(p: &JColorParams, user: &[Scale]) -> String {
-    let notes = normalized(p);
+pub fn display(p: &impl ScaleSource, user: &[Scale]) -> String {
+    let notes = p.normalized();
     if let Some(item) = user.iter().find(|item| item.notes == notes) {
         return item.name.clone();
     }
@@ -135,8 +145,8 @@ fn read(path: &Path) -> Result<Vec<Scale>, String> {
 pub fn load() -> Vec<Scale> {
     path().and_then(|p| read(&p)).unwrap_or_default()
 }
-pub fn save(name: &str, p: &JColorParams) -> Result<Vec<Scale>, String> {
-    store(&path()?, name.trim(), normalized(p))
+pub fn save(name: &str, p: &impl ScaleSource) -> Result<Vec<Scale>, String> {
+    store(&path()?, name.trim(), p.normalized())
 }
 fn store(path: &Path, name: &str, notes: Notes) -> Result<Vec<Scale>, String> {
     if name.is_empty() || name.chars().count() > 16 || name.chars().any(char::is_control) {

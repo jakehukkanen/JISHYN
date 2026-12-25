@@ -13,10 +13,16 @@ use crate::shell::{ModUiHost, UiKitEvent};
 use crate::tokens;
 
 pub mod chorus;
+pub mod color;
+pub mod color_scales;
 pub mod convolution;
 pub mod filter;
 pub mod formatters;
 pub mod freq_shifter;
+pub use color::{ColorUnitParams, build_color_fx_unit_body, build_color_workstation_body};
+pub use params::{
+    ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam, PitchClassStateParam,
+};
 pub mod talk_wah;
 pub use talk_wah::{TalkWahUnitParams, build_talk_wah_fx_unit_body};
 pub mod limiter;
@@ -58,9 +64,9 @@ pub use simple_units::{
     build_distortion_fx_unit_body, build_four_knob_fx_unit_body, build_tabbed_fx_unit_body,
 };
 pub use standalone_shell::{
-    ExpandedStandaloneHeaderSpec, build_expanded_standalone_shell, expanded_standalone_default_state,
-    StandaloneFxConfig, StandaloneFxHeaderSpec, StandaloneFxUiData, StandaloneShellEvent,
-    build_standalone_fx_shell, create_standalone_fx_editor, standalone_default_state,
+    ExpandedStandaloneHeaderSpec, StandaloneFxConfig, StandaloneFxHeaderSpec, StandaloneFxUiData,
+    StandaloneShellEvent, build_expanded_standalone_shell, build_standalone_fx_shell,
+    create_standalone_fx_editor, expanded_standalone_default_state, standalone_default_state,
 };
 pub use tube_res::{TubeResonatorUnitParams, build_tube_res_fx_unit_body};
 
@@ -72,6 +78,15 @@ pub fn fx_slot_param_label(
     mb_tab: u8,
     param_idx: usize,
 ) -> &'static str {
+    if fx_ty == FxType::Color {
+        return [
+            "PULL", "SNAP", "THRESH", "MIX", "FOCUS", "GLIDE", "BLOOM", "TILT", "FRMNT", "SHIFT",
+            "LO", "HI", "OUT",
+        ]
+        .get(param_idx)
+        .copied()
+        .unwrap_or("");
+    }
     if fx_ty == FxType::MultibandDist {
         return if mb_tab == 0 || mb_tab == 4 {
             match param_idx {
@@ -288,7 +303,7 @@ pub fn fx_slot_param_label(
             2 => "PRE-DLY",
             _ => "MIX",
         },
-        FxType::MultibandDist => "--",
+        FxType::Color | FxType::MultibandDist => "--",
     }
 }
 

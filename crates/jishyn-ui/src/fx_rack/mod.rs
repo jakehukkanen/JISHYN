@@ -25,6 +25,7 @@ pub mod drag_overlay;
 mod header;
 pub mod params;
 pub mod picker_menu;
+pub mod popout;
 mod scopes;
 mod slot_ops;
 
@@ -35,6 +36,8 @@ use picker_menu::FxPickerTarget;
 use slot_ops::{lane_name, lane_target_label, set_fx_bus_topology, slot_enabled_for_bus};
 
 pub enum FxRackEvent {
+    OpenFxPopout(usize, usize),
+    CloseFxPopout,
     ToggleIrFolder(String),
     OpenIrFolder(String),
     SetConvIr(usize, usize, String),
@@ -71,6 +74,7 @@ pub trait FxRackParams: Sized + Send + Sync + 'static {
     fn mod_ui_rev_lens() -> impl Lens<Target = u64> + Clone;
     fn mod_val_rev_lens() -> impl Lens<Target = u64> + Clone;
     fn impulses_dir_rev_lens() -> impl Lens<Target = u64> + Clone;
+    fn fx_popout_lens() -> impl Lens<Target = popout::FxPopoutState> + Clone;
     fn fx_menu_lens() -> impl Lens<Target = FxOverlayMenuState> + Clone;
     fn filter_drive_db_flag(_cx: &Context) -> Option<Arc<AtomicBool>> {
         None
@@ -95,6 +99,7 @@ pub type ModHook = Arc<dyn crate::ModUiHost>;
 pub trait FxRackHost: Send + Sync + 'static {
     type Params: FxRackParams;
     fn params(&self) -> Arc<Self::Params>;
+    fn build_popout_sources(&self, _cx: &mut Context, _size: (u32, u32)) {}
     fn supports_mod_matrix(&self) -> bool {
         false
     }
@@ -112,6 +117,9 @@ pub trait FxRackHost: Send + Sync + 'static {
     fn fx_swap_queue(&self) -> &FxEngineSwapQueue;
     fn conv_bank(&self) -> &ConvolutionBank;
     fn telemetry(&self) -> &ModUiTelemetry;
+    fn color_telemetry(&self, bus: usize, slot: usize) -> &jishyn_dsp::ColorTelemetry {
+        self.telemetry().color_telemetry(bus, slot)
+    }
     fn fx_collapsed(&self, bus: usize, slot: usize) -> bool;
     fn set_fx_collapsed(&self, bus: usize, slot: usize, collapsed: bool);
     fn toggle_fx_collapsed(&self, bus: usize, slot: usize) -> bool;

@@ -9,104 +9,10 @@ use nih_plug_vizia::ViziaState;
 use std::sync::Arc;
 mod editor;
 mod presets;
-mod scales;
-use serde::{Deserialize, Serialize};
-
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ColorResParam {
-    #[name = "1024"]
-    #[serde(rename = "1024", alias = "512")]
-    Standard,
-    #[name = "2048"]
-    #[serde(rename = "2048")]
-    High,
-    #[name = "4096"]
-    #[serde(rename = "4096")]
-    Chord,
-    #[name = "4096 HQ"]
-    #[serde(rename = "4096 HQ")]
-    ChordHq,
-}
-impl From<ColorResParam> for ColorResolution {
-    fn from(v: ColorResParam) -> Self {
-        match v {
-            ColorResParam::ChordHq => Self::ChordHq,
-            ColorResParam::Standard => Self::Standard,
-            ColorResParam::High => Self::High,
-            ColorResParam::Chord => Self::Chord,
-        }
-    }
-}
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ColorModeParam {
-    Remap,
-    Color,
-    Resonate,
-}
-impl From<ColorModeParam> for ColorMode {
-    fn from(v: ColorModeParam) -> Self {
-        match v {
-            ColorModeParam::Remap => Self::Remap,
-            ColorModeParam::Color => Self::Color,
-            ColorModeParam::Resonate => Self::Resonate,
-        }
-    }
-}
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ColorMidiModeParam {
-    Off,
-    Live,
-    Latch,
-}
-impl From<ColorMidiModeParam> for ColorMidiMode {
-    fn from(v: ColorMidiModeParam) -> Self {
-        match v {
-            ColorMidiModeParam::Off => Self::Off,
-            ColorMidiModeParam::Live => Self::Live,
-            ColorMidiModeParam::Latch => Self::Latch,
-        }
-    }
-}
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PitchClassStateParam {
-    Remap,
-    Active,
-    Suppress,
-}
-impl From<PitchClassStateParam> for PitchClassState {
-    fn from(v: PitchClassStateParam) -> Self {
-        match v {
-            PitchClassStateParam::Remap => Self::Remap,
-            PitchClassStateParam::Active => Self::Active,
-            PitchClassStateParam::Suppress => Self::Suppress,
-        }
-    }
-}
-#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ColorRootKeyParam {
-    C,
-    #[name = "C#"]
-    #[serde(rename = "C#")]
-    Cs,
-    D,
-    #[name = "D#"]
-    #[serde(rename = "D#")]
-    Ds,
-    E,
-    F,
-    #[name = "F#"]
-    #[serde(rename = "F#")]
-    Fs,
-    G,
-    #[name = "G#"]
-    #[serde(rename = "G#")]
-    Gs,
-    A,
-    #[name = "A#"]
-    #[serde(rename = "A#")]
-    As,
-    B,
-}
+use jishyn_ui::fx_units::color_scales as scales;
+pub use jishyn_ui::fx_units::{
+    ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam, PitchClassStateParam,
+};
 #[derive(Params)]
 pub struct JColorParams {
     #[persist = "editor-state"]
@@ -446,6 +352,16 @@ impl Vst3Plugin for JColorPlugin {
 }
 nih_export_clap!(JColorPlugin);
 nih_export_vst3!(JColorPlugin);
+
+impl scales::ScaleSource for JColorParams {
+    fn normalized(&self) -> scales::Notes {
+        scales::rotated(
+            self.notes().map(|n| n.value()),
+            self.root_key.value() as usize,
+            0,
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {

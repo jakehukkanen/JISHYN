@@ -694,7 +694,106 @@ impl Channel {
         self.hi = Split::default();
     }
 }
+impl ColorTelemetry {
+    pub fn clear(&self) {
+        for x in self
+            .spec_in
+            .iter()
+            .chain(&self.spec_out)
+            .chain(&self.note_energy)
+            .chain([&self.peak_in, &self.peak_out])
+        {
+            x.store(0, Relaxed);
+        }
+        self.effective_active_mask.store(0, Relaxed);
+        self.effective_suppress_mask.store(0, Relaxed);
+        self.midi_active.store(false, Relaxed);
+    }
+}
+pub fn notes_from_masks(active: u16, suppress: u16) -> [PitchClassState; 12] {
+    std::array::from_fn(|i| {
+        if suppress & (1 << i) != 0 {
+            PitchClassState::Suppress
+        } else if active & (1 << i) != 0 {
+            PitchClassState::Active
+        } else {
+            PitchClassState::Remap
+        }
+    })
+}
+// The rack reserves the bottom of both split controls for OFF.
+pub fn color_rack_split_hz(high: bool, v: f32) -> f32 {
+    if v < 0.01 {
+        return 0.;
+    }
+    let (min, ratio) = if high { (400., 45_f32) } else { (40., 100_f32) };
+    min * ratio.powf((v - 0.01) / 0.99)
+}
+pub fn color_rack_split_norm(high: bool, hz: f32) -> f32 {
+    if hz <= 0. {
+        return 0.;
+    }
+    let (min, ratio) = if high { (400., 45_f32) } else { (40., 100_f32) };
+    0.01 + 0.99 * (hz / min).log(ratio).clamp(0., 1.)
+}
+pub struct ColorMidiTracker {
+    live_mask: u16,
+    held_notes: [bool; 128],
+    held_pc_counts: [u8; 12],
+    held_total: u16,
+    latched_mask: u16,
+}
+impl Default for ColorMidiTracker {
+    fn default() -> Self {
+        Self {
+            live_mask: 0,
+            held_notes: [false; 128],
+            held_pc_counts: [0; 12],
+            held_total: 0,
+            latched_mask: 0,
+        }
+    }
+}
+impl ColorMidiTracker {
+    pub fn masks(&self) -> (u16, u16) {
+        (self.live_mask, self.latched_mask)
+    }
+    pub fn note_on(&mut self, note: u8) {
+        let i = note as usize;
+        if i >= 128 || self.held_notes[i] {
+            return;
+        }
+        if self.held_total == 0 {
+            self.latched_mask = 0;
+        }
+        self.held_notes[i] = true;
+        self.held_pc_counts[i % 12] += 1;
+        self.held_total += 1;
+        self.live_mask |= 1 << (i % 12);
+        self.latched_mask |= 1 << (i % 12);
+    }
+    pub fn note_off(&mut self, note: u8) {
+        let i = note as usize;
+        if i < 128 && self.held_notes[i] {
+            self.held_notes[i] = false;
+            self.held_pc_counts[i % 12] -= 1;
+            self.held_total -= 1;
+            if self.held_pc_counts[i % 12] == 0 {
+                self.live_mask &= !(1 << (i % 12));
+            }
+        }
+    }
+    pub fn clear_midi(&mut self) {
+        self.held_notes.fill(false);
+        self.held_pc_counts.fill(0);
+        self.held_total = 0;
+        self.live_mask = 0;
+        self.latched_mask = 0;
+    }
+}
 pub struct ColorStereo {
+    level_slew: f32,
+    peak_decay: f32,
     sr: f32,
     plans: [Plan; 3],
     resolution: ColorResolution,
@@ -703,10 +802,7 @@ pub struct ColorStereo {
     cursor: usize,
     latency: u32,
     levels: Option<[f32; 3]>,
-    held_notes: [bool; 128],
-    held_pc_counts: [u8; 12],
-    held_total: u16,
-    latched_mask: u16,
+    midi: ColorMidiTracker,
 }
 impl ColorStereo {
     pub fn new(sample_rate: f32) -> Self {
@@ -723,6 +819,8 @@ impl ColorStereo {
             .max()
             .unwrap();
         Self {
+            level_slew: 1. - (-1. / (sample_rate * 0.005)).exp(),
+            peak_decay: (-1. / (sample_rate * 0.15)).exp(),
             sr: sample_rate,
             plans,
             resolution: ColorResolution::default(),
@@ -738,38 +836,22 @@ impl ColorStereo {
             cursor: 0,
             levels: None,
             latency: 0,
-            held_notes: [false; 128],
-            held_pc_counts: [0; 12],
-            held_total: 0,
-            latched_mask: 0,
+            midi: Default::default(),
         }
     }
     pub fn note_on(&mut self, note: u8) {
-        let i = note as usize;
-        if i >= 128 || self.held_notes[i] {
-            return;
-        }
-        if self.held_total == 0 {
-            self.latched_mask = 0;
-        }
-        self.held_notes[i] = true;
-        self.held_pc_counts[i % 12] += 1;
-        self.held_total += 1;
-        self.latched_mask |= 1 << (i % 12);
+        self.midi.note_on(note)
     }
     pub fn note_off(&mut self, note: u8) {
-        let i = note as usize;
-        if i < 128 && self.held_notes[i] {
-            self.held_notes[i] = false;
-            self.held_pc_counts[i % 12] -= 1;
-            self.held_total -= 1;
-        }
+        self.midi.note_off(note)
     }
     pub fn clear_midi(&mut self) {
-        self.held_notes.fill(false);
-        self.held_pc_counts.fill(0);
-        self.held_total = 0;
-        self.latched_mask = 0;
+        self.midi.clear_midi()
+    }
+    pub fn set_sample_rate(&mut self, sr: f32) {
+        if self.sr != sr {
+            *self = Self::new(sr);
+        }
     }
     fn reset_audio(&mut self) {
         for ch in &mut self.channels {
@@ -790,6 +872,32 @@ impl ColorStereo {
         p: &ColorProcessParams,
         t: &ColorTelemetry,
     ) {
+        self.process_inner(left, right, p, Some(t), None);
+    }
+    pub fn process_sample(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        p: &ColorProcessParams,
+        t: Option<&ColorTelemetry>,
+        external_midi: Option<(u16, u16)>,
+    ) -> (f32, f32) {
+        let mut left = [in_l];
+        let mut right = [in_r];
+        self.process_inner(&mut left, &mut right, p, t, external_midi);
+        (left[0], right[0])
+    }
+    // Block and rack callers share one kernel. Keep peak decay and setup per block.
+    #[inline]
+    fn process_inner(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        p: &ColorProcessParams,
+        t: Option<&ColorTelemetry>,
+        external_midi: Option<(u16, u16)>,
+    ) {
+        let (live, latch) = external_midi.unwrap_or_else(|| self.midi.masks());
         if self.latency != p.latency_samples() || self.resolution != p.resolution {
             self.resolution = p.resolution;
             self.reset_audio();
@@ -807,19 +915,15 @@ impl ColorStereo {
                     }
                 }
             }
-            ColorMidiMode::Live => {
-                for (i, count) in self.held_pc_counts.iter().enumerate() {
-                    if *count > 0 {
-                        active |= 1 << i
-                    }
-                }
-            }
-            ColorMidiMode::Latch => active = self.latched_mask,
+            ColorMidiMode::Live => active = live,
+            ColorMidiMode::Latch => active = latch,
         }
-        t.effective_active_mask.store(active, Relaxed);
-        t.effective_suppress_mask.store(suppress, Relaxed);
-        t.midi_active
-            .store(p.midi_mode != ColorMidiMode::Off && active != 0, Relaxed);
+        if let Some(t) = t {
+            t.effective_active_mask.store(active, Relaxed);
+            t.effective_suppress_mask.store(suppress, Relaxed);
+            t.midi_active
+                .store(p.midi_mode != ColorMidiMode::Off && active != 0, Relaxed);
+        }
         let hi = p.hi_split_hz;
         for ch in &mut self.channels {
             ch.lo.configure(
@@ -845,7 +949,7 @@ impl ColorStereo {
             },
         ];
         let levels = self.levels.get_or_insert(targets);
-        let slew = 1. - (-1. / (self.sr * 0.005)).exp();
+        let slew = self.level_slew;
         let mut peaks = [0_f32; 2];
         let len = left.len().min(right.len());
         for (l, r) in left.iter_mut().zip(right) {
@@ -875,17 +979,25 @@ impl ColorStereo {
                     for ch in &mut self.channels {
                         self.frame.render(ch, plan, self.cursor, self.sr, p);
                     }
-                    self.frame.publish(&self.channels, plan, self.sr, t);
+                    if let Some(t) = t {
+                        self.frame.publish(&self.channels, plan, self.sr, t);
+                    }
                 }
             }
         }
-        let decay = (-(len as f32) / (self.sr * 0.15)).exp();
-        for (slot, peak) in [&t.peak_in, &t.peak_out].into_iter().zip(peaks) {
-            slot.store(
-                peak.max(f32::from_bits(slot.load(Relaxed)) * decay)
-                    .to_bits(),
-                Relaxed,
-            );
+        if let Some(t) = t {
+            let decay = if len == 1 {
+                self.peak_decay
+            } else {
+                (-(len as f32) / (self.sr * 0.15)).exp()
+            };
+            for (slot, peak) in [&t.peak_in, &t.peak_out].into_iter().zip(peaks) {
+                slot.store(
+                    peak.max(f32::from_bits(slot.load(Relaxed)) * decay)
+                        .to_bits(),
+                    Relaxed,
+                );
+            }
         }
     }
 }
@@ -906,6 +1018,28 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn rack_slew_and_peak_decay_follow_sample_rate_changes() {
+        let mut engine = ColorStereo::new(48000.);
+        let t = ColorTelemetry::default();
+        for sr in [48000., 96000.] {
+            engine.set_sample_rate(sr);
+            let mut p = params();
+            p.mix = 0.;
+            engine.process_sample(1., 1., &p, Some(&t), None);
+            p.mix = 1.;
+            engine.process_sample(0., 0., &p, Some(&t), None);
+            assert_eq!(engine.levels.unwrap()[0], 1. - (-1. / (sr * 0.005)).exp());
+            assert_eq!(
+                f32::from_bits(t.peak_in.load(Relaxed)),
+                (-1. / (sr * 0.15)).exp()
+            );
+            engine.process(&mut [0.; 64], &mut [0.; 64], &p, &t);
+            let peak = f32::from_bits(t.peak_in.load(Relaxed));
+            assert!((peak - (-65. / (sr * 0.15)).exp()).abs() < 1e-6);
+        }
+    }
+
     fn sine(hz: f32, i: usize) -> f32 {
         (TAU * hz * i as f32 / 48000.).sin()
     }

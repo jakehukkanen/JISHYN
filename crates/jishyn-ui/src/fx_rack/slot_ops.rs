@@ -3,6 +3,7 @@
 //! reset, and lane bulk actions.
 
 use super::{FxRackHost, FxRackParams};
+use crate::fx_units::{ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam};
 use std::sync::Arc;
 
 use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource, ModSlot};
@@ -37,6 +38,10 @@ pub(crate) const FX_PICKER_LEFT_COL: &[FxPickerCategory] = &[
             ("Utility", FxTypeParam::Utility),
             ("Clipper", FxTypeParam::JSatClipper),
         ],
+    },
+    FxPickerCategory {
+        title: "SPECTRAL",
+        items: &[("Color", FxTypeParam::Color)],
     },
 ];
 
@@ -102,6 +107,15 @@ struct SlotSnapshot {
     dist_m: DistortionModeParam,
     ch_sync: bool,
     fs_kt: bool,
+    p13: f32,
+    color_mode: ColorModeParam,
+    color_res: ColorResParam,
+    color_midi: ColorMidiModeParam,
+    color_key: ColorRootKeyParam,
+    color_gate_mute: bool,
+    color_formant_snap: bool,
+    color_active_mask: i32,
+    color_suppress_mask: i32,
     talk_wah_bright: bool,
     fs_bands: [bool; 3],
     conv_rev: bool,
@@ -133,6 +147,15 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         clip_dc: s.clipper_dc_block.value(),
         dist_m: s.distortion_mode.value(),
         ch_sync: s.chorus_sync.value(),
+        p13: s.p13.value(),
+        color_mode: s.color_mode.value(),
+        color_res: s.color_res.value(),
+        color_midi: s.color_midi.value(),
+        color_key: s.color_key.value(),
+        color_gate_mute: s.color_gate_mute.value(),
+        color_formant_snap: s.color_formant_snap.value(),
+        color_active_mask: s.color_active_mask.value(),
+        color_suppress_mask: s.color_suppress_mask.value(),
         talk_wah_bright: s.talk_wah_bright.value(),
         fs_kt: s.freq_shift_keytrack.value(),
         fs_bands: [
@@ -157,6 +180,11 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
     }
 }
 
+fn write_param<T: nih_plug::prelude::Param>(setter: &ParamSetter, p: &T, v: T::Plain) {
+    setter.begin_set_parameter(p);
+    setter.set_parameter(p, v);
+    setter.end_set_parameter(p);
+}
 fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) {
     setter.begin_set_parameter(&s.enabled);
     setter.set_parameter(&s.enabled, snap.en);
@@ -251,6 +279,15 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.begin_set_parameter(&s.freq_shift_keytrack);
     setter.set_parameter(&s.freq_shift_keytrack, snap.fs_kt);
     setter.end_set_parameter(&s.freq_shift_keytrack);
+    write_param(setter, &s.p13, snap.p13);
+    write_param(setter, &s.color_mode, snap.color_mode);
+    write_param(setter, &s.color_res, snap.color_res);
+    write_param(setter, &s.color_midi, snap.color_midi);
+    write_param(setter, &s.color_key, snap.color_key);
+    write_param(setter, &s.color_gate_mute, snap.color_gate_mute);
+    write_param(setter, &s.color_formant_snap, snap.color_formant_snap);
+    write_param(setter, &s.color_active_mask, snap.color_active_mask);
+    write_param(setter, &s.color_suppress_mask, snap.color_suppress_mask);
     setter.begin_set_parameter(&s.talk_wah_bright);
     setter.set_parameter(&s.talk_wah_bright, snap.talk_wah_bright);
     setter.end_set_parameter(&s.talk_wah_bright);
@@ -357,6 +394,15 @@ fn write_slot_defaults_for_type(
     setter.begin_set_parameter(&slot.freq_shift_keytrack);
     setter.set_parameter(&slot.freq_shift_keytrack, false);
     setter.end_set_parameter(&slot.freq_shift_keytrack);
+    write_param(setter, &slot.p13, 0.5);
+    write_param(setter, &slot.color_mode, ColorModeParam::Remap);
+    write_param(setter, &slot.color_res, ColorResParam::High);
+    write_param(setter, &slot.color_midi, ColorMidiModeParam::Off);
+    write_param(setter, &slot.color_key, ColorRootKeyParam::C);
+    write_param(setter, &slot.color_gate_mute, true);
+    write_param(setter, &slot.color_formant_snap, false);
+    write_param(setter, &slot.color_active_mask, 1453);
+    write_param(setter, &slot.color_suppress_mask, 0);
     setter.begin_set_parameter(&slot.talk_wah_bright);
     setter.set_parameter(&slot.talk_wah_bright, false);
     setter.end_set_parameter(&slot.talk_wah_bright);

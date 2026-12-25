@@ -202,6 +202,7 @@ impl FxBusState {
         swap_queue: &FxEngineSwapQueue,
         conv_impulse: Option<&PreparedImpulse>,
         telemetry: Option<&ModUiTelemetry>,
+        midi: (u16, u16),
     ) -> (f32, f32) {
         let pre_peak = l.abs().max(r.abs());
         let mut slot_activity = 0.0_f32;
@@ -224,7 +225,7 @@ impl FxBusState {
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
                 if slot.fx_type.is_lookahead_param(8 + p) {
                     eff_extra[p] = slot.extra_params[p];
-                } else if slot.fx_type == FxType::Reverb || slot.fx_type == FxType::Ott {
+                } else if matches!(slot.fx_type, FxType::Reverb | FxType::Ott | FxType::Color) {
                     let extra_mod = mod_offsets
                         [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
                     eff_extra[p] = (slot.extra_params[p] + extra_mod).clamp(0.0, 1.0);
@@ -306,7 +307,7 @@ impl FxBusState {
                     needs_provision = true;
                 }
             } else {
-                for stage in stages {
+                for (index, stage) in stages.iter_mut().enumerate() {
                     if stage.fx_type() == slot.fx_type {
                         let (nl, nr, act) = stage.process_sample(
                             slot,
@@ -319,6 +320,18 @@ impl FxBusState {
                             tempo_bpm,
                             keytrack_hz,
                             conv_impulse,
+                            mod_offsets[ModDestination::fx_bus_slot_param(
+                                self.bus_idx,
+                                slot_idx,
+                                12,
+                            )
+                            .index()],
+                            midi,
+                            if slot.fx_type == FxType::Color && index + 1 == stack_count {
+                                telemetry.map(|tel| tel.color_telemetry(self.bus_idx, slot_idx))
+                            } else {
+                                None
+                            },
                         );
                         l = nl;
                         r = nr;
@@ -370,6 +383,7 @@ impl FxBusState {
         swap_queue: &FxEngineSwapQueue,
         bus_impulses: &[Option<Arc<PreparedImpulse>>],
         telemetry: Option<&ModUiTelemetry>,
+        midi: (u16, u16),
     ) -> (f32, f32) {
         if bus.muted {
             return (0.0, 0.0);
@@ -396,6 +410,7 @@ impl FxBusState {
                                 swap_queue,
                                 bus_impulses.get(slot_idx).and_then(|o| o.as_deref()),
                                 telemetry,
+                                midi,
                             );
                         }
                     }
@@ -414,6 +429,7 @@ impl FxBusState {
                             swap_queue,
                             bus_impulses.get(slot_idx).and_then(|o| o.as_deref()),
                             telemetry,
+                            midi,
                         );
                     }
                 }
@@ -578,7 +594,8 @@ impl SubBusProcessor {
     }
 }
 
-const MAX_BUS_ALIGN_SAMPLES: usize = 8192;
+/// Ring capacity shared by rack buses and parallel direct outputs.
+pub const MAX_BUS_ALIGN_SAMPLES: usize = 32768;
 
 struct BusDelayLine {
     history: [(f32, f32); MAX_BUS_ALIGN_SAMPLES],
@@ -610,6 +627,7 @@ impl BusDelayLine {
 
 /// Complete parallel 3-bus 30-slot lazy FX Rack + dedicated Sub Bus.
 pub struct FxRackState {
+    midi: crate::ColorMidiTracker,
     buses: Box<[FxBusState]>,
     align_b_in: Box<BusDelayLine>,
     align_sub_in: Box<BusDelayLine>,
@@ -628,6 +646,7 @@ impl FxRackState {
         let sr = sample_rate.max(1_000.0);
         let total_slots = NUM_FX_BUSES * NUM_FX_SLOTS;
         Self {
+            midi: Default::default(),
             buses: (0..NUM_FX_BUSES)
                 .map(|idx| FxBusState::new(idx, sr))
                 .collect::<Vec<_>>()
@@ -671,7 +690,17 @@ impl FxRackState {
         self.sub_bus.set_sample_rate(sr);
     }
 
+    pub fn note_on(&mut self, note: u8) {
+        self.midi.note_on(note)
+    }
+    pub fn note_off(&mut self, note: u8) {
+        self.midi.note_off(note)
+    }
+    pub fn clear_midi(&mut self) {
+        self.midi.clear_midi()
+    }
     pub fn reset(&mut self) {
+        self.clear_midi();
         self.buses[0].reset();
         self.buses[1].reset();
         self.buses[2].reset();
@@ -725,6 +754,9 @@ impl FxRackState {
                         && let Some(tel) = telemetry
                     {
                         tel.fx_scope(b, s).clear();
+                        if prev_ty == FxType::Color {
+                            tel.color_telemetry(b, s).clear();
+                        }
                     }
                 }
             } else {
@@ -788,6 +820,7 @@ impl FxRackState {
             &self.swap_queue,
             &self.rt_impulses[0..NUM_FX_SLOTS],
             telemetry,
+            self.midi.masks(),
         );
 
         let mut master_l = 0.0_f32;
@@ -823,6 +856,7 @@ impl FxRackState {
             &self.swap_queue,
             &self.rt_impulses[NUM_FX_SLOTS..(NUM_FX_SLOTS * 2)],
             telemetry,
+            self.midi.masks(),
         );
         let (bl, br) = self.align_b_out.process((bl, br), delays.b_out);
         match topology.bus_b_target() {
@@ -847,6 +881,7 @@ impl FxRackState {
             &self.swap_queue,
             &self.rt_impulses[(NUM_FX_SLOTS * 2)..(NUM_FX_SLOTS * 3)],
             telemetry,
+            self.midi.masks(),
         );
 
         let (cl, cr) = self.align_c_out.process((cl, cr), delays.c_out);
@@ -949,4 +984,113 @@ fn limiter_lookahead_ignores_matrix_offsets_but_tracks_automation() {
     assert_eq!(latency, 144);
     assert!(delayed[..latency].iter().all(|&v| v == 0.0));
     assert_eq!(&delayed[latency..], &direct[..256 - latency]);
+}
+
+#[cfg(test)]
+fn color_rack() -> FxRackParams {
+    let mut rack = FxRackParams::default();
+    rack.topology = FxBusTopology::Parallel;
+    let ty = FxType::Color;
+    rack.buses[0].slots[0] = FxSlotParams {
+        fx_type: ty,
+        enabled: true,
+        stack: 1,
+        params: FxSlotParams::default_params_for_type(ty),
+        eq_params: FxSlotParams::default_eq_params_for_type(ty),
+        extra_params: FxSlotParams::default_extra_params_for_type(ty),
+        ..Default::default()
+    };
+    rack
+}
+
+#[test]
+fn fx_rack_color_pdc_and_parallel_bus_alignment() {
+    use crate::ColorResolution::*;
+    let mut rack = color_rack();
+    let mut state = FxRackState::new(48000.);
+    let slot = &mut rack.buses[0].slots[0];
+    slot.params[3] = 0.;
+    slot.stack = 4;
+    state.prepare_for_params(&rack);
+    for (res, n) in [
+        (Standard, 1024),
+        (High, 2048),
+        (Chord, 4096),
+        (ChordHq, 4096),
+    ] {
+        rack.buses[0].slots[0].color_resolution = res;
+        for stack in 1..=4 {
+            rack.buses[0].slots[0].stack = stack;
+            assert_eq!(rack.total_latency_samples(48000.), n * stack as u32);
+        }
+    }
+    rack.buses[0].slots[0].enabled = false;
+    assert_eq!(rack.total_latency_samples(48000.), 0);
+    rack.buses[0].slots[0].enabled = true;
+    for i in 0..=16384 {
+        let x = if i == 0 { (0.25, -0.25) } else { (0., 0.) };
+        let y = state.process_buses_sample(x, x, (0., 0.), &rack, &[0.; NUM_MOD_DESTS], 120., None);
+        if i < 16384 {
+            assert_eq!(y, (0., 0.));
+        } else {
+            assert!(
+                (y.0 - 0.5).abs() < 0.001 && (y.1 + 0.5).abs() < 0.001,
+                "{y:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fx_rack_color_slot_remaps_and_follows_synth_midi_live_and_latch() {
+    use crate::ColorMidiMode::*;
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut rack = color_rack();
+    let mut state = FxRackState::new(48000.);
+    let tel = ModUiTelemetry::default();
+    let meters = tel.color_telemetry(0, 0);
+    let mut offsets = [0.; NUM_MOD_DESTS];
+    let dest = |i| ModDestination::fx_bus_slot_param(0, 0, i).index();
+    let slot = &mut rack.buses[0].slots[0];
+    slot.color_midi_mode = Live;
+    slot.params = [0., 0., 0., 0.];
+    state.prepare_for_params(&rack);
+    let tick = |s: &mut FxRackState, r: &FxRackParams, x, mods: &[f32; NUM_MOD_DESTS]| {
+        s.process_buses_sample((x, x), (0., 0.), (0., 0.), r, mods, 120., Some(&tel))
+            .0
+    };
+    state.note_on(69);
+    tick(&mut state, &rack, 0., &offsets);
+    assert_eq!(meters.effective_active_mask.load(Relaxed), 1 << 9);
+    state.note_off(69);
+    tick(&mut state, &rack, 0., &offsets);
+    assert!(!meters.midi_active.load(Relaxed));
+    rack.buses[0].slots[0].color_midi_mode = Latch;
+    for i in [0, 1, 3] {
+        offsets[dest(i)] = 1.;
+    }
+    let mut render = |gain| {
+        offsets[dest(12)] = gain;
+        let mut tone = [0_f32; 2];
+        for i in 0..24000 {
+            let phase = std::f32::consts::TAU * i as f32 / 48000.;
+            let y = tick(&mut state, &rack, (phase * 466.16).sin(), &offsets);
+            if i >= 12000 {
+                tone[0] += y * (phase * 440.).sin();
+                tone[1] += y * (phase * 440.).cos();
+            }
+        }
+        tone[0].hypot(tone[1]) / 6000.
+    };
+    let remapped = render(0.);
+    assert!(remapped > 0.4, "{remapped}");
+    assert!((render(-0.25) / remapped - 0.251).abs() < 0.04);
+    assert_eq!(meters.effective_active_mask.load(Relaxed), 1 << 9);
+    state.clear_midi();
+    tick(&mut state, &rack, 0., &offsets);
+    assert_eq!(meters.effective_active_mask.load(Relaxed), 0);
+    state.swap_queue().provision_slot(0, 0, FxType::Off, 1);
+    rack.buses[0].slots[0].fx_type = FxType::Off;
+    tick(&mut state, &rack, 0., &offsets);
+    assert_eq!(meters.peak_out.load(Relaxed), 0);
 }

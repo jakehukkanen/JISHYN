@@ -55,6 +55,7 @@ struct ShynkickUiData {
     fx_ui_rev: u64,
     fx_val_rev: u64,
     fx_menu: FxOverlayMenuState,
+    pub fx_popout: jishyn_ui::fx_rack::popout::FxPopoutState,
     focus: usize,
     curve: usize,
     snap: usize,
@@ -280,6 +281,20 @@ impl Model for Ui {
         event.map(|e: &FxRackEvent, meta| {
             use FxOverlayMenuKind::*;
             let (kind, anchor_x, anchor_y) = match *e {
+                FxRackEvent::OpenFxPopout(bus, slot) => {
+                    self.fx_popout.0 = Some(jishyn_ui::fx_rack::popout::FxPopoutTarget {
+                        bus,
+                        slot,
+                        fx_type: jishyn_dsp::FxType::Color,
+                    });
+                    meta.consume();
+                    return;
+                }
+                FxRackEvent::CloseFxPopout => {
+                    self.fx_popout.0 = Option::None;
+                    meta.consume();
+                    return;
+                }
                 FxRackEvent::ShowFxPicker(bus, target, x, y) => (Picker { bus, target }, x, y),
                 FxRackEvent::ShowFxUnitMenu(bus, pos, slot, x, y) => {
                     (UnitContext { bus, pos, slot }, x, y)
@@ -474,6 +489,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                 fx_ui_rev: 0,
                 fx_val_rev: 0,
                 fx_menu: Default::default(),
+                fx_popout: Default::default(),
                 focus: 0,
                 curve: 0,
                 snap: 0,
@@ -557,6 +573,7 @@ pub fn create(plugin: &crate::ShynkickPlugin) -> Option<Box<dyn Editor>> {
                         .child_space(Pixels(SPACE_SM));
                     });
                 });
+                jishyn_ui::fx_rack::popout::build_fx_popout_overlay(cx, host.clone(), gui.clone());
                 jishyn_ui::build_tooltip_overlay(
                     cx,
                     SHYNKICK_WINDOW_W as f32,

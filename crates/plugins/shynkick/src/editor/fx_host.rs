@@ -53,6 +53,9 @@ impl FxRackParams for ShynkickParams {
     fn impulses_dir_rev_lens() -> impl Lens<Target = u64> + Clone {
         ShynkickUiData::fx_ui_rev
     }
+    fn fx_popout_lens() -> impl Lens<Target = jishyn_ui::fx_rack::popout::FxPopoutState> + Clone {
+        ShynkickUiData::fx_popout
+    }
     fn fx_menu_lens() -> impl Lens<Target = FxOverlayMenuState> + Clone {
         ShynkickUiData::fx_menu
     }
