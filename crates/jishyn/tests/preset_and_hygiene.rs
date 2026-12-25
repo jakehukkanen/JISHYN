@@ -1439,7 +1439,6 @@ fn v13_defaults_and_legacy_gate_and_routing_recall() {
 fn normalized_v13_warps_and_v14_noise_warps_recall_both_slots() {
     let params = Arc::new(JishynPluginParams::default());
     let bank = Arc::new(WavetableBank::new());
-    assert_eq!(jishyn::presets::CURRENT_PATCH_VERSION, 15);
     for (version, values, labels) in [
         (13, [11. / 18., 1.], ["RM 4", "Bitcrush"]),
         (14, [19. / 20., 1.], ["FM Noise", "RM Noise"]),
@@ -1509,4 +1508,34 @@ fn color_slot_preset_roundtrip_and_pre_color_type_indices() {
     patch.params.insert("fx_type_1".into(), 1.);
     patch.apply(&params, &gui, &bank);
     assert_eq!(rec.written_label(&params, "fx_type_1"), "Talk-Wah");
+}
+
+#[test]
+fn limiter_punch_defaults_follow_patch_version_on_all_buses() {
+    let params = Arc::new(JishynPluginParams::default());
+    let bank = Arc::new(WavetableBank::new());
+    for (version, expected) in [(15, 1.), (16, 0.)] {
+        let rec = Arc::new(RecordingGuiContext::default());
+        let gui: Arc<dyn GuiContext> = rec.clone();
+        let mut patch = JishynPatch::default();
+        patch.version = version;
+        patch
+            .enum_names
+            .insert("fx_type_1".into(), "Limiter".into());
+        patch.plain_params.insert("bus_b_fx_type_1".into(), 12.);
+        patch.params.insert("bus_c_fx_type_1".into(), 12. / 18.);
+        for slot in [2, 3] {
+            patch
+                .enum_names
+                .insert(format!("fx_type_{slot}"), "Limiter".into());
+        }
+        patch.params.insert("fx_p8_2".into(), 0.25);
+        patch.plain_params.insert("fx_p8_3".into(), 0.75);
+        patch.apply(&params, &gui, &bank);
+        for id in ["fx_p8_1", "bus_b_fx_p8_1", "bus_c_fx_p8_1"] {
+            assert_eq!(rec.written_norm(&params, id), expected, "{version} {id}");
+        }
+        assert_eq!(rec.written_norm(&params, "fx_p8_2"), 0.25);
+        assert_eq!(rec.written_norm(&params, "fx_p8_3"), 0.75);
+    }
 }

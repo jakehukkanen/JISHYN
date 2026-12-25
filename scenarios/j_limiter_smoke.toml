@@ -1,0 +1,155 @@
+name = "j_limiter_smoke"
+description = "Check Limiter defaults, both tabs, toggle state and audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-limiter.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -18.0
+
+[[steps]]
+action = "step"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 374
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:LOOKAHD"
+expect_visible = true
+
+# punch
+[[steps]]
+action = "assert_param"
+param_id = "107028782"
+expected = 0.0
+
+# lookhd
+[[steps]]
+action = "assert_param"
+param_id = "1050388443"
+expected = 0.1
+
+# dc
+[[steps]]
+action = "assert_param"
+param_id = "3199"
+expected = 1.0
+
+# tp
+[[steps]]
+action = "assert_param"
+param_id = "3708"
+expected = 0.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:TRUE PEAK[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# tp
+[[steps]]
+action = "assert_param"
+param_id = "3708"
+expected = 1.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:ADV[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 374
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PUNCH"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:DC BLOCK[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+# dc
+[[steps]]
+action = "assert_param"
+param_id = "3199"
+expected = 0.0
+
+[[steps]]
+action = "ui_click"
+selector = "text:MAIN[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 180.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 224
+height = 374
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:LOOKAHD"
+expect_visible = true
+
+# tp
+[[steps]]
+action = "assert_param"
+param_id = "3708"
+expected = 1.0
+
+# dc
+[[steps]]
+action = "assert_param"
+param_id = "3199"
+expected = 0.0
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

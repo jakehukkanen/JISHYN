@@ -392,6 +392,22 @@ fn is_legacy_reverb_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> b
     is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Reverb", 5)
 }
 
+fn is_legacy_limiter_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
+    let type_id = format!("{}fx_type_{suffix}", fx_slot_prefix(bus_idx));
+    if patch.version >= 2
+        && !patch.enum_names.contains_key(&type_id)
+        && !patch.plain_params.contains_key(&type_id)
+    {
+        // Match normalized FX type decoding in resolve_patch_param_norm.
+        let steps = if patch.version < 15 { 17. } else { 18. };
+        return patch
+            .params
+            .get(&type_id)
+            .is_some_and(|n| (n * steps).round() == 12.);
+    }
+    is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Limiter", 12)
+}
+
 fn is_legacy_ott_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
     is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "OTT", 1)
 }
@@ -658,6 +674,14 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                 ptr.default_normalized_value()
             }
             ParamPtr::FloatParam(_) => {
+                // Generic rack parameters have no effect-specific default.
+                if let Some((bus, "fx_p8_", suffix)) = parse_legacy_fx_param_key(id)
+                    && !patch.plain_params.contains_key(id)
+                    && !patch.params.contains_key(id)
+                    && is_legacy_limiter_slot(patch, bus, suffix)
+                {
+                    return if patch.version < 16 { 1.0 } else { 0.0 };
+                }
                 if patch.version < 12 {
                     for (idx, (aux, mix)) in
                         [("flt_aux_1", "flt_mix_1"), ("flt_aux_2", "flt_mix_2")]

@@ -248,6 +248,7 @@ mod tests {
         assert_eq!(seen.len(), 11);
         assert!((params.ceil.value() - 1.0).abs() < 1e-6);
         assert!((params.lookahead.value() - 0.10).abs() < 1e-6);
+        assert_eq!(params.punch.value(), 0.0);
         assert!(params.dc_block.value());
         jishyn_ui::fx_units::assert_all_params_text_roundtrip(&params);
     }
