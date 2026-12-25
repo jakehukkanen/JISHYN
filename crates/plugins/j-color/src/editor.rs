@@ -175,9 +175,9 @@ fn build_body(cx: &mut Context, panel: &Panel) {
                             panel,
                             "COLOR",
                             &[
-                                ("FRMNT", |p| &p.formant, true),
                                 ("BLOOM", |p| &p.bloom, false),
                                 ("TILT", |p| &p.tilt, true),
+                                ("FRMNT", |p| &p.formant, true),
                             ],
                         );
                     } else {
@@ -187,8 +187,8 @@ fn build_body(cx: &mut Context, panel: &Panel) {
                             "MAP & GATE",
                             &[
                                 ("PULL", |p| &p.pull, false),
-                                ("THRESH", |p| &p.thresh, false),
                                 ("SNAP", |p| &p.snap, false),
+                                ("THRESH", |p| &p.thresh, false),
                             ],
                         );
                         divider(cx);
