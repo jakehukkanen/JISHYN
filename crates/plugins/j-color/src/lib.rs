@@ -460,6 +460,8 @@ mod tests {
         assert!(ids.iter().any(|entry| entry.0 == "focus"));
         assert_eq!(p.focus.name(), "Focus");
         assert_eq!(p.snapshot().snap, 0.30);
+        assert_eq!(p.snapshot().focus, 0.);
+        assert_eq!(p.snapshot().glide, 0.);
         assert_eq!(p.snapshot().bloom, 0.);
         assert_eq!(
             ids.iter()
