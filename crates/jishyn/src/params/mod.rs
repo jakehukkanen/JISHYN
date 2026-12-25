@@ -385,14 +385,12 @@ impl JishynPluginParams {
     }
 
     /// Returns an explicit `FxRackOrder` reconciled with currently active (`fx_type != Off`) slots.
+    /// Keep reads local. A host may still report Off for a newly inserted FX Unit
+    /// until it processes the parameter change, so writing back would lose its position.
     pub fn reconciled_fx_rack_order(&self) -> FxRackOrder {
         let masks = self.fx_active_masks();
         let mut order = self.fx_rack_order.snapshot();
-        let prev = order;
         order.reconcile_with_active_mask(masks);
-        if order != prev {
-            self.fx_rack_order.store_value(order);
-        }
         order
     }
 }

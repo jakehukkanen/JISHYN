@@ -11,6 +11,19 @@ use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource};
 use nih_plug::params::internals::ParamPtr;
 use nih_plug::prelude::{GuiContext, Params, PluginApi, PluginState};
 
+#[test]
+fn reading_rack_order_preserves_pending_top_insert() {
+    let params = JishynPluginParams::default();
+    let mut order = jishyn_dsp::FxRackOrder::empty_explicit();
+    assert!(order.insert_at(2, 0, 0));
+    assert!(order.insert_at(2, 0, 1));
+    params.fx_rack_order.store_value(order);
+
+    // Both host parameter writes are still pending.
+    assert!(params.reconciled_fx_rack_order().active_slots(2).is_empty());
+    assert_eq!(params.fx_rack_order.snapshot().active_slots(2), &[1, 0]);
+}
+
 #[derive(Default)]
 struct RecordingGuiContext {
     written: Mutex<HashMap<ParamPtr, f32>>,

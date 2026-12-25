@@ -1,0 +1,457 @@
+name = "fx_popout_slot_and_top_seam"
+description = "FX pop-out badge tracks visual slot order and top-of-lane + seam inserts at position 0 in JISHYN and SHYNKICK."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+instance_id = "jishyn"
+
+[[steps]]
+action = "open_gui"
+instance_id = "jishyn"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 800.0
+realtime_pacing = true
+
+# Add Color to Bus C (visual slot 1, backing slot 0).
+[[steps]]
+action = "mouse_click"
+instance_id = "jishyn"
+x = 1440
+y = 160
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "text:Color[1]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 350.0
+realtime_pacing = true
+
+# Open Color pop-out and confirm badge shows BUS C · SLOT 1.
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn"
+selector = "text:BUS C · SLOT 1[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn"
+fail_on_warnings = true
+
+# Hovering the Bus C top seam while the pop-out scrim is open must not paint over the modal.
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1440
+y = 60
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_modal_seam_before"
+
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1441
+y = 124
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_modal_seam_after"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "jishyn_modal_seam_before"
+after_id = "jishyn_modal_seam_after"
+region = { x = 1340, y = 115, width = 220, height = 24 }
+max_changed_pixels = 0
+
+# Close pop-out via Escape.
+[[steps]]
+action = "key_press"
+instance_id = "jishyn"
+key = "escape"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+# Hover the top + seam above Color in Bus C and verify it paints cleanly.
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1440
+y = 60
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_top_seam_idle"
+
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1441
+y = 124
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_top_seam_hover"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "jishyn_top_seam_idle"
+after_id = "jishyn_top_seam_hover"
+region = { x = 1340, y = 115, width = 220, height = 24 }
+min_changed_pixels = 30
+
+# Click the top + seam to insert Utility at position 0 (before Color).
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "id:fx_insert_seam_2_0"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "text:Clipper[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn"
+selector = "id:fx_insert_seam_2_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn"
+selector = "text:Clipper[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn"
+fail_on_warnings = true
+
+# Color is now at visual position 2 (backing slot 0); pop-out badge must show BUS C · SLOT 2.
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn"
+selector = "text:BUS C · SLOT 2[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn"
+fail_on_warnings = true
+
+# Close pop-out, drag Color back to position 0 (above Clipper), and verify badge returns to BUS C · SLOT 1.
+[[steps]]
+action = "key_press"
+instance_id = "jishyn"
+key = "escape"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_drag"
+instance_id = "jishyn"
+x1 = 1441
+y1 = 434
+x2 = 1441
+y2 = 132
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "jishyn"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "jishyn"
+selector = "text:BUS C · SLOT 1[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "jishyn"
+fail_on_warnings = true
+
+[[steps]]
+action = "key_press"
+instance_id = "jishyn"
+key = "escape"
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 250.0
+realtime_pacing = true
+
+# Now check SHYNKICK top + seam in its single-lane FX rack.
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/shynkick.clap"
+instance_id = "shynkick"
+
+[[steps]]
+action = "open_gui"
+instance_id = "shynkick"
+scale = 1.0
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "id:fx_insert"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "text:Color[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "shynkick"
+selector = "text:BUS A · SLOT 1[0]"
+expect_visible = true
+
+[[steps]]
+action = "key_press"
+instance_id = "shynkick"
+key = "escape"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 250.0
+realtime_pacing = true
+
+# Hover the top + seam in SHYNKICK Bus A and verify it paints and inserts at position 0.
+[[steps]]
+action = "mouse_move"
+instance_id = "shynkick"
+x = 920
+y = 60
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "shynkick"
+id = "shynkick_top_seam_idle"
+
+[[steps]]
+action = "mouse_move"
+instance_id = "shynkick"
+x = 917
+y = 136
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "shynkick"
+id = "shynkick_top_seam_hover"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "shynkick_top_seam_idle"
+after_id = "shynkick_top_seam_hover"
+region = { x = 815, y = 128, width = 204, height = 22 }
+min_changed_pixels = 30
+
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "id:fx_insert_seam_0_0"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "text:Clipper[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 350.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "shynkick"
+fail_on_warnings = true
+
+# Color shifted down to slot 2; pop-out badge in SHYNKICK must now show BUS A · SLOT 2.
+[[steps]]
+action = "ui_click"
+instance_id = "shynkick"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+instance_id = "shynkick"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+instance_id = "shynkick"
+selector = "text:BUS A · SLOT 2[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+instance_id = "shynkick"
+fail_on_warnings = true

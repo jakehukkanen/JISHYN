@@ -566,7 +566,9 @@ impl Plugin for JishynPlugin {
             .fx_swap_queue()
             .set_applied_epoch(self.last_preset_load_epoch);
         self.preset_transition = PresetTransition::Steady;
-        let _ = self.params.reconciled_fx_rack_order();
+        self.params
+            .fx_rack_order
+            .store_value(self.params.reconciled_fx_rack_order());
         self.populate_scratch_params(120.0);
         self.sample_rate = buffer_config.sample_rate;
         self.params.scope_rate.set(buffer_config.sample_rate);
