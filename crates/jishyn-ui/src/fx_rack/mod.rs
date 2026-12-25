@@ -1,8 +1,9 @@
 //! 3-Lane Scrollable Modular Master FX Rack (`Bus A`, `Bus B`, `Bus C`,
 //! up to `30` active FX Units per lane = `90` total, drag-and-drop reorder/move/duplicate/delete,
-//! categorized FX Picker, per-lane Bypass & Mute, and mid-chain `+` insertion seams).
+//! categorized FX Picker, per-lane Bypass & Mute, and `+` insertion seams).
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::widgets::{LedToggleSwitch, notify_scroll_lane_wheeled};
@@ -149,16 +150,21 @@ impl Data for LaneOrderKey {
 impl LaneOrderKey {
     fn from_params<P: FxRackParams>(params: &Arc<P>, bus_idx: usize) -> Self {
         let order = params.reconciled_fx_rack_order();
-        let active = order.active_slots(bus_idx);
         let slots = params.fx_bus_slots(bus_idx);
+        Self::from_order(order.active_slots(bus_idx), |s| {
+            FxType::from(slots[s].fx_type.value())
+        })
+    }
+
+    fn from_order(active: &[u8], fx_type: impl Fn(usize) -> FxType) -> Self {
         let mut entries = [0u16; NUM_FX_SLOTS];
         let mut len = 0usize;
         for &slot_u8 in active {
             let s = slot_u8 as usize;
             if s < NUM_FX_SLOTS && len < NUM_FX_SLOTS {
-                let ty = FxType::from(slots[s].fx_type.value()) as u16;
-                if ty != 0 {
-                    entries[len] = (s as u16) | (ty << 8);
+                let ty = fx_type(s);
+                if ty != FxType::Off {
+                    entries[len] = (s as u16) | ((ty as u16) << 8);
                     len += 1;
                 }
             }
@@ -201,6 +207,7 @@ struct FxLaneViewportTracker {
     bus_idx: usize,
     drag_state: Arc<FxDragState>,
     scroll_entity: Entity,
+    viewport: Rc<Cell<BoundingBox>>,
 }
 
 impl FxLaneViewportTracker {
@@ -208,6 +215,7 @@ impl FxLaneViewportTracker {
         cx: &'a mut Context,
         bus_idx: usize,
         drag_state: Arc<FxDragState>,
+        viewport: Rc<Cell<BoundingBox>>,
         content: F,
     ) -> Handle<'a, Self>
     where
@@ -218,6 +226,7 @@ impl FxLaneViewportTracker {
             bus_idx,
             drag_state,
             scroll_entity: Entity::null(),
+            viewport,
         }
         .build(cx, |cx| {
             captured = content(cx);
@@ -233,6 +242,7 @@ impl View for FxLaneViewportTracker {
     }
 
     fn draw(&self, cx: &mut DrawContext, _canvas: &mut Canvas) {
+        self.viewport.set(cx.bounds());
         self.drag_state
             .register_lane_bounds(self.bus_idx, cx.bounds(), self.scroll_entity);
     }
@@ -311,23 +321,38 @@ impl View for FxLaneScrollGuard {
     }
 }
 
-/// Subtle hoverable `+` mid-chain insertion seam placed between consecutive FX cards.
+/// Subtle hoverable `+` insertion seam before an FX Unit.
 struct FxInsertSeam {
     bus_idx: usize,
     insert_pos: usize,
+    can_add: bool,
     hovered: bool,
+    viewport: Rc<Cell<BoundingBox>>,
 }
 
 impl FxInsertSeam {
-    fn new(cx: &mut Context, bus_idx: usize, insert_pos: usize) -> Handle<'_, Self> {
-        Self {
+    fn new(
+        cx: &mut Context,
+        bus_idx: usize,
+        insert_pos: usize,
+        can_add: bool,
+        viewport: Rc<Cell<BoundingBox>>,
+    ) -> Handle<'_, Self> {
+        let handle = Self {
             bus_idx,
             insert_pos,
+            can_add,
             hovered: false,
+            viewport,
         }
         .build(cx, |_| {})
         .width(Pixels(tokens::FX_UNIT_W))
         .height(Pixels(tokens::FX_UNIT_SEAM_H))
+        .z_index(1)
+        .hoverable(can_add);
+        #[cfg(feature = "ui-inspector")]
+        let handle = handle.name(&format!("fx_insert_seam_{bus_idx}_{insert_pos}"));
+        handle
     }
 }
 
@@ -337,6 +362,9 @@ impl View for FxInsertSeam {
     }
 
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        if !self.can_add {
+            return;
+        }
         event.map(|window_event, meta| match window_event {
             WindowEvent::MouseOver => {
                 self.hovered = true;
@@ -371,7 +399,20 @@ impl View for FxInsertSeam {
         let dpx = cx.scale_factor();
         let pal = theme::current_palette(cx);
         let (ar, ag, ab) = pal.accent_rgb();
-        let mid_y = b.y + b.h * 0.5;
+        // Vizia draws raised seams outside the ScrollView's inherited scissor.
+        let viewport = self.viewport.get();
+        if viewport.w <= 1.0 || viewport.h <= 1.0 {
+            return;
+        }
+        canvas.save();
+        canvas.intersect_scissor(viewport.x, viewport.y, viewport.w, viewport.h);
+
+        let badge_r = 5.5 * dpx;
+        let mid_y = if self.insert_pos == 0 {
+            (b.y + badge_r + dpx).max(b.y + b.h * 0.5)
+        } else {
+            b.y + b.h * 0.5
+        };
         let mid_x = b.x + b.w * 0.5;
 
         let mut line = vg::Path::new();
@@ -381,7 +422,6 @@ impl View for FxInsertSeam {
         lp.set_line_width(1.25 * dpx);
         canvas.stroke_path(&line, &lp);
 
-        let badge_r = 5.5 * dpx;
         let mut dot = vg::Path::new();
         dot.circle(mid_x, mid_y, badge_r);
         canvas.fill_path(
@@ -401,6 +441,7 @@ impl View for FxInsertSeam {
         let mut pp = vg::Paint::color(vg::Color::rgb(ar, ag, ab));
         pp.set_line_width(1.25 * dpx);
         canvas.stroke_path(&plus, &pp);
+        canvas.restore();
     }
 }
 
@@ -990,18 +1031,23 @@ fn build_lanes<P: FxRackParams>(
                 build_lane_header(cx, bus_idx, p_lane.clone(), g_lane.clone(), m_lane.clone());
 
                 let drag_vp = m_lane.fx_drag().clone();
-                FxLaneViewportTracker::new(cx, bus_idx, drag_vp, move |cx| {
+                let lane_vp = Rc::new(Cell::new(BoundingBox::default()));
+                let lane_vp_sv = lane_vp.clone();
+                FxLaneViewportTracker::new(cx, bus_idx, drag_vp, lane_vp, move |cx| {
                     let p_sv = p_lane.clone();
                     let g_sv = g_lane.clone();
                     let m_sv = m_lane.clone();
+                    let lane_vp_guard = lane_vp_sv.clone();
                     ScrollView::new(cx, 0.0, 0.0, false, true, move |cx| {
                         let p_guard = p_sv.clone();
                         let g_guard = g_sv.clone();
                         let m_guard = m_sv.clone();
+                        let lane_vp_bind = lane_vp_guard.clone();
                         FxLaneScrollGuard::new(cx, move |cx| {
                             let p_bind = p_guard.clone();
                             let g_bind = g_guard.clone();
                             let m_bind = m_guard.clone();
+                            let lane_vp_seam = lane_vp_bind.clone();
                             Binding::new(
                                 cx,
                                 P::params_lens()
@@ -1011,11 +1057,18 @@ fn build_lanes<P: FxRackParams>(
                                     let count = key.len as usize;
                                     m_bind.fx_drag().set_lane_card_count(bus_idx, count);
 
+                                    let can_add = count < NUM_FX_SLOTS;
                                     for (visual_pos, &entry) in
                                         key.entries.iter().enumerate().take(count)
                                     {
-                                        if visual_pos > 0 {
-                                            FxInsertSeam::new(cx, bus_idx, visual_pos);
+                                        if visual_pos > 0 || can_add {
+                                            FxInsertSeam::new(
+                                                cx,
+                                                bus_idx,
+                                                visual_pos,
+                                                can_add,
+                                                lane_vp_seam.clone(),
+                                            );
                                         }
                                         let slot_idx = (entry & 0xFF) as usize;
                                         build_fx_unit_card(
@@ -1029,7 +1082,6 @@ fn build_lanes<P: FxRackParams>(
                                         );
                                     }
 
-                                    let can_add = count < NUM_FX_SLOTS;
                                     let zone = FxEmptyLaneZone::new(
                                         cx,
                                         bus_idx,

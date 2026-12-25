@@ -1,5 +1,5 @@
 //! Root-level editors for FX Units that need a larger workspace.
-use super::{FxRackEvent, FxRackHost, FxRackParams, adapters::color_panel};
+use super::{FxRackEvent, FxRackHost, FxRackParams, LaneOrderKey, adapters::color_panel};
 use crate::{
     controls::{CrossButton, bold_label},
     fx_units::{
@@ -43,6 +43,18 @@ fn scrim(cx: &mut Context, close: fn(&mut EventContext)) {
         .on_mouse_down(move |cx, _| close(cx));
 }
 
+fn popout_slot_badge(display_lane: usize, slot: usize, order: &LaneOrderKey) -> String {
+    let visual_pos = order.entries[..order.len as usize]
+        .iter()
+        .position(|&entry| (entry & 0xff) as usize == slot)
+        .unwrap_or(slot);
+    format!(
+        "BUS {} · SLOT {}",
+        (b'A' + display_lane as u8) as char,
+        visual_pos + 1
+    )
+}
+
 fn shell<P: FxRackParams>(
     cx: &mut Context,
     target: FxPopoutTarget,
@@ -63,12 +75,14 @@ fn shell<P: FxRackParams>(
             })
         });
         HStack::new(cx, |cx| {
-            let badge = format!(
-                "BUS {} · SLOT {}",
-                (b'A' + P::display_lane(bus) as u8) as char,
-                slot + 1
-            );
-            bold_label(cx, &badge, "mini-label")
+            let badge_lens = P::params_lens().map(move |params| {
+                popout_slot_badge(
+                    P::display_lane(bus),
+                    slot,
+                    &LaneOrderKey::from_params(params, bus),
+                )
+            });
+            bold_label(cx, badge_lens, "mini-label")
                 .width(Auto)
                 .height(Stretch(1.))
                 .child_space(Stretch(1.));
@@ -255,5 +269,40 @@ impl Model for ScaleDialog {
             }
             meta.consume();
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jishyn_dsp::FxRackOrder;
+
+    #[test]
+    fn badge_tracks_visual_order_and_display_lane() {
+        let badge = |slots: &[u8]| {
+            popout_slot_badge(0, 2, &LaneOrderKey::from_order(slots, |_| FxType::Color))
+        };
+        assert_eq!(badge(&[0, 1, 2]), "BUS A · SLOT 3");
+        assert_eq!(badge(&[2, 0, 1]), "BUS A · SLOT 1");
+        assert_eq!(badge(&[1, 2]), "BUS A · SLOT 2");
+        assert_eq!(badge(&[1]), "BUS A · SLOT 3");
+
+        let order =
+            LaneOrderKey::from_order(
+                &[0, 1, 2],
+                |s| {
+                    if s == 1 { FxType::Off } else { FxType::Color }
+                },
+            );
+        assert_eq!(popout_slot_badge(2, 2, &order), "BUS C · SLOT 2");
+    }
+
+    #[test]
+    fn top_insert_shifts_existing_fx_units_down() {
+        let mut order = FxRackOrder::empty_explicit();
+        assert!(order.insert_at(1, 0, 0));
+        assert!(order.insert_at(1, 1, 1));
+        assert!(order.insert_at(1, 0, 2));
+        assert_eq!(order.active_slots(1), &[2, 0, 1]);
     }
 }

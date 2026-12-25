@@ -31,6 +31,7 @@ else
         "scenarios/henshyn_smoke.toml"
         "scenarios/j_color_smoke.toml"
         "scenarios/jishyn_color_fx_unit.toml"
+        "scenarios/fx_popout_slot_and_top_seam.toml"
         "scenarios/shynkick_smoke.toml"
         "scenarios/j_limiter_smoke.toml"
         "scenarios/j_phaser_smoke.toml"

@@ -11,6 +11,19 @@ use jishyn_dsp::mod_matrix::{ModDestination, ModMatrixSource};
 use nih_plug::params::internals::ParamPtr;
 use nih_plug::prelude::{GuiContext, Params, PluginApi, PluginState};
 
+#[test]
+fn reading_rack_order_preserves_pending_top_insert() {
+    let params = JishynPluginParams::default();
+    let mut order = jishyn_dsp::FxRackOrder::empty_explicit();
+    assert!(order.insert_at(2, 0, 0));
+    assert!(order.insert_at(2, 0, 1));
+    params.fx_rack_order.store_value(order);
+
+    // Both host parameter writes are still pending.
+    assert!(params.reconciled_fx_rack_order().active_slots(2).is_empty());
+    assert_eq!(params.fx_rack_order.snapshot().active_slots(2), &[1, 0]);
+}
+
 #[derive(Default)]
 struct RecordingGuiContext {
     written: Mutex<HashMap<ParamPtr, f32>>,
@@ -380,7 +393,8 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         "Forbidden cx.add_timer() calls (vizia_baseview never calls process_timers(); use FrameSyncView + Binding on FrameSyncToken instead): {timer_hits:?}"
     );
 
-    // 2. Positive z-index escapes the lane ScrollView clip. Only root overlays are exempt.
+    // 2. Positive z-index escapes the lane ScrollView clip. The raised insertion
+    // seam must restore that clip itself. Other exceptions are root overlays.
     let mut fx_ui_files = Vec::new();
     collect_rs_files(
         &root.join("crates/jishyn/src/editor/fx_rack"),
@@ -399,10 +413,24 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         }
         let src = std::fs::read_to_string(path).expect("read fx ui file");
         let prod_src = src.split("#[cfg(test)]").next().unwrap_or(&src);
+        let seam = if path == &rack.join("mod.rs") {
+            let (before, rest) = prod_src.split_once("impl FxInsertSeam {").unwrap();
+            let (constructor, view) = rest.split_once("impl View for FxInsertSeam {").unwrap();
+            let draw = view.split_once("\n}").unwrap().0;
+            assert!(draw.contains("self.viewport.get()"));
+            assert!(draw.contains(
+                "canvas.intersect_scissor(viewport.x, viewport.y, viewport.w, viewport.h)"
+            ));
+            let start = before.lines().count();
+            start..start + constructor.lines().count()
+        } else {
+            0..0
+        };
         for (idx, line) in prod_src.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             assert!(
-                !code.contains(".z_index("),
+                !code.contains(".z_index(")
+                    || (seam.contains(&idx) && code.trim() == ".z_index(1)"),
                 "Forbidden .z_index() inside ScrollView FX UI at {}:{}",
                 path.display(),
                 idx + 1
