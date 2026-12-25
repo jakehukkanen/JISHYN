@@ -452,3 +452,11 @@ pub fn mb_band_default_norm(param_idx: usize) -> f32 {
         _ => 1.00,
     }
 }
+
+pub mod parametric_eq;
+pub use parametric_eq::*;
+pub use params::{
+    EQ_PHASEMODE_ITEMS, EQ_PLACEMENT_ITEMS, EQ_RANGE_ITEMS, EQ_SHAPE_ITEMS, EQ_SLOPE_ITEMS,
+    EQ_TILT_ITEMS, EqPhaseModeParam, EqPlacementParam, EqRangeParam, EqShapeParam, EqSlopeParam,
+    EqTiltParam,
+};

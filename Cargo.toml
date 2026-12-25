@@ -21,6 +21,7 @@ members = [
     "crates/plugins/j-talkwah",
     "crates/plugins/henshyn",
     "crates/plugins/j-color",
+    "crates/plugins/j-eq",
     "crates/plugins/shynkick",
     "crates/plugins/j-tuberes",
     "crates/plugins/j-utility",

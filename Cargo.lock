@@ -2225,6 +2225,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "j-eq"
+version = "0.4.1"
+dependencies = [
+ "jishyn-dsp",
+ "jishyn-ui",
+ "nih_plug",
+ "nih_plug_vizia",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "j-filter"
 version = "0.4.1"
 dependencies = [

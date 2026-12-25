@@ -1414,3 +1414,5 @@ scrollview:checked > scrollbar:active .thumb {
 .dropdown-cascade.dropdown-cascade-wide .dropdown-cascade-subpane-compact {
   width: 152px;
 }
+
+.eq-row { opacity: 1; }

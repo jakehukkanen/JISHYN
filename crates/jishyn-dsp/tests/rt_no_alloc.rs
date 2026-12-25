@@ -545,3 +545,30 @@ fn jishyn_fx_rack_color_slot_zero_alloc() {
         );
     });
 }
+
+#[test]
+fn parametric_eq_no_allocation_or_drop() {
+    use jishyn_dsp::parametric_eq::*;
+    let mut dsp = ParametricEqStereo::new(48000.);
+    let telemetry = EqTelemetry::default();
+    let mut p = EqProcessParams::default();
+    let mut l = [0.1; 4096];
+    let mut r = l;
+    assert_no_alloc(|| {
+        for phase in [EqPhaseMode::ZeroLatency, EqPhaseMode::LinearPhase] {
+            p.phase_mode = phase;
+            for active in [false, true] {
+                p.bands[0].used = active;
+                dsp.process(&mut l, &mut r, &p, &telemetry);
+            }
+            p.bands[0].shape = EqShape::LowCut;
+            p.bands[0].slope = EqSlope::Db96;
+            dsp.process(&mut l, &mut r, &p, &telemetry);
+            p.bands[0].solo = true;
+            p.mix = 0.5;
+            dsp.process(&mut l, &mut r, &p, &telemetry);
+            p = Default::default();
+            dsp.reset();
+        }
+    });
+}

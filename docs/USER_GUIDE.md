@@ -116,3 +116,13 @@ Welcome to **JISHYN**, a 64-voice polyphonic wavetable synthesizer VST3 and CLAP
 - **`Opt/Alt + Drag` (Oscillator `PITCH`):** Step by octaves (`±12.00 st`).
 - **`Shift + Right-Click` (Modulated control):** Quick-remove primary modulation slot.
 - **Mouse Wheel over Dropdowns:** Step through options without opening the popup.
+
+## 8. J-EQ standalone equalizer
+
+Double-click the graph to add a band. At the edges, clicks below −6 dB create cuts and other clicks create shelves. Drag a node to change frequency and gain. Use the wheel or Alt-drag for Q and hold Shift for fine adjustment. For shapes without gain, vertical dragging changes Q.
+
+Right-click a node to change shape, slope or stereo placement. **S** auditions the band. Double-click the node to bypass it or press Delete or Backspace to remove it. **BANDS** opens the list of up to 16 bands. Select a numbered badge to edit that band in the strip below the graph.
+
+**SCALE** multiplies band gains. Negative values reverse boosts and cuts. **OUT GAIN** trims the wet signal before **MIX** blends it with the dry signal. **LIN PHASE** delays both paths by 2,048 samples. **ZERO LAT** removes that delay. The header shows the latency reported to the host.
+
+**PRE** and **POST** show the input and output spectra. **PEAK** holds output peaks and **FREEZE** pauses the display. The two menus change spectral tilt and the graph’s gain range.
