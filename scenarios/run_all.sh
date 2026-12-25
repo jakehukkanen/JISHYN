@@ -29,6 +29,7 @@ else
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_talkwah_smoke.toml"
         "scenarios/henshyn_smoke.toml"
+        "scenarios/j_color_smoke.toml"
         "scenarios/shynkick_smoke.toml"
         "scenarios/j_phaser_smoke.toml"
         "scenarios/j_mbdist_smoke.toml"
@@ -151,12 +152,19 @@ for fmt in clap vst3; do
         echo "--> [${fmt}] ${scen}"
         # Isolate persisted settings and saved presets per format from the shared fixtures.
         scenario_home="${TMP_HOME}"
-        if [[ "${scen}" == *"shynkick_smoke.toml" || "${scen}" == *"settings_view.toml" || "${scen}" == *"henshyn_smoke.toml" ]]; then
+        if [[ "${scen}" == *"shynkick_smoke.toml" || "${scen}" == *"settings_view.toml" || "${scen}" == *"henshyn_smoke.toml" || "${scen}" == *"j_color_smoke.toml" ]]; then
             scenario_home="${TMP_ROOT}/$(basename "${scen}")-${fmt}"
             mkdir -p "${scenario_home}"
         fi
-        if [[ "${scen}" == *"henshyn_smoke.toml" ]]; then
+        if [[ "${scen}" == *"henshyn_smoke.toml" || "${scen}" == *"j_color_smoke.toml" ]]; then
             bank="${scenario_home}/Documents/JISHYN/Presets/HENSHYN"
+            if [[ "${scen}" == *"j_color_smoke.toml" ]]; then
+                bank="${scenario_home}/Documents/JISHYN/Presets/J-COLOR"
+                # The same 32% threshold drag reads as normalized in CLAP and plain dB in VST3.
+                if [[ "${fmt}" == "vst3" ]]; then
+                    sed -i '/^param_id = "1273040956"$/!b;n;s/^expected = 0.32$/expected = -48.96/' "${target_scen}"
+                fi
+            fi
             mkdir -p "${bank}"
             printf '{}\n' > "${bank}/invalid.json"
         fi
