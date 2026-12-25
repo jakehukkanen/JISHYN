@@ -118,6 +118,13 @@ pub const MBDIST_SOLO_W: f32 = 24.0;
 pub const MBDIST_BANK_TITLE_H: f32 = 14.0;
 pub const MBDIST_DIVIDER_W: f32 = 1.0;
 
+pub const COLOR_WINDOW_W: u32 = 720;
+pub const COLOR_WINDOW_H: u32 = 496;
+pub const COLOR_SPECTRUM_CARD_H: f32 = 186.;
+pub const COLOR_KEYBOARD_CARD_H: f32 = 126.;
+pub const COLOR_DECK_CARD_H: f32 = 110.;
+pub const COLOR_KNOB: f32 = 42.;
+
 pub const HENSHYN_WINDOW_W: u32 = 720;
 pub const HENSHYN_WINDOW_H: u32 = 452;
 pub const HENSHYN_KNOB: f32 = 38.0;
@@ -243,5 +250,18 @@ mod tests {
         assert_eq!(standalone_fx_window_size(FxType::MultibandDist), (224, 422));
         assert_eq!(standalone_fx_window_size(FxType::TalkWah), (224, 352));
         assert_eq!(standalone_fx_window_size(FxType::FreqShifter), (224, 352));
+    }
+
+    #[test]
+    fn j_color_workstation_fits_chassis() {
+        assert_eq!(
+            STANDALONE_FX_HEADER_H
+                + 2. * STANDALONE_FX_PAD
+                + COLOR_SPECTRUM_CARD_H
+                + 2. * SPACE_LG
+                + COLOR_KEYBOARD_CARD_H
+                + COLOR_DECK_CARD_H,
+            COLOR_WINDOW_H as f32
+        );
     }
 }

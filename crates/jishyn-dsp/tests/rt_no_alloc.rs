@@ -434,3 +434,50 @@ fn reference_playback_and_retirement() {
     queue.drain_garbage();
     assert_eq!(weak.strong_count(), 0);
 }
+
+#[test]
+fn j_color_all_modes_and_resolutions_zero_alloc() {
+    use jishyn_dsp::color::*;
+    let mut engine = ColorStereo::new(48000.);
+    let t = ColorTelemetry::default();
+    let mut p = ColorProcessParams {
+        lo_split_hz: 100.,
+        hi_split_hz: 12000.,
+        thresh_db: -36.,
+        ..Default::default()
+    };
+    p.notes[1] = PitchClassState::Suppress;
+    let mut l = [0.; 4096];
+    let mut r = l;
+    assert_no_alloc(|| {
+        for res in [
+            ColorResolution::Tight,
+            ColorResolution::Standard,
+            ColorResolution::High,
+            ColorResolution::Chord,
+        ] {
+            p.resolution = res;
+            for mode in [ColorMode::Remap, ColorMode::Color, ColorMode::Resonate] {
+                p.mode = mode;
+                for midi in [
+                    ColorMidiMode::Off,
+                    ColorMidiMode::Live,
+                    ColorMidiMode::Latch,
+                ] {
+                    p.midi_mode = midi;
+                    engine.note_on(60);
+                    for mute in [true, false] {
+                        p.gate_mute = mute;
+                        for (i, x) in l.iter_mut().enumerate() {
+                            *x = (i as f32 * 0.06).sin();
+                        }
+                        r.copy_from_slice(&l);
+                        engine.process(&mut l, &mut r, &p, &t);
+                    }
+                    engine.note_off(60);
+                }
+            }
+        }
+        engine.reset();
+    });
+}

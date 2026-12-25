@@ -5,7 +5,9 @@ pub mod engine;
 pub mod envelope;
 pub mod filter;
 pub use fx::talk_wah::*;
+pub mod color;
 pub mod fx;
+pub use color::*;
 pub mod henshyn;
 pub use henshyn::{
     HENSHYN_MAX_FFT, HENSHYN_SPECTRUM_BINS, HenshynMode, HenshynProcessParams, HenshynResolution,
