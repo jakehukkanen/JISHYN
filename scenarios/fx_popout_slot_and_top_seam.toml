@@ -67,6 +67,48 @@ action = "assert_ui_lint_clean"
 instance_id = "jishyn"
 fail_on_warnings = true
 
+# Hovering the Bus C top seam while the pop-out scrim is open must not paint over the modal.
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1440
+y = 60
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_modal_seam_before"
+
+[[steps]]
+action = "mouse_move"
+instance_id = "jishyn"
+x = 1441
+y = 124
+
+[[steps]]
+action = "step"
+instance_id = "jishyn"
+ms = 200.0
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+instance_id = "jishyn"
+id = "jishyn_modal_seam_after"
+
+[[steps]]
+action = "assert_pixel_diff"
+before_id = "jishyn_modal_seam_before"
+after_id = "jishyn_modal_seam_after"
+region = { x = 1340, y = 115, width = 220, height = 24 }
+max_changed_pixels = 0
+
 # Close pop-out via Escape.
 [[steps]]
 action = "key_press"

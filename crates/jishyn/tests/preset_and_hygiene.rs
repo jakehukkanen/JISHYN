@@ -393,8 +393,7 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         "Forbidden cx.add_timer() calls (vizia_baseview never calls process_timers(); use FrameSyncView + Binding on FrameSyncToken instead): {timer_hits:?}"
     );
 
-    // 2. Positive z-index escapes the lane ScrollView clip. The raised insertion
-    // seam must restore that clip itself. Other exceptions are root overlays.
+    // 2. Positive z-index escapes the lane ScrollView clip. Only root overlays are exempt.
     let mut fx_ui_files = Vec::new();
     collect_rs_files(
         &root.join("crates/jishyn/src/editor/fx_rack"),
@@ -413,24 +412,10 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         }
         let src = std::fs::read_to_string(path).expect("read fx ui file");
         let prod_src = src.split("#[cfg(test)]").next().unwrap_or(&src);
-        let seam = if path == &rack.join("mod.rs") {
-            let (before, rest) = prod_src.split_once("impl FxInsertSeam {").unwrap();
-            let (constructor, view) = rest.split_once("impl View for FxInsertSeam {").unwrap();
-            let draw = view.split_once("\n}").unwrap().0;
-            assert!(draw.contains("self.viewport.get()"));
-            assert!(draw.contains(
-                "canvas.intersect_scissor(viewport.x, viewport.y, viewport.w, viewport.h)"
-            ));
-            let start = before.lines().count();
-            start..start + constructor.lines().count()
-        } else {
-            0..0
-        };
         for (idx, line) in prod_src.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             assert!(
-                !code.contains(".z_index(")
-                    || (seam.contains(&idx) && code.trim() == ".z_index(1)"),
+                !code.contains(".z_index("),
                 "Forbidden .z_index() inside ScrollView FX UI at {}:{}",
                 path.display(),
                 idx + 1
