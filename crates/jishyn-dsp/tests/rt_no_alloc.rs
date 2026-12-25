@@ -451,7 +451,7 @@ fn j_color_all_modes_and_resolutions_zero_alloc() {
     let mut r = l;
     assert_no_alloc(|| {
         for res in [
-            ColorResolution::Tight,
+            ColorResolution::ChordHq,
             ColorResolution::Standard,
             ColorResolution::High,
             ColorResolution::Chord,

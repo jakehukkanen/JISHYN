@@ -14,17 +14,16 @@ use std::{
 
 pub const COLOR_MAX_FFT: usize = 4096;
 pub const COLOR_MAX_BINS: usize = COLOR_MAX_FFT / 2 + 1;
-pub const COLOR_OVERLAP: usize = 4;
 pub const COLOR_SPECTRUM_BINS: usize = 96;
 const EPS: f32 = 1e-7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ColorResolution {
-    Tight,
     Standard,
     #[default]
     High,
     Chord,
+    ChordHq,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ColorMode {
@@ -48,11 +47,21 @@ pub enum PitchClassState {
     Suppress,
 }
 impl ColorResolution {
+    fn plan_index(self) -> usize {
+        match self {
+            Self::Standard => 0,
+            Self::High => 1,
+            Self::Chord | Self::ChordHq => 2,
+        }
+    }
     pub fn fft_size(self) -> usize {
-        512 << self as usize
+        1024 << self.plan_index()
+    }
+    pub fn overlap(self) -> usize {
+        if self == Self::ChordHq { 8 } else { 4 }
     }
     pub fn hop_size(self) -> usize {
-        self.fft_size() / COLOR_OVERLAP
+        self.fft_size() / self.overlap()
     }
     pub fn latency_samples(self) -> u32 {
         self.fft_size() as u32
@@ -70,7 +79,7 @@ pub struct ColorProcessParams {
     pub midi_mode: ColorMidiMode,
     pub notes: [PitchClassState; 12],
     pub pull: f32,
-    pub purify: f32,
+    pub focus: f32,
     pub glide: f32,
     pub shift_st: f32,
     pub formant_st: f32,
@@ -81,7 +90,7 @@ pub struct ColorProcessParams {
     pub gate_mute: bool,
     pub lo_split_hz: f32,
     pub hi_split_hz: f32,
-    pub trans: f32,
+    pub snap: f32,
     pub mix: f32,
     pub out_gain: f32,
 }
@@ -107,18 +116,18 @@ impl Default for ColorProcessParams {
                 Remap,
             ],
             pull: 1.,
-            purify: 0.35,
+            focus: 0.35,
             glide: 0.15,
             shift_st: 0.,
             formant_st: 0.,
             formant_snap: false,
-            bloom: 0.20,
+            bloom: 0.,
             tilt: 0.,
             thresh_db: -72.,
             gate_mute: true,
             lo_split_hz: 0.,
             hi_split_hz: 0.,
-            trans: 0.30,
+            snap: 0.30,
             mix: 1.,
             out_gain: 1.,
         }
@@ -333,7 +342,7 @@ fn gate(mag: f32, n: usize, threshold: f32) -> f32 {
 }
 #[derive(Default, Clone, Copy)]
 struct Mapping {
-    dst: usize,
+    dst: f32,
     gain: f32,
     ratio: f32,
     sweet: bool,
@@ -352,6 +361,7 @@ struct Frame {
     peaks: Vec<usize>,
     scratch: Vec<Complex32>,
     work: Vec<Complex32>,
+    glide_alpha: f32,
     level: f32,
 }
 impl Frame {
@@ -365,14 +375,14 @@ impl Frame {
     ) {
         let n = plan.window.len();
         let half = n / 2;
-        let cut = (0.002 * sr).round().clamp(8., (n / 4) as f32) as usize;
+        let cut = (0.002 * sr).round().clamp(6., (n / 16) as f32) as usize;
         for (c, ch) in channels.iter_mut().enumerate() {
             let a = &mut ch.source;
             a.analyze(plan, start, &mut self.scratch);
             a.envelope(plan, cut, &mut self.work[..n], &mut self.scratch);
             for (k, b) in self.bins[..=half].iter_mut().enumerate() {
                 let phase = a.bins[k].arg();
-                let step = TAU / COLOR_OVERLAP as f32;
+                let step = TAU / p.resolution.overlap() as f32;
                 if c == 0 || a.mag[k] > b.mag {
                     b.mag = a.mag[k];
                     b.instant = (k as f32 + wrap(phase - ch.phase[k] - step * k as f32) / step)
@@ -389,13 +399,13 @@ impl Frame {
             .sqrt();
         self.peaks.clear();
         let bins = &self.bins;
-        for k in 2..half - 1 {
+        let radius = if n <= 1024 { 1 } else { 2 };
+        for k in radius..=half - radius {
             let m = bins[k].mag;
             if m > 1e-6 * self.level
-                && m >= bins[k - 2].mag
                 && m >= bins[k - 1].mag
                 && m > bins[k + 1].mag
-                && m >= bins[k + 2].mag
+                && (radius == 1 || (m >= bins[k - 2].mag && m >= bins[k + 2].mag))
             {
                 self.peaks.push(k)
             }
@@ -408,22 +418,26 @@ impl Frame {
             b.owner = if p.mode == ColorMode::Resonate {
                 Some(k)
             } else {
-                self.peaks.get(idx).copied().filter(|v| v.abs_diff(k) <= 16)
+                self.peaks
+                    .get(idx)
+                    .copied()
+                    .filter(|v| v.abs_diff(k) <= (n / 128).clamp(4, 16))
             };
             b.above = gate(b.mag, n, p.thresh_db);
         }
     }
     fn map(&mut self, p: &ColorProcessParams, sr: f32, active: u16, suppress: u16) {
         let n = p.resolution.fft_size();
-        let alpha = if p.glide <= 0. {
+        let alpha = if p.glide <= 0.001 {
             1.
         } else {
-            1. - (-(n as f32) / (4. * sr * 0.18 * p.glide)).exp()
+            let tau = 0.005 * 240.0_f32.powf(p.glide);
+            1. - (-(p.resolution.hop_size() as f32) / (sr * tau)).exp()
         };
         for (k, b) in self.bins[..=n / 2].iter_mut().enumerate() {
             b.map = Mapping {
-                dst: k,
-                gain: 1. - p.purify,
+                dst: k as f32,
+                gain: 1. - p.focus,
                 ratio: 1.,
                 sweet: false,
             };
@@ -432,12 +446,13 @@ impl Frame {
             }
             let note = midi(b.instant * sr / n as f32);
             if suppress & (1 << pc(note)) != 0 {
-                b.map.gain = 1. - p.pull.max(p.purify);
+                b.map.gain = 1. - p.pull.max(p.focus);
                 b.shift = 0.;
             } else if active != 0 {
                 let d = nearest(note, active);
                 if p.mode == ColorMode::Resonate {
-                    let w = (-0.5 * (d / mix(0.42, 0.10, p.purify)).powi(2)).exp();
+                    b.shift = 0.;
+                    let w = (-0.5 * (d / mix(0.42, 0.10, p.focus)).powi(2)).exp();
                     b.map.gain = mix(1., w * (1. + 0.65 * p.pull), p.pull);
                 } else {
                     let target = d * p.pull + p.shift_st;
@@ -447,7 +462,7 @@ impl Frame {
                         mix(b.shift, target, alpha)
                     };
                     let ratio = (b.shift / 12.).exp2();
-                    let dst = ((k as f32 * ratio).round() as usize).clamp(1, n / 2 - 1);
+                    let dst = (k as f32 * ratio).clamp(1., (n / 2 - 1) as f32);
                     b.map = Mapping {
                         dst,
                         ratio,
@@ -459,6 +474,13 @@ impl Frame {
                 b.shift = 0.;
             }
         }
+        // Carry the peak trajectory into adjacent bins before the next analysis.
+        for k in 0..=n / 2 {
+            self.bins[k].shift = self.bins[k]
+                .owner
+                .map_or(0., |owner| self.bins[owner].shift);
+        }
+        self.glide_alpha = alpha;
     }
     fn render(
         &mut self,
@@ -479,23 +501,20 @@ impl Frame {
         let fr = (formant / 12.).exp2();
         let out = &mut self.work[..n];
         out.fill(Complex32::default());
-        ch.used[..=half].fill(false);
-        // Each peak drives a single complex rotation across its entire region.
+        let overlap = p.resolution.overlap();
+        let hop = n / overlap;
+        // Track phase by source region so crossing a destination bin never resets it.
         for &k in &self.peaks {
             let b = self.bins[k];
-            let dst = b.map.dst;
-            let phase = if b.map.ratio == 1. || !ch.prev_used[dst] {
+            let phase = if b.map.ratio == 1. || !ch.prev_used[k] {
                 ch.phase[k]
-            } else if ch.used[dst] {
-                ch.synth[dst]
             } else {
-                wrap(ch.synth[dst] + TAU / 4. * b.instant * b.map.ratio)
+                wrap(ch.synth[k] + TAU / overlap as f32 * b.instant * b.map.ratio)
             };
-            ch.synth[dst] = phase;
-            ch.used[dst] = true;
+            ch.synth[k] = phase;
             ch.rotation[k] = Complex32::from_polar(1., phase - ch.phase[k]);
         }
-        std::mem::swap(&mut ch.used, &mut ch.prev_used);
+        let sigma_bins = mix(6., 0.75, p.focus);
         let mut input = 0.;
         let mut retained = 0.;
         for k in 0..=half {
@@ -504,16 +523,34 @@ impl Frame {
             let peak = self.bins[owner];
             let m = peak.map;
             input += a.mag[k].powi(2);
-            let Some(dst) = (k + m.dst).checked_sub(owner) else {
-                continue;
+            ch.prev_used[k] = b.owner.is_some() && p.mode != ColorMode::Resonate;
+            let rotation = if m.ratio == 1. {
+                Complex32::new(1., 0.)
+            } else {
+                ch.rotation[owner]
             };
-            if dst > half || ((dst == 0 || dst == half) && dst != k) {
+            if k != owner {
+                ch.synth[k] = wrap(ch.phase[k] + ch.synth[owner] - ch.phase[owner]);
+            }
+            let dst_f = k as f32 + (m.dst - owner as f32);
+            if dst_f != k as f32 && !(1.0..=(half - 1) as f32).contains(&dst_f) {
                 continue;
             }
-            let mut gain = m.gain * peak.above;
+            let mut gain = m.gain;
+            if p.mode == ColorMode::Resonate {
+                gain = mix(ch.resonate_gain[k], gain, self.glide_alpha);
+            } else {
+                let dist = k.abs_diff(owner);
+                if dist > 0 && p.focus > 0. {
+                    let skirt = (-0.5 * (dist as f32 / sigma_bins).powi(2)).exp();
+                    gain *= mix(1., skirt, p.focus);
+                }
+            }
+            ch.resonate_gain[k] = gain;
+            gain *= peak.above;
             retained += (a.mag[k] * gain.min(1.)).powi(2);
-            if b.owner.is_some() && (dst != k || fr != 1.) {
-                gain *= ((interpolate(&a.env[..=half], (dst as f32 / fr).min(half as f32)) + EPS)
+            if b.owner.is_some() && (dst_f != k as f32 || fr != 1.) {
+                gain *= ((interpolate(&a.env[..=half], (dst_f / fr).min(half as f32)) + EPS)
                     / (a.env[k] + EPS))
                     .clamp(0.125, 8.);
             }
@@ -522,23 +559,31 @@ impl Frame {
                     + (0.40 * peak.above * (self.level / (a.mag[k] + self.level)).powf(0.65))
                         .min(3.);
             }
-            let rotation = if m.ratio == 1. {
-                Complex32::new(1., 0.)
+            let dst_lo = dst_f.floor() as usize;
+            let frac = dst_f.fract();
+            let value = a.bins[k] * rotation * gain;
+            if frac > 0. {
+                // Align both contributions at the Hann window center. Adjacent
+                // bins differ by pi there and would cancel halfway through a glide.
+                let centered = value * Complex32::from_polar(1., PI * frac);
+                out[dst_lo] += centered * (1. - frac);
+                out[(dst_lo + 1).min(half - 1)] -= centered * frac;
             } else {
-                ch.rotation[owner]
-            };
-            out[dst] += a.bins[k] * rotation * gain;
+                out[dst_lo] += value;
+            }
         }
         let decay = if p.bloom <= 0.001 {
             0.
         } else {
-            (-(n as f32) / (4. * sr * 0.02 * 100_f32.powf(p.bloom))).exp()
+            (-(hop as f32) / (sr * 0.02 * 100_f32.powf(p.bloom))).exp()
         };
         let mut power = 0.;
         for (k, v) in out[..=half].iter_mut().enumerate() {
             let f = k.max(1) as f32 * sr / n as f32;
             *v *= (f / 1000.).powf(p.tilt * 0.45).clamp(0.25, 4.);
-            let tail = ch.bloom[k] * decay * Complex32::from_polar(1., TAU / 4. * (k % 4) as f32);
+            let tail = ch.bloom[k]
+                * decay
+                * Complex32::from_polar(1., TAU / overlap as f32 * (k % overlap) as f32);
             if tail.norm_sqr() > v.norm_sqr() && tail.norm_sqr() > 1e-20 {
                 *v = tail;
             }
@@ -554,14 +599,14 @@ impl Frame {
             (retained / (power + 1e-20)).sqrt().clamp(0.5, 3.),
             retained / (input + 1e-20),
         );
-        let trans = ((a.flux - 0.15) * 2.5).clamp(0., 0.85) * p.trans;
+        let snap = ((a.flux - 0.15) * 2.5).clamp(0., 0.85) * p.snap;
         for k in 0..=half {
             let dry = if p.gate_mute {
                 0.
             } else {
                 1. - self.bins[k].above
             };
-            out[k] = (out[k] * makeup + a.bins[k] * dry) * (1. - trans) + a.bins[k] * trans;
+            out[k] = (out[k] * makeup + a.bins[k] * dry) * (1. - snap) + a.bins[k] * snap;
             if k == 0 || k == half {
                 out[k].im = 0.
             } else {
@@ -571,7 +616,7 @@ impl Frame {
         }
         plan.inverse.process_with_scratch(out, &mut self.scratch);
         for (i, w) in plan.window.iter().enumerate() {
-            ch.ola[(start + i) % n] += out[i].re * w / (1.5 * n as f32);
+            ch.ola[(start + i) % n] += out[i].re * w / (0.375 * overlap as f32 * n as f32);
         }
     }
     fn publish(&self, channels: &[Channel; 2], plan: &Plan, sr: f32, t: &ColorTelemetry) {
@@ -614,7 +659,7 @@ struct Channel {
     ola: Vec<f32>,
     phase: Vec<f32>,
     synth: Vec<f32>,
-    used: Vec<bool>,
+    resonate_gain: Vec<f32>,
     prev_used: Vec<bool>,
     rotation: Vec<Complex32>,
     bloom: Vec<Complex32>,
@@ -629,7 +674,7 @@ impl Channel {
             ola: vec![0.; COLOR_MAX_FFT],
             phase: vec![0.; COLOR_MAX_BINS],
             synth: vec![0.; COLOR_MAX_BINS],
-            used: vec![false; COLOR_MAX_BINS],
+            resonate_gain: vec![1.; COLOR_MAX_BINS],
             prev_used: vec![false; COLOR_MAX_BINS],
             rotation: vec![Complex32::default(); COLOR_MAX_BINS],
             bloom: vec![Complex32::default(); COLOR_MAX_BINS],
@@ -642,6 +687,7 @@ impl Channel {
         self.ola.fill(0.);
         self.phase.fill(0.);
         self.synth.fill(0.);
+        self.resonate_gain.fill(1.);
         self.prev_used.fill(false);
         self.bloom.fill(Complex32::default());
         self.lo = Split::default();
@@ -650,7 +696,8 @@ impl Channel {
 }
 pub struct ColorStereo {
     sr: f32,
-    plans: [Plan; 4],
+    plans: [Plan; 3],
+    resolution: ColorResolution,
     frame: Frame,
     channels: [Channel; 2],
     cursor: usize,
@@ -664,7 +711,7 @@ pub struct ColorStereo {
 impl ColorStereo {
     pub fn new(sample_rate: f32) -> Self {
         let mut planner = FftPlanner::new();
-        let plans = std::array::from_fn(|i| Plan::new(&mut planner, 512 << i, sample_rate));
+        let plans = std::array::from_fn(|i| Plan::new(&mut planner, 1024 << i, sample_rate));
         let len = plans
             .iter()
             .flat_map(|p| {
@@ -678,11 +725,13 @@ impl ColorStereo {
         Self {
             sr: sample_rate,
             plans,
+            resolution: ColorResolution::default(),
             frame: Frame {
                 scratch: vec![Complex32::default(); len],
                 work: vec![Complex32::default(); COLOR_MAX_FFT],
                 bins: vec![Bin::default(); COLOR_MAX_BINS],
                 peaks: Vec::with_capacity(COLOR_MAX_BINS),
+                glide_alpha: 1.,
                 level: 0.,
             },
             channels: std::array::from_fn(|_| Channel::new()),
@@ -741,7 +790,8 @@ impl ColorStereo {
         p: &ColorProcessParams,
         t: &ColorTelemetry,
     ) {
-        if self.latency != p.latency_samples() {
+        if self.latency != p.latency_samples() || self.resolution != p.resolution {
+            self.resolution = p.resolution;
             self.reset_audio();
             self.latency = p.latency_samples();
         }
@@ -783,7 +833,8 @@ impl ColorStereo {
             ch.hi.configure(self.sr, hi);
         }
         let n = p.resolution.fft_size();
-        let plan = &self.plans[p.resolution as usize];
+        let hop = p.resolution.hop_size();
+        let plan = &self.plans[p.resolution.plan_index()];
         let targets = [
             p.mix,
             p.out_gain,
@@ -817,7 +868,7 @@ impl ColorStereo {
             }
             if p.enabled {
                 self.cursor = (self.cursor + 1) % n;
-                if self.cursor.is_multiple_of(n / 4) {
+                if self.cursor.is_multiple_of(hop) {
                     self.frame
                         .analyze(&mut self.channels, plan, self.cursor, self.sr, p);
                     self.frame.map(p, self.sr, active, suppress);
@@ -849,7 +900,7 @@ mod tests {
         notes[9] = Active;
         ColorProcessParams {
             notes,
-            trans: 0.,
+            snap: 0.,
             glide: 0.,
             bloom: 0.,
             ..Default::default()
@@ -953,7 +1004,7 @@ mod tests {
     fn lo_and_hi_split_preserve_sub_and_air_bands() {
         let mut p = params();
         p.notes.fill(Remap);
-        p.purify = 1.;
+        p.focus = 1.;
         p.lo_split_hz = 400.;
         p.hi_split_hz = 4000.;
         for f in [40., 16000.] {
@@ -1008,12 +1059,12 @@ mod tests {
         }
     }
     #[test]
-    fn empty_mask_preserves_pitch_and_respects_purify() {
+    fn empty_mask_preserves_pitch_and_respects_focus() {
         for mode in MODES {
             let mut p = ColorProcessParams {
                 mode,
                 notes: [Remap; 12],
-                purify: 0.6,
+                focus: 0.6,
                 shift_st: 12.,
                 ..params()
             };
@@ -1036,8 +1087,8 @@ mod tests {
         let mut r = l;
         engine.process(&mut l, &mut r, &p, &t);
         for (enabled, resolution) in [
-            (true, ColorResolution::Tight),
-            (false, ColorResolution::Tight),
+            (true, ColorResolution::Standard),
+            (false, ColorResolution::Standard),
             (true, ColorResolution::High),
         ] {
             p.enabled = enabled;
@@ -1060,12 +1111,139 @@ mod tests {
             let p = ColorProcessParams {
                 mode,
                 pull: 0.,
-                purify: 0.,
+                focus: 0.,
                 ..params()
             };
             for (i, x) in render(p, 466.16, 1.).iter().enumerate() {
                 assert!((*x - sine(466.16, i + 12000 - 2048)).abs() < 1e-5);
             }
         }
+    }
+
+    #[test]
+    fn hq_unity_and_latency() {
+        let resolution = ColorResolution::ChordHq;
+        assert_eq!(
+            (
+                resolution.overlap(),
+                resolution.hop_size(),
+                resolution.latency_samples()
+            ),
+            (8, 512, 4096)
+        );
+        let p = ColorProcessParams {
+            resolution,
+            pull: 0.,
+            focus: 0.,
+            ..params()
+        };
+        let mut l: Vec<_> = (0..16384).map(|i| sine(473., i)).collect();
+        let mut r = l.clone();
+        ColorStereo::new(48000.).process(&mut l, &mut r, &p, &ColorTelemetry::default());
+        for (i, &sample) in l.iter().enumerate() {
+            let expected = if i < 4096 { 0. } else { sine(473., i - 4096) };
+            assert!(sample.is_finite() && (sample - expected).abs() < 1e-5);
+            assert_eq!(sample, r[i]);
+        }
+    }
+    #[test]
+    fn focus_tapers_owned_skirts() {
+        let mut p = ColorProcessParams {
+            pull: 0.,
+            focus: 0.,
+            ..params()
+        };
+        let mut engine = ColorStereo::new(48000.);
+        let t = ColorTelemetry::default();
+        let mut skirt = |focus| {
+            p.focus = focus;
+            let mut l: Vec<_> = (0..8192).map(|i| sine(468.75, i)).collect();
+            let mut r = l.clone();
+            engine.process(&mut l, &mut r, &p, &t);
+            assert_eq!(engine.frame.bins[21].owner, Some(20));
+            let output = &engine.channels[0].output;
+            output[21] / output[20]
+        };
+        assert!((skirt(0.) - 0.5).abs() < 0.001);
+        assert!(skirt(1.) < 0.22);
+    }
+    #[test]
+    fn glide_tracks_fractional_destinations_and_moving_peaks() {
+        let mut engine = ColorStereo::new(48000.);
+        let frame = &mut engine.frame;
+        let p = ColorProcessParams {
+            glide: 1.,
+            pull: 0.,
+            shift_st: 12.,
+            ..params()
+        };
+        for k in 20..=21 {
+            frame.bins[20].owner = Some(k);
+            frame.bins[21].owner = Some(k);
+            frame.map(&p, 48000., 1, 0);
+            let shift = 12. * (1. - (-((k - 19) as f32) * 512. / (48000. * 1.2)).exp());
+            assert!((frame.bins[k].shift - shift).abs() < 1e-5);
+            assert!(frame.bins[k].map.dst.fract() > 0.);
+        }
+    }
+    #[test]
+    fn remap_glide_splits_a_partial_between_adjacent_bins() {
+        let mut engine = ColorStereo::new(48000.);
+        let frame = &mut engine.frame;
+        let ch = &mut engine.channels[0];
+        let p = ColorProcessParams {
+            glide: 1.,
+            pull: 0.,
+            shift_st: 12.,
+            ..params()
+        };
+        let k = 20;
+        frame.peaks.push(k);
+        frame.bins[k].owner = Some(k);
+        frame.bins[k].above = 1.;
+        frame.bins[k].instant = k as f32;
+        ch.source.bins[k] = Complex32::new(1., 0.);
+        ch.source.mag[k] = 1.;
+        ch.source.env.fill(1.);
+        let plan = &engine.plans[p.resolution.plan_index()];
+        let mut last = 0.;
+        for _ in 0..7 {
+            frame.map(&p, 48000., 1, 0);
+            frame.render(ch, plan, 0, 48000., &p);
+            let sum = ch.output[k] + ch.output[k + 1];
+            let fraction = ch.output[k + 1] / sum;
+            assert!(fraction > last && fraction < 1.);
+            assert!((fraction - frame.bins[k].map.dst.fract()).abs() < 1e-5);
+            last = fraction;
+        }
+    }
+
+    #[test]
+    fn resonate_glide_slews_chord_changes() {
+        let mut engine = ColorStereo::new(48000.);
+        let mut p = ColorProcessParams {
+            mode: ColorMode::Resonate,
+            ..params()
+        };
+        let t = ColorTelemetry::default();
+        let mut run = |p: &ColorProcessParams| {
+            let mut l: Vec<_> = (0..512).map(|i| sine(468.75, i)).collect();
+            let mut r = l.clone();
+            engine.process(&mut l, &mut r, p, &t);
+            engine.channels[0].resonate_gain[20]
+        };
+        p.notes = [Remap; 12];
+        p.notes[10] = Active;
+        for _ in 0..6 {
+            run(&p);
+        }
+        let before = run(&p);
+        p.glide = 1.;
+        p.notes[10] = Remap;
+        p.notes[0] = Active;
+        let after = run(&p);
+        assert!(before > 1. && after < before && after > before * 0.98);
+        p.glide = 0.;
+        assert!(run(&p) < 0.001);
     }
 }

@@ -9,15 +9,13 @@ use nih_plug_vizia::ViziaState;
 use std::sync::Arc;
 mod editor;
 mod presets;
+mod scales;
 use serde::{Deserialize, Serialize};
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColorResParam {
-    #[name = "512"]
-    #[serde(rename = "512")]
-    Tight,
     #[name = "1024"]
-    #[serde(rename = "1024")]
+    #[serde(rename = "1024", alias = "512")]
     Standard,
     #[name = "2048"]
     #[serde(rename = "2048")]
@@ -25,11 +23,14 @@ pub enum ColorResParam {
     #[name = "4096"]
     #[serde(rename = "4096")]
     Chord,
+    #[name = "4096 HQ"]
+    #[serde(rename = "4096 HQ")]
+    ChordHq,
 }
 impl From<ColorResParam> for ColorResolution {
     fn from(v: ColorResParam) -> Self {
         match v {
-            ColorResParam::Tight => Self::Tight,
+            ColorResParam::ChordHq => Self::ChordHq,
             ColorResParam::Standard => Self::Standard,
             ColorResParam::High => Self::High,
             ColorResParam::Chord => Self::Chord,
@@ -146,8 +147,8 @@ pub struct JColorParams {
     pub note_b: EnumParam<PitchClassStateParam>,
     #[id = "pull"]
     pub pull: FloatParam,
-    #[id = "purify"]
-    pub purify: FloatParam,
+    #[id = "focus"]
+    pub focus: FloatParam,
     #[id = "glide"]
     pub glide: FloatParam,
     #[id = "shift"]
@@ -168,8 +169,8 @@ pub struct JColorParams {
     pub lo_split: FloatParam,
     #[id = "hi_split"]
     pub hi_split: FloatParam,
-    #[id = "trans"]
-    pub trans: FloatParam,
+    #[id = "snap"]
+    pub snap: FloatParam,
     #[id = "mix"]
     pub mix: FloatParam,
     #[id = "out_gain"]
@@ -237,7 +238,7 @@ impl Default for JColorParams {
             note_as: EnumParam::new("Note A#", PitchClassStateParam::Active),
             note_b: EnumParam::new("Note B", PitchClassStateParam::Remap),
             pull: percent("Pull", defaults.pull),
-            purify: percent("Purify", defaults.purify),
+            focus: percent("Focus", defaults.focus),
             glide: percent("Glide", defaults.glide),
             shift: signed("Shift", " st", 12.),
             formant: signed("Formant", " st", 24.),
@@ -265,7 +266,7 @@ impl Default for JColorParams {
             gate_mute: BoolParam::new("Gate Mute", defaults.gate_mute),
             lo_split: frequency("Lo Split", color_lo_split_hz, color_lo_split_norm),
             hi_split: frequency("Hi Split", color_hi_split_hz, color_hi_split_norm),
-            trans: percent("Transients", defaults.trans),
+            snap: percent("Snap", defaults.snap),
             mix: percent("Mix", defaults.mix),
             out_gain: signed("Out", " dB", 24.),
         }
@@ -296,7 +297,7 @@ impl JColorParams {
             midi_mode: self.midi_mode.value().into(),
             notes: self.notes().map(|n| n.value().into()),
             pull: self.pull.value(),
-            purify: self.purify.value(),
+            focus: self.focus.value(),
             glide: self.glide.value(),
             shift_st: self.shift.value(),
             formant_st: self.formant.value(),
@@ -307,7 +308,7 @@ impl JColorParams {
             gate_mute: self.gate_mute.value(),
             lo_split_hz: color_lo_split_hz(self.lo_split.value()),
             hi_split_hz: color_hi_split_hz(self.hi_split.value()),
-            trans: self.trans.value(),
+            snap: self.snap.value(),
             mix: self.mix.value(),
             out_gain: util::db_to_gain(self.out_gain.value()),
         }
@@ -349,6 +350,19 @@ impl Plugin for JColorPlugin {
     }
     fn editor(&mut self, _: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         editor::create(self.params.clone(), self.telemetry.clone())
+    }
+    fn filter_state(state: &mut PluginState) {
+        use nih_plug::wrapper::state::ParamValue;
+        if let Some(value) = state.params.remove("purify") {
+            state.params.entry("focus".into()).or_insert(value);
+        }
+        // Legacy states store the four resolutions starting at 512.
+        if let Some(value) = state.params.remove("trans") {
+            state.params.entry("snap".into()).or_insert(value);
+            if let Some(ParamValue::I32(index)) = state.params.get_mut("res") {
+                *index = (*index).clamp(1, 3) - 1;
+            }
+        }
     }
     fn initialize(
         &mut self,
@@ -441,6 +455,12 @@ mod tests {
         let p = JColorParams::default();
         let ids = p.param_map();
         assert_eq!(ids.len(), 32);
+        assert!(ids.iter().any(|entry| entry.0 == "snap"));
+        assert_eq!(p.snap.name(), "Snap");
+        assert!(ids.iter().any(|entry| entry.0 == "focus"));
+        assert_eq!(p.focus.name(), "Focus");
+        assert_eq!(p.snapshot().snap, 0.30);
+        assert_eq!(p.snapshot().bloom, 0.);
         assert_eq!(
             ids.iter()
                 .map(|x| &x.0)
@@ -471,11 +491,11 @@ mod tests {
         assert_eq!(p.latency_samples(), 2048);
         plugin.pdc.reset_reported(48000., 2048);
         for (res, target) in [
-            (ColorResolution::Tight, 512),
+            (ColorResolution::ChordHq, 4096),
             (ColorResolution::Standard, 1024),
             (ColorResolution::High, 2048),
             (ColorResolution::Chord, 4096),
-            (ColorResolution::Tight, 0),
+            (ColorResolution::Standard, 0),
         ] {
             p.enabled = target != 0;
             p.resolution = res;
@@ -499,5 +519,27 @@ mod tests {
             .dsp
             .process(&mut l, &mut r, &restored.snapshot(), &plugin.telemetry);
         assert!(l.iter().chain(&r).all(|x| *x == 0.));
+    }
+
+    #[test]
+    fn legacy_resolution_and_snap_restore_once() {
+        use nih_plug::wrapper::state::ParamValue;
+        for (old, new) in [(0, 0), (1, 0), (2, 1), (3, 2)] {
+            let mut state = PluginState {
+                version: String::new(),
+                params: [
+                    ("res".into(), ParamValue::I32(old)),
+                    ("trans".into(), ParamValue::F32(0.7)),
+                    ("purify".into(), ParamValue::F32(0.8)),
+                ]
+                .into(),
+                fields: Default::default(),
+            };
+            JColorPlugin::filter_state(&mut state);
+            JColorPlugin::filter_state(&mut state);
+            assert!(matches!(state.params["res"],ParamValue::I32(i) if i==new));
+            assert!(matches!(state.params["snap"], ParamValue::F32(0.7)));
+            assert!(matches!(state.params["focus"], ParamValue::F32(0.8)));
+        }
     }
 }
