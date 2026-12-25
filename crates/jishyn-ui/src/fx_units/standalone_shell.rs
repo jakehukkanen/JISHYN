@@ -196,14 +196,14 @@ fn build_settings_card_body(cx: &mut Context) {
 fn install_transport_guard(cx: &mut Context) {
     cx.add_listener(|_view: &mut VStack, cx, event| {
         event.map(|window_event, meta| match window_event {
-            WindowEvent::KeyDown(Code::Space, _)
-            | WindowEvent::KeyUp(Code::Space, _)
+            WindowEvent::KeyDown(Code::Space, _) | WindowEvent::KeyUp(Code::Space, _)
                 if cx.resolve_entity_identifier("standalone-text-input") != Some(cx.focused()) =>
             {
                 meta.consume();
             }
-            WindowEvent::Press { mouse: false }
-            | WindowEvent::PressDown { mouse: false } => meta.consume(),
+            WindowEvent::Press { mouse: false } | WindowEvent::PressDown { mouse: false } => {
+                meta.consume()
+            }
             _ => {}
         });
     });
@@ -227,21 +227,7 @@ pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
 {
     let (win_w, win_h) = tokens::standalone_fx_window_size(spec.fx_type);
 
-    let mut shell = UiShellState::new(initial_theme, initial_scale_pct);
-    if persist_settings {
-        shell = shell
-            .with_theme_callback(|name| {
-                let mut cfg = StandaloneFxConfig::load();
-                cfg.theme = name.to_string();
-                let _ = cfg.save();
-            })
-            .with_scale_callback(|pct| {
-                let mut cfg = StandaloneFxConfig::load();
-                cfg.ui_scale = pct;
-                let _ = cfg.save();
-            });
-    }
-    shell.install(cx);
+    install_shell(cx, initial_theme, initial_scale_pct, persist_settings);
 
     StandaloneFxUiData {
         params: params.clone(),
@@ -503,6 +489,29 @@ pub fn expanded_standalone_default_state(w: u32, h: u32) -> Arc<ViziaState> {
     ViziaState::new_with_default_scale_factor(move || (w, h), scale)
 }
 
+fn install_shell(
+    cx: &mut Context,
+    initial_theme: ThemePalette,
+    initial_scale_pct: u32,
+    persist_settings: bool,
+) {
+    let mut shell = UiShellState::new(initial_theme, initial_scale_pct);
+    if persist_settings {
+        shell = shell
+            .with_theme_callback(|name| {
+                let mut cfg = StandaloneFxConfig::load();
+                cfg.theme = name.to_string();
+                let _ = cfg.save();
+            })
+            .with_scale_callback(|pct| {
+                let mut cfg = StandaloneFxConfig::load();
+                cfg.ui_scale = pct;
+                let _ = cfg.save();
+            });
+    }
+    shell.install(cx);
+}
+
 /// Workstations own their header controls and body independently of the rack.
 pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
     cx: &mut Context,
@@ -510,21 +519,11 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
     params: Arc<Params>,
     initial_theme: ThemePalette,
     initial_scale_pct: u32,
+    persist_settings: bool,
     build_header_extra: impl FnOnce(&mut Context),
     build_body: impl Fn(&mut Context) + 'static,
 ) {
-    UiShellState::new(initial_theme, initial_scale_pct)
-        .with_theme_callback(|name| {
-            let mut cfg = StandaloneFxConfig::load();
-            cfg.theme = name.to_string();
-            let _ = cfg.save();
-        })
-        .with_scale_callback(|pct| {
-            let mut cfg = StandaloneFxConfig::load();
-            cfg.ui_scale = pct;
-            let _ = cfg.save();
-        })
-        .install(cx);
+    install_shell(cx, initial_theme, initial_scale_pct, persist_settings);
     StandaloneFxUiData {
         params,
         ui_rev: 0,
@@ -536,7 +535,7 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
         install_transport_guard(cx);
 
         let scale = initial_scale_pct as f64 / 100.0;
-        if (cx.user_scale_factor() - scale).abs() > 0.005 {
+        if persist_settings && (cx.user_scale_factor() - scale).abs() > 0.005 {
             cx.emit(StandaloneShellEvent::SyncInitialScale(scale));
         }
         HStack::new(cx, move |cx| {
@@ -569,6 +568,8 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
                         .child_space(Stretch(1.0))
                 },
             )
+            .id("standalone-settings-btn")
+            .name("standalone-settings-btn")
             .class("fx-mb-side-btn")
             .toggle_class(
                 "fx-subtab-active",

@@ -7,10 +7,10 @@ use std::sync::Arc;
 use jishyn_dsp::fx::multiband_dist::MultiBandDistStereo;
 use jishyn_dsp::mod_matrix::{FxScopeAccum, FxScopeRing};
 use jishyn_dsp::{
-    FxType, MbDistBandParams, MAX_FX_STACK, MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM,
-    MB_XOVER_LOW_DEFAULT_NORM,
+    FxType, MAX_FX_STACK, MB_BAND_LEVEL_DEFAULT_NORM, MB_XOVER_HIGH_DEFAULT_NORM,
+    MB_XOVER_LOW_DEFAULT_NORM, MbDistBandParams,
 };
-use jishyn_ui::fx_units::{fx_slot_float_param, DistortionModeParam};
+use jishyn_ui::fx_units::{DistortionModeParam, fx_slot_float_param};
 use nih_plug::prelude::*;
 use nih_plug_vizia::ViziaState;
 
@@ -144,7 +144,14 @@ impl Default for JMbDistParams {
         Self {
             editor_state: editor::default_state(),
             enabled: BoolParam::new("Bypass / On", true),
-            stack: IntParam::new("Stack", 1, IntRange::Linear { min: 1, max: MAX_FX_STACK as i32 }),
+            stack: IntParam::new(
+                "Stack",
+                1,
+                IntRange::Linear {
+                    min: 1,
+                    max: MAX_FX_STACK as i32,
+                },
+            ),
             low_xover: fx_slot_float_param(
                 "Low Crossover",
                 MB_XOVER_LOW_DEFAULT_NORM,
@@ -371,11 +378,10 @@ mod tests {
             assert_eq!(act, 0.0);
         }
 
-        // Verify window sizing stays aligned with FxType::MultibandDist design token
-        let (w, h) = editor::mbdist_window_size();
-        assert!(w >= jishyn_ui::tokens::FX_UNIT_W as u32);
-        assert!(
-            h > jishyn_ui::tokens::fx_unit_scope_height(jishyn_dsp::FxType::MultibandDist) as u32
+        use jishyn_ui::tokens;
+        assert_eq!(
+            editor::mbdist_window_size(),
+            (tokens::MBDIST_WINDOW_W, tokens::MBDIST_WINDOW_H)
         );
     }
 }
