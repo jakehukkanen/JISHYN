@@ -239,6 +239,9 @@ fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
     if ty.is_lookahead_param(p) {
         return None;
     }
+    if ty == FxType::Color {
+        return (p < 13).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
+    }
     if ty == FxType::Filter && mode == FilterMode::TalkWah && p < 3 {
         return Some(["MOUTH", "SIZE", "BRIGHT"][p].into());
     }
@@ -840,7 +843,7 @@ mod tests {
     #[test]
     fn fx_slot_modulatable_params_covers_extended_params_and_skips_lookahead() {
         let mut slot = FxSlotPluginParams::new_slot(0);
-        for i in 1..=17 {
+        for i in 1..=18 {
             let ty = FxType::from_index(i);
             slot.fx_type = EnumParam::new("Type", ty.into());
             let end = match ty {
@@ -861,6 +864,7 @@ mod tests {
                 | FxType::Limiter => 8,
                 FxType::Ott => 9,
                 FxType::Reverb => 12,
+                FxType::Color => 13,
                 FxType::MultibandDist => 16,
             };
             let params = fx_slot_modulatable_params(&slot);

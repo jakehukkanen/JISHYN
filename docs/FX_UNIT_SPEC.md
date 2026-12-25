@@ -16,13 +16,19 @@ Reference checklist for extracting or redesigning any `JISHYN` FX Unit in `crate
 - **Scope Height (`fx_unit_scope_height`):**
   - Scopeless (`Utility`, `Chorus`, `Delay`, `Reverb`): `0.0 px`
   - Medium (`OTT` [2-tab `MAIN | BANDS`, `224 × 334 px` standalone], `Flanger`, `Phaser`): `FX_UNIT_SCOPE_H = 64.0 px` (`2.94:1`)
-  - Tall (`JSatClipper`, `Limiter`, `Filter`, `MultibandDist`, `Distortion`, `TubeResonator`, `Diopser`): `FX_UNIT_SCOPE_TALL_H = 80.0 px` (`2.35:1`)
+  - Tall (`Color`, `JSatClipper`, `Limiter`, `Filter`, `MultibandDist`, `Distortion`, `TubeResonator`, `Diopser`): `FX_UNIT_SCOPE_TALL_H = 80.0 px` (`2.35:1`)
 
 ---
 
 ### Expanded Standalone
 
 Workstations outside the rack use `ExpandedStandaloneHeaderSpec` and `build_expanded_standalone_shell` to supply a title, logical window size, extra header controls and a custom body. HENSHYN uses 720 × 452 px. J-MBDist uses 720 × 520 px for the draggable crossover scope, three simultaneous band cards and a crossover/master strip. J-COLOR uses 480 × 532 px for its 186 px spectrum, 146 px pitch-class keyboard and 126 px deck. MAIN and SCULPT each have five 42 px knobs. The SCALE menu saves three-state voicings relative to C in the ecosystem config file `j-color-scales.json`. All three use a 34 px header and 12 px chassis padding. The gear opens a centered 260 × 148 px Settings card. Live editors pass `persist_settings = true`. PNG previews pass `false` to skip settings writes and initial scale synchronization. Initialize with `expanded_standalone_default_state(width, height)` and use `create_standalone_fx_editor` for inspector support and theme and scale synchronization through `standalone-fx.json` on reopen. Compact FX Units continue to use the 224 px shell.
+
+### Shared FX pop-out
+
+Mount `build_fx_popout_overlay` at the editor root, outside the lane scroll views. The shell centers a workspace with a 34 px header, slot badge, title, enabled switch, optional effect controls and close button. Escape, a click on the scrim or a slot type change closes it. Hosts can supply draggable modulation sources below the workspace.
+
+The **Color** FX Unit in **SPECTRAL** uses an 80 px interactive spectrum, three 20 px strips and a single 46 px PULL, SNAP and MIX row. EDIT opens the shared 480 × 532 J-COLOR workstation. The rack stores active and suppressed notes as separate masks. Both editors use the same scale library.
 
 ## 2. Scope Overlays & `ScrollView` Clipping
 - **Never place visible controls/pills on top of scopes:** Only transparent direct-manipulation overlays (such as `MultibandXoverDragOverlay`) may sit in a `ZStack` over `FxSlotVisualizer`. Place all toggle buttons, enable/solo pills, and mode selectors in dedicated `CONTROL_H` (`20.0 px`) strips below the scope or tab bar.

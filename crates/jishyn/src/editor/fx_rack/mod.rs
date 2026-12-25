@@ -34,6 +34,9 @@ impl FxRackParams for JishynPluginParams {
     fn impulses_dir_rev_lens() -> impl Lens<Target = u64> + Clone {
         UiData::impulses_dir_rev
     }
+    fn fx_popout_lens() -> impl Lens<Target = jishyn_ui::fx_rack::popout::FxPopoutState> + Clone {
+        UiData::fx_popout
+    }
     fn fx_menu_lens() -> impl Lens<Target = FxOverlayMenuState> + Clone {
         UiData::fx_menu
     }
@@ -81,6 +84,38 @@ impl FxRackHost for JishynFxRackHost {
     type Params = JishynPluginParams;
     fn params(&self) -> Arc<Self::Params> {
         self.0.params.clone()
+    }
+    fn build_popout_sources(&self, cx: &mut Context, size: (u32, u32)) {
+        use jishyn_dsp::mod_matrix::ModMatrixSource as Source;
+        use jishyn_ui::tokens::*;
+        // The scrim covers the normal source dock. Keep the same draggable pills available here.
+        VStack::new(cx, |cx| {
+            for row in [
+                Source::MODSEQS.as_slice(),
+                Source::ENVS.as_slice(),
+                Source::MACROS.as_slice(),
+                Source::PERF.as_slice(),
+            ] {
+                HStack::new(cx, |cx| {
+                    for &src in row {
+                        super::ModSourcePill::new(cx, src, self.0.clone())
+                            .width(Stretch(1.))
+                            .height(Stretch(1.));
+                    }
+                })
+                .col_between(Pixels(SPACE_XS))
+                .height(Pixels(CONTROL_H));
+            }
+        })
+        .class("hardware-module")
+        .position_type(PositionType::SelfDirected)
+        .width(Pixels(size.0 as f32))
+        .height(Auto)
+        .top(Pixels((BASE_HEIGHT + size.1) as f32 / 2. + SPACE_LG))
+        .left(Stretch(1.))
+        .right(Stretch(1.))
+        .child_space(Pixels(CARD_PAD))
+        .row_between(Pixels(SPACE_XS));
     }
     fn supports_mod_matrix(&self) -> bool {
         true

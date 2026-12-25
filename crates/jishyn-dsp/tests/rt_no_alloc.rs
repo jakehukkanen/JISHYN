@@ -163,7 +163,7 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
         FxBusTopology::BToC,
     ];
 
-    // Pre-provision all 14 FX types distributed across Buses A/B/C off the RT thread,
+    // Pre-provision all FX types distributed across Buses A/B/C off the RT thread,
     // and queue a pending swap command on Bus A slot 0 so the RT thread exercises lock-free swap + retire!
     for (idx, &fx_ty) in all_fx.iter().enumerate() {
         let mut slot = FxSlotParams::init_patch_slot(idx);
@@ -178,6 +178,7 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
             slot.params[3] = 0.5;
         }
         slot.eq_params = FxSlotParams::default_eq_params_for_type(fx_ty);
+        slot.extra_params = FxSlotParams::default_extra_params_for_type(fx_ty);
         let bus = idx % 3;
         let slot_idx = idx / 3;
         match bus {
@@ -233,7 +234,13 @@ fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
         params.engine_mode = EngineMode::Vintage2007;
         // Release all notes and process release tail
         engine.all_notes_off();
-        for _ in 0..128 {
+        // The entire mix is aligned to the longest path, including stacked spectral stages.
+        let latency = params.fx_rack_order.latency_samples(
+            [&params.fx_bus_a, &params.fx_bus_b, &params.fx_bus_c],
+            params.fx_bus_topology,
+            48000.,
+        );
+        for _ in 0..latency + 128 {
             let (l, r) = engine.process_sample_with_tables(&params, tables);
             if !l.is_finite() || !r.is_finite() {
                 non_finite += 1;
@@ -479,5 +486,62 @@ fn j_color_all_modes_and_resolutions_zero_alloc() {
             }
         }
         engine.reset();
+    });
+}
+
+#[test]
+fn jishyn_fx_rack_color_slot_zero_alloc() {
+    use jishyn_dsp::{
+        ColorMidiMode, FxRackParams, FxRackState,
+        mod_matrix::{ModUiTelemetry, NUM_MOD_DESTS},
+    };
+    let mut rack = FxRackParams::default();
+    let mut state = FxRackState::new(48000.);
+    let tel = ModUiTelemetry::default();
+    rack.buses[0].slots[0] = FxSlotParams {
+        enabled: true,
+        fx_type: FxType::Color,
+        color_midi_mode: ColorMidiMode::Live,
+        params: [1., 1., 0., 1.],
+        ..Default::default()
+    };
+    let queue = state.swap_queue();
+    queue.provision_slot(0, 0, FxType::Color, 1);
+    assert_no_alloc(|| {
+        state.note_on(60);
+        for i in 0..8192 {
+            let x = (i as f32 * 0.06).sin();
+            let y = state.process_buses_sample(
+                (x, x),
+                (0., 0.),
+                (0., 0.),
+                &rack,
+                &[0.; NUM_MOD_DESTS],
+                120.,
+                Some(&tel),
+            );
+            assert!(y.0.is_finite() && y.1.is_finite());
+        }
+        state.note_off(60);
+        state.clear_midi();
+    });
+    assert_ne!(
+        tel.color_telemetry(0, 0)
+            .peak_out
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+    queue.provision_slot(0, 0, FxType::Off, 1);
+    rack.buses[0].slots[0].fx_type = FxType::Off;
+    assert_no_alloc(|| {
+        state.process_buses_sample(
+            (0., 0.),
+            (0., 0.),
+            (0., 0.),
+            &rack,
+            &[0.; NUM_MOD_DESTS],
+            120.,
+            Some(&tel),
+        );
     });
 }

@@ -38,10 +38,11 @@ pub enum FxType {
     FreqShifter = 15,
     Convolution = 16,
     TalkWah = 17,
+    Color = 18,
 }
 
 impl FxType {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -60,6 +61,7 @@ impl FxType {
         Self::FreqShifter,
         Self::Convolution,
         Self::TalkWah,
+        Self::Color,
     ];
 
     #[inline]
@@ -82,6 +84,7 @@ impl FxType {
             15 => Self::FreqShifter,
             16 => Self::Convolution,
             17 => Self::TalkWah,
+            18 => Self::Color,
             _ => Self::Off,
         }
     }
@@ -112,6 +115,7 @@ impl FxType {
             Self::FreqShifter => "Freq Shift",
             Self::Convolution => "Convolution",
             Self::TalkWah => "Talk-Wah",
+            Self::Color => "Color",
         }
     }
 
@@ -135,6 +139,7 @@ impl FxType {
             Self::FreqShifter => "FSHFT",
             Self::Convolution => "CONV",
             Self::TalkWah => "TALK",
+            Self::Color => "COLOR",
         }
     }
 
@@ -203,6 +208,14 @@ pub struct FxSlotParams {
     pub eq_params: [f32; 4],
     /// Extended per-slot normalized parameters (`p9..p12`, e.g. `Reverb` `TANK` tab).
     pub extra_params: [f32; 4],
+    pub color_out_gain: f32,
+    pub color_suppress_mask: u16,
+    pub color_active_mask: u16,
+    pub color_formant_snap: bool,
+    pub color_gate_mute: bool,
+    pub color_midi_mode: crate::ColorMidiMode,
+    pub color_resolution: crate::ColorResolution,
+    pub color_mode: crate::ColorMode,
     /// Infinite-hold freeze toggle for `FxType::Reverb` (default `false`).
     pub reverb_freeze: bool,
     pub filter_mode: FilterMode,
@@ -254,6 +267,14 @@ impl Default for FxSlotParams {
             params: [0.5, 0.5, 0.5, 0.5],
             eq_params: [0.0, 1.0, 0.5, 0.5],
             extra_params: [0.0; 4],
+            color_out_gain: 1.,
+            color_suppress_mask: 0,
+            color_active_mask: 1453,
+            color_formant_snap: false,
+            color_gate_mute: true,
+            color_midi_mode: crate::ColorMidiMode::Off,
+            color_resolution: crate::ColorResolution::High,
+            color_mode: crate::ColorMode::Remap,
             reverb_freeze: false,
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
@@ -292,6 +313,7 @@ impl FxSlotParams {
     /// Default normalized `[P1, P2, P3, P4]` knob positions when switching to `fx_type`.
     pub const fn default_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::Color => [1., 0.3, 0., 1.],
             FxType::Off => [0.5, 0.5, 0.5, 1.0],
             // OTT: Depth 100%, Time 1.00x (0.50), In Gain 0 dB (0.50), Out Gain 0 dB (0.50)
             FxType::Ott => [1.00, 0.50, 0.50, 0.50],
@@ -342,6 +364,7 @@ impl FxSlotParams {
     /// Default normalized secondary `[P5, P6, P7, P8]` (`EQ` / `MOD` / `LFO` / `ADV`) knob positions for `fx_type`.
     pub const fn default_eq_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::Color => [0., 0., 0., 0.5],
             // OTT BANDS: Upwd 100% (0.50), Dnwd 100% (0.50), Low 0 dB (0.50), Mid 0 dB (0.50)
             FxType::Ott => [0.50, 0.50, 0.50, 0.50],
             // Chorus TONE: Delay 2 ~8.1 ms (0.83), Feedback 0% (0.0), Low Cut 20 Hz (0.0), High Cut 20 kHz (1.0)
@@ -377,6 +400,7 @@ impl FxSlotParams {
     /// Default normalized extended `[P9, P10, P11, P12]` parameters for `fx_type` (e.g. `Reverb` `TANK`).
     pub const fn default_extra_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::Color => [0.5, 0.5, 0., 0.],
             // OTT BANDS: High 0 dB (0.50)
             FxType::Ott => [0.50, 0.0, 0.0, 0.0],
             // Reverb TANK: Diffuse 65%, Mod 25%, Lo Damp 15%, Hi Damp ~7.1 kHz (0.72)
@@ -395,6 +419,14 @@ impl FxSlotParams {
             params: Self::default_params_for_type(FxType::Off),
             eq_params: [0.0, 1.0, 0.50, 0.50],
             extra_params: [0.0; 4],
+            color_out_gain: 1.,
+            color_suppress_mask: 0,
+            color_active_mask: 1453,
+            color_formant_snap: false,
+            color_gate_mute: true,
+            color_midi_mode: crate::ColorMidiMode::Off,
+            color_resolution: crate::ColorResolution::High,
+            color_mode: crate::ColorMode::Remap,
             reverb_freeze: false,
             filter_mode: FilterMode::Lp,
             filter_slope: FxFilterSlope::Db12,
@@ -563,6 +595,7 @@ impl FxSlotParams {
             return 0;
         }
         let stage = match self.fx_type {
+            FxType::Color => self.color_resolution.latency_samples(),
             FxType::Ott => super::ott_lookahead_samples(sample_rate, self.extra_params[1]),
             FxType::Limiter => super::limiter_lookahead_samples(sample_rate, self.params[2]),
             _ => return 0,

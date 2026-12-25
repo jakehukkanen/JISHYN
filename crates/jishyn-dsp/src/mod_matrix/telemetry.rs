@@ -228,6 +228,7 @@ pub struct ModUiTelemetry {
     /// Post-modulation `[cutoff_hz, resonance, drive, aux, mix]` for `FILTER 1` and `FILTER 2`.
     pub filter_live: [[AtomicU32; 5]; 2],
     /// Lock-free FX scopes for `Bus A` (`0..30`), `Bus B` (`30..60`), and `Bus C` (`60..90`).
+    pub color_telemetry: Box<[crate::ColorTelemetry]>,
     pub fx_scopes: Box<[FxScopeRing]>,
     /// Lock-free Sub Bus clipper scope (`pre_driven`, `post_clipped`, `clip_activity`).
     pub sub_scope: FxScopeRing,
@@ -267,6 +268,9 @@ impl ModUiTelemetry {
                     AtomicU32::new(1.0_f32.to_bits()),
                 ]
             }),
+            color_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
+                .map(|_| crate::ColorTelemetry::default())
+                .collect(),
             fx_scopes: (0..(FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS))
                 .map(|_| FxScopeRing::new())
                 .collect::<Vec<_>>()
@@ -388,6 +392,10 @@ impl ModUiTelemetry {
         }
     }
 
+    #[inline]
+    pub fn color_telemetry(&self, bus: usize, slot: usize) -> &crate::ColorTelemetry {
+        &self.color_telemetry[bus * FX_MOD_SLOTS_PER_BUS + slot]
+    }
     #[inline]
     pub fn fx_scope(&self, bus: usize, slot: usize) -> &FxScopeRing {
         let idx =

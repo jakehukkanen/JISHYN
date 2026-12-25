@@ -1,5 +1,6 @@
 //! Parallel Dual-Bus FX, Sub Bus, and FX slot parameters.
 
+use crate::fx_units::{ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam};
 use std::sync::Arc;
 
 pub use crate::fx_units::{
@@ -184,6 +185,8 @@ pub enum FxTypeParam {
     Convolution,
     #[name = "Talk-Wah"]
     TalkWah,
+    #[name = "Color"]
+    Color,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -207,6 +210,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::FreqShifter => Self::FreqShifter,
             jishyn_dsp::FxType::Convolution => Self::Convolution,
             jishyn_dsp::FxType::TalkWah => Self::TalkWah,
+            jishyn_dsp::FxType::Color => Self::Color,
         }
     }
 }
@@ -232,6 +236,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::FreqShifter => Self::FreqShifter,
             FxTypeParam::Convolution => Self::Convolution,
             FxTypeParam::TalkWah => Self::TalkWah,
+            FxTypeParam::Color => Self::Color,
         }
     }
 }
@@ -373,6 +378,24 @@ pub struct FxSlotPluginParams {
     pub p11: FloatParam,
     #[id = "fx_p12"]
     pub p12: FloatParam,
+    #[id = "fx_p13"]
+    pub p13: FloatParam,
+    #[id = "fx_clr_mode"]
+    pub color_mode: EnumParam<ColorModeParam>,
+    #[id = "fx_clr_res"]
+    pub color_res: EnumParam<ColorResParam>,
+    #[id = "fx_clr_midi"]
+    pub color_midi: EnumParam<ColorMidiModeParam>,
+    #[id = "fx_clr_key"]
+    pub color_key: EnumParam<ColorRootKeyParam>,
+    #[id = "fx_clr_gmute"]
+    pub color_gate_mute: BoolParam,
+    #[id = "fx_clr_fsnap"]
+    pub color_formant_snap: BoolParam,
+    #[id = "fx_clr_act"]
+    pub color_active_mask: IntParam,
+    #[id = "fx_clr_sup"]
+    pub color_suppress_mask: IntParam,
     #[id = "fx_rev_frz"]
     pub reverb_freeze: BoolParam,
     #[id = "fx_flt_m"]
@@ -497,6 +520,23 @@ impl FxSlotPluginParams {
                 init.extra_params[3],
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             ),
+            p13: FloatParam::new("Param 13", 0.5, FloatRange::Linear { min: 0., max: 1. }),
+            color_mode: EnumParam::new("Color Mode", ColorModeParam::Remap),
+            color_res: EnumParam::new("Color Res", ColorResParam::High),
+            color_midi: EnumParam::new("Color Midi", ColorMidiModeParam::Off),
+            color_key: EnumParam::new("Color Key", ColorRootKeyParam::C),
+            color_gate_mute: BoolParam::new("Color Gate Mute", true),
+            color_formant_snap: BoolParam::new("Color Formant Snap", false),
+            color_active_mask: IntParam::new(
+                "Color Active Mask",
+                1453,
+                IntRange::Linear { min: 0, max: 4095 },
+            ),
+            color_suppress_mask: IntParam::new(
+                "Color Suppress Mask",
+                0,
+                IntRange::Linear { min: 0, max: 4095 },
+            ),
             reverb_freeze: BoolParam::new("Reverb Freeze", init.reverb_freeze),
             filter_mode: EnumParam::new("Filter Mode", FilterModeParam::Lp),
             filter_slope: EnumParam::new("Filter Slope", FxFilterSlopeParam::Db12),
@@ -552,6 +592,7 @@ impl FxSlotPluginParams {
             8 => &self.p9,
             9 => &self.p10,
             10 => &self.p11,
+            12 => &self.p13,
             _ => &self.p12,
         }
     }
@@ -596,6 +637,14 @@ impl FxSlotPluginParams {
             distortion_mode: self.distortion_mode.value().into(),
             chorus_sync: self.chorus_sync.value(),
             talk_wah_bright: self.talk_wah_bright.value(),
+            color_mode: self.color_mode.value().into(),
+            color_resolution: self.color_res.value().into(),
+            color_midi_mode: self.color_midi.value().into(),
+            color_gate_mute: self.color_gate_mute.value(),
+            color_formant_snap: self.color_formant_snap.value(),
+            color_active_mask: self.color_active_mask.value() as u16,
+            color_suppress_mask: self.color_suppress_mask.value() as u16,
+            color_out_gain: 10_f32.powf((self.p13.value() - 0.5) * 2.4),
             freq_shift_keytrack: self.freq_shift_keytrack.value(),
             freq_shift_bands: [
                 self.freq_shift_low.value(),
@@ -623,4 +672,21 @@ mod tests {
         assert_all_params_text_roundtrip(&FxBusPluginParams::new_bus_b());
         assert_all_params_text_roundtrip(&FxBusPluginParams::new_bus_c());
     }
+}
+
+#[test]
+fn color_slot_maps_defaults_and_masks() {
+    let mut p = FxSlotPluginParams::new_slot(0);
+    p.fx_type = EnumParam::new("Type", FxTypeParam::Color);
+    assert_eq!(p.fx_type.value() as usize, 18);
+    let slot = p.to_dsp();
+    assert_eq!(slot.color_resolution, jishyn_dsp::ColorResolution::High);
+    assert_eq!(slot.color_active_mask, 1453);
+    assert_eq!(slot.color_suppress_mask, 0);
+    assert_eq!(slot.color_out_gain, 1.);
+    assert_eq!(p.param_at(12).value(), 0.5);
+    assert!(slot.color_gate_mute && !slot.color_formant_snap);
+    let notes = jishyn_dsp::notes_from_masks(3, 2);
+    use jishyn_dsp::PitchClassState::*;
+    assert_eq!(&notes[..3], &[Active, Suppress, Remap]);
 }

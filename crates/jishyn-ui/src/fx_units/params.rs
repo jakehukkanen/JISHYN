@@ -435,3 +435,134 @@ mod tests {
         }
     }
 }
+
+use jishyn_dsp::{ColorMidiMode, ColorMode, ColorResolution, PitchClassState};
+use serde::{Deserialize, Serialize};
+
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorResParam {
+    #[name = "1024"]
+    #[serde(rename = "1024", alias = "512")]
+    Standard,
+    #[name = "2048"]
+    #[serde(rename = "2048")]
+    High,
+    #[name = "4096"]
+    #[serde(rename = "4096")]
+    Chord,
+    #[name = "4096 HQ"]
+    #[serde(rename = "4096 HQ")]
+    ChordHq,
+}
+impl From<ColorResParam> for ColorResolution {
+    fn from(v: ColorResParam) -> Self {
+        match v {
+            ColorResParam::ChordHq => Self::ChordHq,
+            ColorResParam::Standard => Self::Standard,
+            ColorResParam::High => Self::High,
+            ColorResParam::Chord => Self::Chord,
+        }
+    }
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorModeParam {
+    Remap,
+    Color,
+    Resonate,
+}
+impl From<ColorModeParam> for ColorMode {
+    fn from(v: ColorModeParam) -> Self {
+        match v {
+            ColorModeParam::Remap => Self::Remap,
+            ColorModeParam::Color => Self::Color,
+            ColorModeParam::Resonate => Self::Resonate,
+        }
+    }
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorMidiModeParam {
+    Off,
+    Live,
+    Latch,
+}
+impl From<ColorMidiModeParam> for ColorMidiMode {
+    fn from(v: ColorMidiModeParam) -> Self {
+        match v {
+            ColorMidiModeParam::Off => Self::Off,
+            ColorMidiModeParam::Live => Self::Live,
+            ColorMidiModeParam::Latch => Self::Latch,
+        }
+    }
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PitchClassStateParam {
+    Remap,
+    Active,
+    Suppress,
+}
+impl From<PitchClassStateParam> for PitchClassState {
+    fn from(v: PitchClassStateParam) -> Self {
+        match v {
+            PitchClassStateParam::Remap => Self::Remap,
+            PitchClassStateParam::Active => Self::Active,
+            PitchClassStateParam::Suppress => Self::Suppress,
+        }
+    }
+}
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColorRootKeyParam {
+    C,
+    #[name = "C#"]
+    #[serde(rename = "C#")]
+    Cs,
+    D,
+    #[name = "D#"]
+    #[serde(rename = "D#")]
+    Ds,
+    E,
+    F,
+    #[name = "F#"]
+    #[serde(rename = "F#")]
+    Fs,
+    G,
+    #[name = "G#"]
+    #[serde(rename = "G#")]
+    Gs,
+    A,
+    #[name = "A#"]
+    #[serde(rename = "A#")]
+    As,
+    B,
+}
+
+pub const COLOR_RES_ITEMS: &[(&str, ColorResParam)] = &[
+    ("1024", ColorResParam::Standard),
+    ("2048", ColorResParam::High),
+    ("4096", ColorResParam::Chord),
+    ("4096 HQ", ColorResParam::ChordHq),
+];
+pub const COLOR_MODE_ITEMS: &[(&str, ColorModeParam)] = &[
+    ("Remap", ColorModeParam::Remap),
+    ("Color", ColorModeParam::Color),
+    ("Resonate", ColorModeParam::Resonate),
+];
+pub const COLOR_MIDI_ITEMS: &[(&str, ColorMidiModeParam)] = &[
+    ("Off", ColorMidiModeParam::Off),
+    ("Live", ColorMidiModeParam::Live),
+    ("Latch", ColorMidiModeParam::Latch),
+];
+
+pub const COLOR_KEY_ITEMS: [(&str, ColorRootKeyParam); 12] = [
+    ("C", ColorRootKeyParam::C),
+    ("C#", ColorRootKeyParam::Cs),
+    ("D", ColorRootKeyParam::D),
+    ("D#", ColorRootKeyParam::Ds),
+    ("E", ColorRootKeyParam::E),
+    ("F", ColorRootKeyParam::F),
+    ("F#", ColorRootKeyParam::Fs),
+    ("G", ColorRootKeyParam::G),
+    ("G#", ColorRootKeyParam::Gs),
+    ("A", ColorRootKeyParam::A),
+    ("A#", ColorRootKeyParam::As),
+    ("B", ColorRootKeyParam::B),
+];

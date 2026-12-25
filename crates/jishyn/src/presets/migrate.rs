@@ -599,6 +599,15 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                 return migrated;
                             }
                         }
+                        // v15 appends Color. Earlier name/plain entries were resolved above.
+                        if (2..15).contains(&patch.version)
+                            && super::parse_fx_type_param_coords(id).is_some()
+                        {
+                            return clamp_finite_norm(
+                                ptr.preview_normalized((n * 17.).round()),
+                                ptr,
+                            );
+                        }
                         if patch.version == 11
                             && (matches!(id, "flt_mode_1" | "flt_mode_2")
                                 || id.contains("fx_flt_m_"))

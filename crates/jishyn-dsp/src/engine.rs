@@ -428,6 +428,7 @@ impl SynthEngine {
             self.note_off(channel, note, voice_id, params);
             return;
         }
+        self.fx_rack.note_on(note);
 
         // Snap control-rate smoothers when starting from silence so newly triggered notes
         // immediately reflect current knob positions on sample 0.
@@ -567,6 +568,7 @@ impl SynthEngine {
     }
 
     pub fn note_off(&mut self, channel: u8, note: u8, voice_id: Option<i32>, params: &SynthParams) {
+        self.fx_rack.note_off(note);
         if params.poly_mode == PolyMode::MonoLegato {
             self.remove_from_mono_stack(channel, note);
             if self.mono_stack_len > 0 {
@@ -627,6 +629,7 @@ impl SynthEngine {
     }
 
     pub fn all_notes_off(&mut self) {
+        self.fx_rack.clear_midi();
         self.mono_stack_len = 0;
         for v in &mut self.voices {
             if v.active && !v.releasing {

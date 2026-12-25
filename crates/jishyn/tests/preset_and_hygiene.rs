@@ -1439,7 +1439,7 @@ fn v13_defaults_and_legacy_gate_and_routing_recall() {
 fn normalized_v13_warps_and_v14_noise_warps_recall_both_slots() {
     let params = Arc::new(JishynPluginParams::default());
     let bank = Arc::new(WavetableBank::new());
-    assert_eq!(jishyn::presets::CURRENT_PATCH_VERSION, 14);
+    assert_eq!(jishyn::presets::CURRENT_PATCH_VERSION, 15);
     for (version, values, labels) in [
         (13, [11. / 18., 1.], ["RM 4", "Bitcrush"]),
         (14, [19. / 20., 1.], ["FM Noise", "RM Noise"]),
@@ -1459,4 +1459,54 @@ fn normalized_v13_warps_and_v14_noise_warps_recall_both_slots() {
             assert_eq!(rec.written_label(&params, id), label);
         }
     }
+}
+
+#[test]
+fn color_slot_preset_roundtrip_and_pre_color_type_indices() {
+    use jishyn_ui::fx_units::{
+        ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam,
+    };
+    use nih_plug::prelude::{EnumParam, FloatParam, FloatRange, IntParam, IntRange};
+    let mut params = JishynPluginParams::default();
+    let slot = &mut params.fx_slots[0];
+    slot.fx_type = EnumParam::new("Type", jishyn_dsp::FxType::Color.into());
+    slot.color_mode = EnumParam::new("Mode", ColorModeParam::Resonate);
+    slot.color_midi = EnumParam::new("Midi", ColorMidiModeParam::Latch);
+    slot.color_res = EnumParam::new("Resolution", ColorResParam::ChordHq);
+    slot.color_key = EnumParam::new("Key", ColorRootKeyParam::Cs);
+    slot.color_active_mask = IntParam::new("Active", 513, IntRange::Linear { min: 0, max: 4095 });
+    slot.color_suppress_mask =
+        IntParam::new("Suppress", 16, IntRange::Linear { min: 0, max: 4095 });
+    slot.p13 = FloatParam::new("Out", 0.75, FloatRange::Linear { min: 0., max: 1. });
+    let params = Arc::new(params);
+    let patch = JishynPatch::capture("Color", &params);
+    let mut patch: JishynPatch =
+        serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
+    let params = Arc::new(JishynPluginParams::default());
+    let rec = Arc::new(RecordingGuiContext::default());
+    let gui: Arc<dyn GuiContext> = rec.clone();
+    let bank = Arc::new(WavetableBank::new());
+    patch.apply(&params, &gui, &bank);
+    for (id, label) in [
+        ("fx_type_1", "Color"),
+        ("fx_clr_mode_1", "Resonate"),
+        ("fx_clr_midi_1", "Latch"),
+        ("fx_clr_res_1", "4096 HQ"),
+        ("fx_clr_key_1", "C#"),
+    ] {
+        assert_eq!(rec.written_label(&params, id), label);
+    }
+    for (id, n) in [
+        ("fx_clr_act_1", 513. / 4095.),
+        ("fx_clr_sup_1", 16. / 4095.),
+        ("fx_p13_1", 0.75),
+    ] {
+        assert!((rec.written_norm(&params, id) - n).abs() < 0.00001, "{id}");
+    }
+    patch.version = 14;
+    patch.enum_names.remove("fx_type_1");
+    patch.plain_params.remove("fx_type_1");
+    patch.params.insert("fx_type_1".into(), 1.);
+    patch.apply(&params, &gui, &bank);
+    assert_eq!(rec.written_label(&params, "fx_type_1"), "Talk-Wah");
 }

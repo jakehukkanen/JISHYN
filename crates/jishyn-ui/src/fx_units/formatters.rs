@@ -130,6 +130,30 @@ pub fn format_fx_slot_param_value(
     param_idx: usize,
     norm: f32,
 ) -> String {
+    if fx_ty == FxType::Color {
+        let n = norm.clamp(0., 1.);
+        return match param_idx {
+            2 if n * 72. <= 0.5 => "OFF".into(),
+            2 => format!("{:.1} dB", 72. * n - 72.),
+            7 => format!("{:+.1}%", 200. * n - 100.),
+            8 | 9 => format!(
+                "{:+.1} st",
+                (n - 0.5) * if param_idx == 8 { 48. } else { 24. }
+            ),
+            10 | 11 => {
+                let hz = jishyn_dsp::color_rack_split_hz(param_idx == 11, n);
+                if hz == 0. {
+                    "OFF".into()
+                } else if hz >= 1000. {
+                    format!("{:.3} kHz", hz / 1000.)
+                } else {
+                    format!("{hz:.1} Hz")
+                }
+            }
+            12 => format!("{:+.1} dB", (n - 0.5) * 48.),
+            _ => format!("{:.1}%", 100. * n),
+        };
+    }
     let n = norm.clamp(0.0, 1.0);
     if fx_ty == FxType::MultibandDist {
         return if mb_tab == 0 || mb_tab == 4 {
@@ -362,7 +386,7 @@ pub fn format_fx_slot_param_value(
             2 => format!("{:.1} ms", conv_predelay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
-        FxType::MultibandDist => String::new(),
+        FxType::Color | FxType::MultibandDist => String::new(),
     }
 }
 
@@ -548,6 +572,25 @@ pub fn parse_fx_slot_param_value(
     param_idx: usize,
     text: &str,
 ) -> Option<f32> {
+    if fx_ty == FxType::Color {
+        let t = text.trim();
+        return Some(
+            match param_idx {
+                2 | 10 | 11 if t.eq_ignore_ascii_case("OFF") => 0.,
+                2 => parse_db(t)? / 72. + 1.,
+                7 => parse_pct(t)? / 200. + 0.5,
+                8 | 9 => {
+                    parse_finite(strip_suffix_ci(t, "st").unwrap_or(t))?
+                        / if param_idx == 8 { 48. } else { 24. }
+                        + 0.5
+                }
+                10 | 11 => jishyn_dsp::color_rack_split_norm(param_idx == 11, parse_hz(t)?),
+                12 => parse_db(t)? / 48. + 0.5,
+                _ => parse_pct(t)? / 100.,
+            }
+            .clamp(0., 1.),
+        );
+    }
     if fx_ty == FxType::MultibandDist {
         return if mb_tab == 0 || mb_tab == 4 {
             match param_idx {
@@ -791,7 +834,7 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(conv_predelay_ms_to_norm),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
-        FxType::MultibandDist => None,
+        FxType::Color | FxType::MultibandDist => None,
     }
 }
 
@@ -1011,5 +1054,19 @@ mod tests {
             (parse_fx_slot_param_value(FxType::Filter, false, 0, 2, "50%").unwrap() - 0.5).abs()
                 < 1e-5
         );
+    }
+}
+
+#[test]
+fn color_text_roundtrips() {
+    for i in 0..13 {
+        for v in [0., 0.1, 0.3, 0.5, 0.9, 1.] {
+            let text = format_fx_slot_param_value(FxType::Color, false, 0, i, v);
+            if matches!(i, 2 | 10 | 11) && v == 0. {
+                assert_eq!(text, "OFF");
+            }
+            let parsed = parse_fx_slot_param_value(FxType::Color, false, 0, i, &text).unwrap();
+            assert!((parsed - v).abs() < 0.003, "{i} {v} {text} {parsed}");
+        }
     }
 }

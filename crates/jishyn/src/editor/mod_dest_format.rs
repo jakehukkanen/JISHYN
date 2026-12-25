@@ -206,6 +206,13 @@ pub(super) fn format_slot_range_tooltip(
 
 fn fx_range(f: &FxSlotPluginParams, index: usize, db: bool, slot: ModSlot) -> String {
     let ty = FxType::from(f.fx_type.value());
+    if ty == FxType::Color && index < 13 {
+        return range(
+            slot,
+            f.param_at(index).unmodulated_normalized_value(),
+            |n| format_fx_slot_param_value(ty, false, 0, index, n),
+        );
+    }
     let knob = index % 4;
     let group = index / 4;
     let (param, eq, tab) = match (ty, group) {
