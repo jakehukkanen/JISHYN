@@ -230,6 +230,13 @@ pub const SHYNKICK_MSEG_H: f32 = 280.0;
 pub const SHYNKICK_SOURCE_STRIP_H: f32 = 186.0;
 pub const SHYNKICK_VALUE_W: f32 = 88.0;
 
+pub const METER_WINDOW_W: u32 = 940;
+pub const METER_WINDOW_H: u32 = 600;
+pub const METER_RIGHT_COL_W: f32 = 270.;
+pub const METER_SPEC_CARD_H: f32 = 364.;
+pub const METER_VECTORSCOPE_CARD_H: f32 = 226.;
+pub const METER_CORR_BAR_H: f32 = 14.;
+pub const METER_LOUDNESS_BARS_W: f32 = 74.;
 #[cfg(test)]
 mod tests {
     use super::*;

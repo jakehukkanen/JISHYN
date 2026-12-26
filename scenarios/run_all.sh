@@ -47,6 +47,7 @@ else
         "scenarios/preset_name_dirty.toml"
         "scenarios/preset_rapid_switch_robustness.toml"
         "scenarios/snapping_basic_shapes.toml"
+        "scenarios/j_meter_smoke.toml"
     )
 fi
 

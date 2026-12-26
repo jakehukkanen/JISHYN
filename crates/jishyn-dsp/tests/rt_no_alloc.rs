@@ -617,3 +617,42 @@ fn rack_eq_provision_modulate_and_retire_without_allocation() {
         });
     }
 }
+#[test]
+fn meter_process_zero_alloc() {
+    use jishyn_dsp::meter::*;
+    let mut e = MeterEngine::new(48000.);
+    let mut p = MeterProcessParams {
+        ext_overlay: true,
+        ..Default::default()
+    };
+    let x = [0.1; 8400];
+    assert_no_alloc::assert_no_alloc(|| {
+        for (i, size) in [
+            SpecFftSize::Fft2048,
+            SpecFftSize::Fft4096,
+            SpecFftSize::Fft8192,
+            SpecFftSize::Fft16384,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            p.spec_fft = size;
+            p.scope_trig = [
+                ScopeTrigger::Free,
+                ScopeTrigger::Rising,
+                ScopeTrigger::Falling,
+                ScopeTrigger::Pitch,
+            ][i];
+            for smooth in [
+                SpecSmooth::Off,
+                SpecSmooth::Oct24,
+                SpecSmooth::Oct12,
+                SpecSmooth::Oct6,
+                SpecSmooth::Oct3,
+            ] {
+                p.spec_smooth = smooth;
+                e.process(&x, &x, Some((&x, &x)), &p);
+            }
+        }
+    });
+}

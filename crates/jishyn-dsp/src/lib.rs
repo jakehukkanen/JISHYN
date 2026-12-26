@@ -16,6 +16,7 @@ pub use henshyn::{
     henshyn_sc_flt_hz, henshyn_sc_flt_norm,
 };
 pub mod insert;
+pub mod meter;
 pub mod mod_matrix;
 pub mod modseq;
 pub mod noise;
@@ -23,6 +24,7 @@ pub mod oscillator;
 pub mod oversample;
 pub mod serde_lenient;
 pub mod shynkick;
+pub use meter::*;
 pub mod spectrum;
 // Includes reference analysis, audition, sampler playback, latency calculation and offline sample library tools.
 pub use shynkick::*;
