@@ -130,6 +130,17 @@ pub fn format_fx_slot_param_value(
     param_idx: usize,
     norm: f32,
 ) -> String {
+    if fx_ty == FxType::ParametricEq {
+        let n = norm.clamp(0., 1.);
+        return match param_idx {
+            0 => format!("{:+.1}%", 400. * n - 200.),
+            1 => format!("{:+.1} dB", 48. * n - 24.),
+            2 => format!("{:.1}%", 100. * n),
+            i if i % 3 == 0 => format_hz(jishyn_dsp::eq_freq(n)),
+            i if i % 3 == 1 => format!("{:+.1} dB", 60. * n - 30.),
+            _ => format!("{:.3}", jishyn_dsp::eq_q(n)),
+        };
+    }
     if fx_ty == FxType::Color {
         let n = norm.clamp(0., 1.);
         return match param_idx {
@@ -386,7 +397,7 @@ pub fn format_fx_slot_param_value(
             2 => format!("{:.1} ms", conv_predelay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
-        FxType::Color | FxType::MultibandDist => String::new(),
+        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => String::new(),
     }
 }
 
@@ -572,6 +583,22 @@ pub fn parse_fx_slot_param_value(
     param_idx: usize,
     text: &str,
 ) -> Option<f32> {
+    if fx_ty == FxType::ParametricEq {
+        let t = text.trim();
+        return Some(
+            match param_idx {
+                0 => parse_pct(t)? / 400. + 0.5,
+                1 => parse_db(t)? / 48. + 0.5,
+                2 => parse_pct(t)? / 100.,
+                i if i % 3 == 0 => {
+                    jishyn_dsp::eq_freq_norm(parse_hz(t).filter(|v| v.is_finite() && *v > 0.)?)
+                }
+                i if i % 3 == 1 => parse_db(t)? / 60. + 0.5,
+                _ => jishyn_dsp::eq_q_norm(parse_finite(t).filter(|&v| v > 0.)?),
+            }
+            .clamp(0., 1.),
+        );
+    }
     if fx_ty == FxType::Color {
         let t = text.trim();
         return Some(
@@ -834,7 +861,7 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(conv_predelay_ms_to_norm),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
-        FxType::Color | FxType::MultibandDist => None,
+        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => None,
     }
 }
 
@@ -892,6 +919,20 @@ pub fn assert_all_params_text_roundtrip<P: Params>(params: &P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eq_log_controls_reject_nonpositive_values() {
+        let parse =
+            |index, text| parse_fx_slot_param_value(FxType::ParametricEq, false, 0, index, text);
+        for text in ["-10", "0", "-1 kHz", "0 Hz", "3e38 kHz"] {
+            assert_eq!(parse(3, text), None);
+        }
+        for text in ["-1", "0"] {
+            assert_eq!(parse(5, text), None);
+        }
+        assert_eq!(parse(3, "10 Hz"), Some(0.));
+        assert_eq!(parse(5, "0.1"), Some(0.));
+    }
 
     #[test]
     fn fx_filter_scream_reads_percent_while_synth_filter_drive_reads_db() {
@@ -1055,18 +1096,18 @@ mod tests {
                 < 1e-5
         );
     }
-}
 
-#[test]
-fn color_text_roundtrips() {
-    for i in 0..13 {
-        for v in [0., 0.1, 0.3, 0.5, 0.9, 1.] {
-            let text = format_fx_slot_param_value(FxType::Color, false, 0, i, v);
-            if matches!(i, 2 | 10 | 11) && v == 0. {
-                assert_eq!(text, "OFF");
+    #[test]
+    fn color_text_roundtrips() {
+        for i in 0..13 {
+            for v in [0., 0.1, 0.3, 0.5, 0.9, 1.] {
+                let text = format_fx_slot_param_value(FxType::Color, false, 0, i, v);
+                if matches!(i, 2 | 10 | 11) && v == 0. {
+                    assert_eq!(text, "OFF");
+                }
+                let parsed = parse_fx_slot_param_value(FxType::Color, false, 0, i, &text).unwrap();
+                assert!((parsed - v).abs() < 0.003, "{i} {v} {text} {parsed}");
             }
-            let parsed = parse_fx_slot_param_value(FxType::Color, false, 0, i, &text).unwrap();
-            assert!((parsed - v).abs() < 0.003, "{i} {v} {text} {parsed}");
         }
     }
 }

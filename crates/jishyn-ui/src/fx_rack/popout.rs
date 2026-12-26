@@ -160,7 +160,30 @@ pub fn build_fx_popout_overlay<P: FxRackParams>(
                     cx.emit(FxRackEvent::CloseFxPopout);
                     return;
                 }
-                if fx_type == FxType::Color {
+                if fx_type == FxType::ParametricEq {
+                    ZStack::new(cx, |cx| {
+                        let panel = super::adapters::eq_panel(
+                            cx,
+                            host.clone(),
+                            gui.clone(),
+                            bus,
+                            slot,
+                            POPOUT_MOD_TAG,
+                        );
+                        let size = (EQ_WINDOW_W, EQ_WINDOW_H);
+                        shell::<P>(
+                            cx,
+                            target,
+                            "PARAMETRIC EQ",
+                            size,
+                            |cx| panel.header(cx),
+                            |cx| panel.body(cx),
+                        );
+                        host.build_popout_sources(cx, size);
+                    })
+                    .position_type(PositionType::SelfDirected)
+                    .size(Percentage(100.));
+                } else if fx_type == FxType::Color {
                     let panel = color_panel(host.clone(), gui.clone(), bus, slot, POPOUT_MOD_TAG);
                     shell::<P>(
                         cx,

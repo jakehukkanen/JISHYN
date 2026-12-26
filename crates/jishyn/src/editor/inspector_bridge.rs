@@ -103,7 +103,15 @@ pub(crate) fn dump_jishyn_tree(
             parent_id: Some("root".to_string()),
             role: "overlay".to_string(),
             param_id: None,
-            text: Some(format!("{dest:?}")),
+            text: Some({
+                let (slots, _, count) = mod_ui.slots_for_dest(dest);
+                let mut label = format!("{dest:?}");
+                for slot in &slots[..count] {
+                    label.push(' ');
+                    label.push_str(mod_source_slug(slot.source));
+                }
+                label
+            }),
             bounds_physical: Rect::new(x, y, w, h),
             bounds_logical: Rect::new(x / scale, y / scale, w / scale, h / scale),
             text_bounds_physical: None,

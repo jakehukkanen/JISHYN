@@ -229,6 +229,7 @@ pub struct ModUiTelemetry {
     pub filter_live: [[AtomicU32; 5]; 2],
     /// Lock-free FX scopes for `Bus A` (`0..30`), `Bus B` (`30..60`), and `Bus C` (`60..90`).
     pub color_telemetry: Box<[crate::ColorTelemetry]>,
+    pub eq_telemetry: Box<[crate::EqTelemetry]>,
     pub fx_scopes: Box<[FxScopeRing]>,
     /// Lock-free Sub Bus clipper scope (`pre_driven`, `post_clipped`, `clip_activity`).
     pub sub_scope: FxScopeRing,
@@ -270,6 +271,9 @@ impl ModUiTelemetry {
             }),
             color_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
                 .map(|_| crate::ColorTelemetry::default())
+                .collect(),
+            eq_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
+                .map(|_| crate::EqTelemetry::default())
                 .collect(),
             fx_scopes: (0..(FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS))
                 .map(|_| FxScopeRing::new())
@@ -400,6 +404,10 @@ impl ModUiTelemetry {
     #[inline]
     pub fn color_telemetry(&self, bus: usize, slot: usize) -> &crate::ColorTelemetry {
         &self.color_telemetry[Self::fx_index(bus, slot)]
+    }
+    #[inline]
+    pub fn eq_telemetry(&self, bus: usize, slot: usize) -> &crate::EqTelemetry {
+        &self.eq_telemetry[Self::fx_index(bus, slot)]
     }
     #[inline]
     pub fn fx_scope(&self, bus: usize, slot: usize) -> &FxScopeRing {

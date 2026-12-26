@@ -48,6 +48,21 @@ pub(super) fn format_slot_range_tooltip(
             bus,
             slot: index,
             param,
+        } if (3..51).contains(&param)
+            && FxType::from(p.fx_bus_slots(bus as usize)[index as usize].fx_type.value())
+                == FxType::ParametricEq =>
+        {
+            let i = param as usize;
+            let n = p.fx_eq_bank.load().slot(bus as usize, index as usize).bands[i / 3 - 1]
+                .normalized(i % 3);
+            range(slot, n, |n| {
+                format_fx_slot_param_value(FxType::ParametricEq, false, 0, i, n)
+            })
+        }
+        FxSlotParam {
+            bus,
+            slot: index,
+            param,
         } => fx_range(
             &p.fx_bus_slots(bus as usize)[index as usize],
             param as usize,
@@ -204,9 +219,17 @@ pub(super) fn format_slot_range_tooltip(
     }
 }
 
+pub(super) fn eq_destination_label(bus: &str, index: usize) -> String {
+    let control = if index < 3 {
+        ["Scale", "Gain", "Mix"][index].to_owned()
+    } else {
+        format!("B{} {}", index / 3, ["Freq", "Gain", "Q"][index % 3])
+    };
+    format!("Bus {bus} · EQ · {control}")
+}
 fn fx_range(f: &FxSlotPluginParams, index: usize, db: bool, slot: ModSlot) -> String {
     let ty = FxType::from(f.fx_type.value());
-    if ty == FxType::Color && index < 13 {
+    if (ty == FxType::Color && index < 13) || (ty == FxType::ParametricEq && index < 3) {
         return range(
             slot,
             f.param_at(index).unmodulated_normalized_value(),
@@ -274,7 +297,7 @@ mod tests {
     fn all_destinations() {
         let p = JishynPluginParams::default();
         assert_eq!(NUM_VOICE_MOD_DESTS, 112);
-        assert_eq!(NUM_MOD_DESTS, 1552);
+        assert_eq!(NUM_MOD_DESTS, 4702);
         for i in 0..NUM_MOD_DESTS {
             let dest = ModDestination::from_index(i).unwrap();
             for (depth, bipolar) in [(0.25, false), (-0.25, false), (0.25, true), (-0.25, true)] {
@@ -432,6 +455,49 @@ mod tests {
                 "+0.0 dB → +9.0 dB (+25%)",
             );
             check(FxTypeParam::MultibandDist, i + 3, "100% → 100% (+25%)");
+        }
+    }
+
+    #[test]
+    fn eq_labels_and_live_ranges_cover_all_bands() {
+        use jishyn_ui::fx_units::{fx_slot_param_label, parse_fx_slot_param_value};
+        let mut p = JishynPluginParams::default();
+        p.fx_slots[0].fx_type = EnumParam::new("Type", FxTypeParam::ParametricEq);
+        let mut c = dsp::EqSlotConfig::default();
+        for b in &mut c.bands {
+            b.used = true;
+            b.gain_db = 6.;
+            b.q = 2.;
+            b.freq_hz = 400.;
+        }
+        let mut bank = dsp::FxEqBank::default();
+        bank.set(0, 0, c);
+        p.fx_eq_bank.store_value(bank);
+        assert_eq!(eq_destination_label("A", 0), "Bus A · EQ · Scale");
+        assert_eq!(eq_destination_label("C", 50), "Bus C · EQ · B16 Q");
+        for i in 0..51 {
+            let ty = FxType::ParametricEq;
+            let (label, base) = if i < 3 {
+                (
+                    ["SCALE", "GAIN", "MIX"][i].to_string(),
+                    p.fx_slots[0].param_at(i).unmodulated_normalized_value(),
+                )
+            } else {
+                (
+                    format!("B{} {}", i / 3, ["FREQ", "GAIN", "Q"][i % 3]),
+                    c.bands[i / 3 - 1].normalized(i % 3),
+                )
+            };
+            assert_eq!(fx_slot_param_label(ty, false, false, 0, i), label);
+            let fmt = |n| format_fx_slot_param_value(ty, false, 0, i, n);
+            let text = fmt(base);
+            let parsed = parse_fx_slot_param_value(ty, false, 0, i, &text).unwrap();
+            assert!((parsed - base).abs() < 0.002, "{i} {text}");
+            let dest = ModDestination::fx_bus_slot_param(0, 0, i);
+            assert_eq!(
+                tooltip(&p, dest, 0.25, false),
+                format!("{} → {} (+25%)", text, fmt((base + 0.25).min(1.)))
+            );
         }
     }
 }

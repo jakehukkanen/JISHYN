@@ -239,6 +239,9 @@ fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
     if ty.is_lookahead_param(p) {
         return None;
     }
+    if ty == FxType::ParametricEq {
+        return (p < 51).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
+    }
     if ty == FxType::Color {
         return (p < 13).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
     }
@@ -268,7 +271,7 @@ fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
 fn fx_slot_modulatable_params(slot: &FxSlotPluginParams) -> Vec<(usize, String)> {
     let ty = slot.fx_type.value().into();
     let mode = slot.filter_mode.value().into();
-    (0..16)
+    (0..jishyn_dsp::mod_matrix::FX_MOD_PARAMS_PER_SLOT)
         .filter_map(|p| fx_param_name(ty, mode, p).map(|name| (p, name)))
         .collect()
 }
@@ -279,6 +282,9 @@ fn format_dest_display_name(params: &JishynPluginParams, dest: ModDestination) -
     if let Some((bus, slot, p)) = dest.fx_slot_param_coords() {
         let unit = &params.fx_bus_slots(bus)[slot];
         let ty: FxType = unit.fx_type.value().into();
+        if ty == FxType::ParametricEq && p < 51 {
+            return super::mod_dest_format::eq_destination_label(BUS_NAMES[bus], p);
+        }
         if let Some(label) = fx_param_name(ty, unit.filter_mode.value().into(), p) {
             return format!("BUS {} · {}: {label}", BUS_NAMES[bus], ty.short_label());
         }
@@ -398,8 +404,14 @@ fn build_dest_cascade_tree(params: &JishynPluginParams) -> Vec<CascadeEntry<ModD
             if ty == FxType::Off {
                 continue;
             }
+            let bank = params.fx_eq_bank.load();
             let knobs = fx_slot_modulatable_params(slot)
                 .into_iter()
+                .filter(|(p, _)| {
+                    ty != FxType::ParametricEq
+                        || *p < 3
+                        || bank.slot(bus, idx).bands[p / 3 - 1].used
+                })
                 .map(|(p, label)| leaf(label, D::fx_bus_slot_param(bus, idx, p)))
                 .collect();
             units.push(category(format!("{}: {}", pos + 1, ty.label()), knobs));
@@ -843,7 +855,7 @@ mod tests {
     #[test]
     fn fx_slot_modulatable_params_covers_extended_params_and_skips_lookahead() {
         let mut slot = FxSlotPluginParams::new_slot(0);
-        for i in 1..=18 {
+        for i in 1..FxType::ALL.len() {
             let ty = FxType::from_index(i);
             slot.fx_type = EnumParam::new("Type", ty.into());
             let end = match ty {
@@ -864,6 +876,7 @@ mod tests {
                 | FxType::Limiter => 8,
                 FxType::Ott => 9,
                 FxType::Reverb => 12,
+                FxType::ParametricEq => 51,
                 FxType::Color => 13,
                 FxType::MultibandDist => 16,
             };

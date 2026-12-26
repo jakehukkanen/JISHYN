@@ -535,11 +535,21 @@ impl ModUiState {
             for &s in active_slots {
                 Self::fnv1a_mix(&mut h, s as u64);
             }
-            for fx in params.fx_bus_slots(bus) {
+            for (slot, fx) in params.fx_bus_slots(bus).iter().enumerate() {
                 let ty = FxType::from(fx.fx_type.value());
                 if ty == FxType::Off {
                     Self::fnv1a_mix(&mut h, 0);
                     continue;
+                }
+                if ty == FxType::ParametricEq {
+                    let eq = params.fx_eq_bank.load();
+                    let used = eq
+                        .slot(bus, slot)
+                        .bands
+                        .iter()
+                        .enumerate()
+                        .fold(0, |bits, (i, b)| bits | ((b.used as u64) << i));
+                    Self::fnv1a_mix(&mut h, used);
                 }
                 let packed = (fx.enabled.value() as u64)
                     | ((fx.fx_type.value() as u64) << 1)

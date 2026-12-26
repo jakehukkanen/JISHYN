@@ -78,6 +78,20 @@ pub fn fx_slot_param_label(
     mb_tab: u8,
     param_idx: usize,
 ) -> &'static str {
+    if fx_ty == FxType::ParametricEq {
+        return [
+            "SCALE", "GAIN", "MIX", "B1 FREQ", "B1 GAIN", "B1 Q", "B2 FREQ", "B2 GAIN", "B2 Q",
+            "B3 FREQ", "B3 GAIN", "B3 Q", "B4 FREQ", "B4 GAIN", "B4 Q", "B5 FREQ", "B5 GAIN",
+            "B5 Q", "B6 FREQ", "B6 GAIN", "B6 Q", "B7 FREQ", "B7 GAIN", "B7 Q", "B8 FREQ",
+            "B8 GAIN", "B8 Q", "B9 FREQ", "B9 GAIN", "B9 Q", "B10 FREQ", "B10 GAIN", "B10 Q",
+            "B11 FREQ", "B11 GAIN", "B11 Q", "B12 FREQ", "B12 GAIN", "B12 Q", "B13 FREQ",
+            "B13 GAIN", "B13 Q", "B14 FREQ", "B14 GAIN", "B14 Q", "B15 FREQ", "B15 GAIN", "B15 Q",
+            "B16 FREQ", "B16 GAIN", "B16 Q",
+        ]
+        .get(param_idx)
+        .copied()
+        .unwrap_or("--");
+    }
     if fx_ty == FxType::Color {
         return [
             "PULL", "SNAP", "THRESH", "MIX", "FOCUS", "GLIDE", "BLOOM", "TILT", "FRMNT", "SHIFT",
@@ -303,7 +317,7 @@ pub fn fx_slot_param_label(
             2 => "PRE-DLY",
             _ => "MIX",
         },
-        FxType::Color | FxType::MultibandDist => "--",
+        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => "--",
     }
 }
 

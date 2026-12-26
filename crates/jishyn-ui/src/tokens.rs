@@ -152,6 +152,7 @@ pub const fn fx_unit_scope_height(fx_type: FxType) -> f32 {
         | FxType::Distortion
         | FxType::TubeResonator
         | FxType::Diopser
+        | FxType::ParametricEq
         | FxType::Color
         | FxType::TalkWah
         | FxType::FreqShifter
@@ -175,6 +176,7 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         (FX_UNIT_KNOB_ROW_2X2_H * 2.0 + SPACE_MD + FX_UNIT_2X2_TOP_PAD + FX_UNIT_2X2_BOTTOM_PAD
             - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
+        FxType::ParametricEq => return (EQ_WINDOW_W, EQ_WINDOW_H),
         FxType::Color => return (COLOR_WINDOW_W, COLOR_WINDOW_H),
         // 4-knob 2x2 or 5-knob 3-over-2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
         FxType::Utility
@@ -283,14 +285,17 @@ mod tests {
             COLOR_WINDOW_H as f32
         );
     }
-}
 
-#[test]
-fn eq_chassis_fit() {
-    let w = EQ_WINDOW_W as f32 - 2. * STANDALONE_FX_PAD;
-    let h = EQ_WINDOW_H as f32 - 2. * STANDALONE_FX_PAD - STANDALONE_FX_HEADER_H;
-    assert_eq!((w, h), (856., 482.));
-    assert_eq!(w - EQ_DRAWER_W - SPACE_MD, 610.);
-    assert_eq!(h - EQ_FOOTER_H - EQ_INSPECTOR_H - 2. * SPACE_MD, 368.);
-    assert!(std::hint::black_box(EQ_ROW_H) >= KNOB_TITLE_H + SPACE_XS + EQ_KNOB);
+    #[test]
+    fn eq_chassis_fit() {
+        assert_eq!(FX_UNIT_W, 200.);
+        assert_eq!(fx_unit_scope_height(FxType::ParametricEq), 80.);
+        assert_eq!(standalone_fx_window_size(FxType::ParametricEq), (880, 540));
+        let w = EQ_WINDOW_W as f32 - 2. * STANDALONE_FX_PAD;
+        let h = EQ_WINDOW_H as f32 - 2. * STANDALONE_FX_PAD - STANDALONE_FX_HEADER_H;
+        assert_eq!((w, h), (856., 482.));
+        assert_eq!(w - EQ_DRAWER_W - SPACE_MD, 610.);
+        assert_eq!(h - EQ_FOOTER_H - EQ_INSPECTOR_H - 2. * SPACE_MD, 368.);
+        assert!(std::hint::black_box(EQ_ROW_H) >= KNOB_TITLE_H + SPACE_XS + EQ_KNOB);
+    }
 }

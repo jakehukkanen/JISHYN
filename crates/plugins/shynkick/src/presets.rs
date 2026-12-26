@@ -31,6 +31,8 @@ pub struct ShynkickPreset {
     params: BTreeMap<String, f32>,
     mseg_bank: Curves,
     fx_order: FxRackOrder,
+    #[serde(default)]
+    fx_eq_bank: jishyn_dsp::FxEqBank,
     fx_ir: BTreeMap<String, String>,
     sample_paths: [PathBuf; 6],
     #[serde(default, skip_serializing_if = "empty")]
@@ -56,6 +58,7 @@ impl ShynkickPreset {
                 .collect(),
             mseg_bank: p.mseg_bank.map(Clone::clone),
             fx_order: p.order.snapshot(),
+            fx_eq_bank: p.fx_eq_bank.snapshot(),
             fx_ir: p.ir.lock().unwrap().clone(),
             sample_paths: p.sample_paths.lock().unwrap().clone(),
             embedded_wav: p.embedded.lock().unwrap().clone(),
@@ -120,6 +123,7 @@ impl ShynkickPreset {
     fn restore_fields(&self, p: &ShynkickParams) {
         *p.preset_name.lock().unwrap() = self.name.clone();
         p.order.store(self.fx_order);
+        p.fx_eq_bank.store(self.fx_eq_bank);
         *p.ir.lock().unwrap() = self.fx_ir.clone();
         p.mseg_bank.set(self.mseg_bank.clone());
         *p.embedded.lock().unwrap() = self.embedded_wav.clone();
@@ -138,6 +142,7 @@ impl ShynkickPreset {
             let changed = watch.iter().any(|(ptr, v)| unsafe {
                 (ptr.unmodulated_plain_value() - v).abs() > 1e-5 * v.abs().max(1.)
             }) || p.order.snapshot() != baseline.fx_order
+                || p.fx_eq_bank.snapshot() != baseline.fx_eq_bank
                 || *p.sample_paths.lock().unwrap() != baseline.sample_paths
                 || *p.ir.lock().unwrap() != baseline.fx_ir
                 || p.mseg_bank

@@ -24,7 +24,7 @@ pub struct ShynkickFxRackHost {
     pub drag: Arc<FxDragState>,
     queue: Arc<FxEngineSwapQueue>,
     pub bank: Arc<ConvolutionBank>,
-    telemetry: ModUiTelemetry,
+    telemetry: Arc<ModUiTelemetry>,
     slots: Mutex<[[SlotUi; NUM_FX_SLOTS]; 3]>,
 }
 impl ShynkickFxRackHost {
@@ -34,7 +34,7 @@ impl ShynkickFxRackHost {
             drag: Arc::new(FxDragState::new()),
             queue: p.rack.swap_queue(),
             bank: p.rack.convolution_bank(),
-            telemetry: Default::default(),
+            telemetry: p.telemetry.clone(),
             slots: Default::default(),
         }
     }
@@ -93,6 +93,16 @@ impl FxRackParams for ShynkickParams {
             })
         }));
         order
+    }
+    fn fx_eq_bank(&self) -> std::sync::Arc<jishyn_dsp::FxEqBank> {
+        self.fx_eq_bank.current.load_full()
+    }
+    fn store_fx_eq_slot(&self, bus: usize, slot: usize, config: jishyn_dsp::EqSlotConfig) {
+        let mut bank = self.fx_eq_bank.snapshot();
+        if *bank.slot(bus, slot) != config {
+            bank.set(bus, slot, config);
+            self.fx_eq_bank.store(bank);
+        }
     }
     fn store_order(&self, order: FxRackOrder) {
         self.order.store(order)

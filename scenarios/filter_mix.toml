@@ -168,7 +168,7 @@ expect_enabled = true
 [[steps]]
 action = "set_param"
 param_id = "250031198" # bus_c_fx_type_1
-normalized = 0.3888888888888889 # Filter (7 of 18 steps)
+normalized = 0.3684210526315789 # Filter (7 of 19 steps)
 
 [[steps]]
 action = "step"

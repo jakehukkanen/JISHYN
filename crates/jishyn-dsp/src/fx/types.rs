@@ -39,10 +39,11 @@ pub enum FxType {
     Convolution = 16,
     TalkWah = 17,
     Color = 18,
+    ParametricEq = 19,
 }
 
 impl FxType {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -62,6 +63,7 @@ impl FxType {
         Self::Convolution,
         Self::TalkWah,
         Self::Color,
+        Self::ParametricEq,
     ];
 
     #[inline]
@@ -85,6 +87,7 @@ impl FxType {
             16 => Self::Convolution,
             17 => Self::TalkWah,
             18 => Self::Color,
+            19 => Self::ParametricEq,
             _ => Self::Off,
         }
     }
@@ -116,6 +119,7 @@ impl FxType {
             Self::Convolution => "Convolution",
             Self::TalkWah => "Talk-Wah",
             Self::Color => "Color",
+            Self::ParametricEq => "Parametric EQ",
         }
     }
 
@@ -140,6 +144,7 @@ impl FxType {
             Self::Convolution => "CONV",
             Self::TalkWah => "TALK",
             Self::Color => "COLOR",
+            Self::ParametricEq => "EQ",
         }
     }
 
@@ -213,6 +218,7 @@ pub struct FxSlotParams {
     pub color_active_mask: u16,
     pub color_formant_snap: bool,
     pub color_gate_mute: bool,
+    pub eq_phase: crate::EqPhaseMode,
     pub color_midi_mode: crate::ColorMidiMode,
     pub color_resolution: crate::ColorResolution,
     pub color_mode: crate::ColorMode,
@@ -272,6 +278,7 @@ impl Default for FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            eq_phase: crate::EqPhaseMode::ZeroLatency,
             color_midi_mode: crate::ColorMidiMode::Off,
             color_resolution: crate::ColorResolution::High,
             color_mode: crate::ColorMode::Remap,
@@ -313,6 +320,7 @@ impl FxSlotParams {
     /// Default normalized `[P1, P2, P3, P4]` knob positions when switching to `fx_type`.
     pub const fn default_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::ParametricEq => [0.75, 0.5, 1., 0.],
             FxType::Color => [1., 0.3, 0., 1.],
             FxType::Off => [0.5, 0.5, 0.5, 1.0],
             // OTT: Depth 100%, Time 1.00x (0.50), In Gain 0 dB (0.50), Out Gain 0 dB (0.50)
@@ -424,6 +432,7 @@ impl FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            eq_phase: crate::EqPhaseMode::ZeroLatency,
             color_midi_mode: crate::ColorMidiMode::Off,
             color_resolution: crate::ColorResolution::High,
             color_mode: crate::ColorMode::Remap,
@@ -595,6 +604,7 @@ impl FxSlotParams {
             return 0;
         }
         let stage = match self.fx_type {
+            FxType::ParametricEq => self.eq_phase.latency_samples(),
             FxType::Color => self.color_resolution.latency_samples(),
             FxType::Ott => super::ott_lookahead_samples(sample_rate, self.extra_params[1]),
             FxType::Limiter => super::limiter_lookahead_samples(sample_rate, self.params[2]),

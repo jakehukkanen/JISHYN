@@ -40,6 +40,10 @@ pub(crate) const FX_PICKER_LEFT_COL: &[FxPickerCategory] = &[
         ],
     },
     FxPickerCategory {
+        title: "FILTER / EQ",
+        items: &[("Parametric EQ", FxTypeParam::ParametricEq)],
+    },
+    FxPickerCategory {
         title: "SPECTRAL",
         items: &[("Color", FxTypeParam::Color)],
     },
@@ -576,6 +580,7 @@ pub(crate) fn add_fx_at<P: FxRackParams>(
     let mut order = params.reconciled_fx_rack_order();
     let slot_idx = order.first_free_slot(bus)?;
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_eq_slot(bus, slot_idx, Default::default());
     write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot_idx], val, true);
     clear_mod_routes_for_slot(params, bus, slot_idx);
     if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
@@ -612,6 +617,7 @@ pub(crate) fn replace_fx_slot<P: FxRackParams>(
     }
     let setter = ParamSetter::new(gui_context);
     let slot_params = &params.fx_bus_slots(bus)[slot];
+    params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(&setter, slot_params, val, true);
     clear_mod_routes_for_slot(params, bus, slot);
     if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
@@ -648,6 +654,7 @@ pub(crate) fn reset_fx_slot_defaults<P: FxRackParams>(
         return;
     }
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(&setter, slot_params, cur, false);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
     mod_ui.set_fx_mb_tab(bus, slot, 0);
@@ -669,6 +676,7 @@ pub(crate) fn remove_fx_slot<P: FxRackParams>(
     params.store_order(order);
 
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(
         &setter,
         &params.fx_bus_slots(bus)[slot],
@@ -735,6 +743,11 @@ pub(crate) fn move_fx_across_lanes<P: FxRackParams>(
     let stk = snap.stk.clamp(1, 4) as usize;
 
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_eq_slot(
+        to_bus,
+        dst_slot,
+        *params.fx_eq_bank().slot(from_bus, from_slot),
+    );
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
     if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
         let src_key = super::params::conv_slot_key(from_bus, from_slot);
@@ -755,6 +768,7 @@ pub(crate) fn move_fx_across_lanes<P: FxRackParams>(
     order.insert_at(to_bus, to_pos, dst_slot);
     params.store_order(order);
 
+    params.store_fx_eq_slot(from_bus, from_slot, Default::default());
     write_slot_defaults_for_type(
         &setter,
         &params.fx_bus_slots(from_bus)[from_slot],
@@ -801,6 +815,11 @@ pub(crate) fn duplicate_fx_unit<P: FxRackParams>(
     let stk = snap.stk.clamp(1, 4) as usize;
 
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_eq_slot(
+        to_bus,
+        dst_slot,
+        *params.fx_eq_bank().slot(from_bus, from_slot),
+    );
     write_slot(&setter, &params.fx_bus_slots(to_bus)[dst_slot], snap);
     if let Ok(mut guard) = params.fx_conv_ir_paths().lock() {
         let src_key = super::params::conv_slot_key(from_bus, from_slot);

@@ -47,7 +47,7 @@ pub fn eq_bin_hz(i: usize) -> f32 {
     20. * 1000f32.powf(i as f32 / (EQ_SPECTRUM_BINS - 1) as f32)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqShape {
     Bell,
     LowShelf,
@@ -67,7 +67,7 @@ impl EqShape {
         )
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqSlope {
     Db6,
     Db12,
@@ -83,7 +83,7 @@ impl EqSlope {
         [1, 2, 3, 4, 6, 8, 12, 16][self as usize]
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqPlacement {
     Stereo,
     Left,
@@ -91,12 +91,12 @@ pub enum EqPlacement {
     Mid,
     Side,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqPhaseMode {
     ZeroLatency,
     LinearPhase,
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct EqBandParams {
     pub used: bool,
     pub enabled: bool,
@@ -123,6 +123,114 @@ impl Default for EqBandParams {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EqSlotConfig {
+    pub bands: [EqBandParams; EQ_MAX_BANDS],
+    pub phase_mode: EqPhaseMode,
+}
+impl Default for EqSlotConfig {
+    fn default() -> Self {
+        Self {
+            bands: [Default::default(); EQ_MAX_BANDS],
+            phase_mode: EqPhaseMode::ZeroLatency,
+        }
+    }
+}
+type SparseEq = std::collections::BTreeMap<String, EqSlotConfig>;
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "SparseEq", into = "SparseEq")]
+pub struct FxEqBank {
+    slots: [EqSlotConfig; crate::NUM_FX_BUSES * crate::NUM_FX_SLOTS],
+}
+impl Default for FxEqBank {
+    fn default() -> Self {
+        Self {
+            slots: [Default::default(); crate::NUM_FX_BUSES * crate::NUM_FX_SLOTS],
+        }
+    }
+}
+impl FxEqBank {
+    pub fn slot(&self, bus: usize, slot: usize) -> &EqSlotConfig {
+        &self.slots[bus * crate::NUM_FX_SLOTS + slot]
+    }
+    pub fn set(&mut self, bus: usize, slot: usize, config: EqSlotConfig) {
+        self.slots[bus * crate::NUM_FX_SLOTS + slot] = config;
+    }
+}
+impl From<FxEqBank> for SparseEq {
+    fn from(bank: FxEqBank) -> Self {
+        bank.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c != EqSlotConfig::default())
+            .map(|(i, c)| {
+                (
+                    format!("{}:{}", i / crate::NUM_FX_SLOTS, i % crate::NUM_FX_SLOTS),
+                    *c,
+                )
+            })
+            .collect()
+    }
+}
+impl From<SparseEq> for FxEqBank {
+    fn from(map: SparseEq) -> Self {
+        let mut bank = Self::default();
+        for (key, config) in map {
+            if let Some((b, s)) = key.split_once(':')
+                && let (Ok(b), Ok(s)) = (b.parse::<usize>(), s.parse::<usize>())
+                && b < crate::NUM_FX_BUSES
+                && s < crate::NUM_FX_SLOTS
+            {
+                bank.set(b, s, config);
+            }
+        }
+        bank
+    }
+}
+impl EqBandParams {
+    pub fn normalized(&self, k: usize) -> f32 {
+        match k {
+            0 => eq_freq_norm(self.freq_hz),
+            1 => self.gain_db / 60. + 0.5,
+            _ => eq_q_norm(self.q),
+        }
+    }
+    pub fn set_normalized(&mut self, k: usize, n: f32) {
+        let n = n.clamp(0., 1.);
+        match k {
+            0 => self.freq_hz = eq_freq(n),
+            1 => self.gain_db = (n - 0.5) * 60.,
+            _ => self.q = eq_q(n),
+        }
+    }
+}
+pub fn apply_eq_mod_offsets(
+    config: &EqSlotConfig,
+    globals: [f32; 3],
+    offset: impl Fn(usize) -> f32,
+) -> EqProcessParams {
+    let value = |i: usize| (globals[i] + offset(i)).clamp(0., 1.);
+    let mut bands = config.bands;
+    for (i, b) in bands.iter_mut().enumerate() {
+        if b.used {
+            for k in 0..3 {
+                let delta = offset(3 + i * 3 + k);
+                if delta != 0. {
+                    b.set_normalized(k, b.normalized(k) + delta);
+                }
+            }
+        }
+    }
+    EqProcessParams {
+        bands,
+        phase_mode: config.phase_mode,
+        enabled: true,
+        scale: value(0) * 4. - 2.,
+        out_gain_db: value(1) * 48. - 24.,
+        mix: value(2),
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqProcessParams {
     pub bands: [EqBandParams; EQ_MAX_BANDS],
@@ -144,13 +252,18 @@ impl Default for EqProcessParams {
         }
     }
 }
-impl EqProcessParams {
-    pub fn latency_samples(&self) -> u32 {
-        if self.phase_mode == EqPhaseMode::LinearPhase {
+impl EqPhaseMode {
+    pub fn latency_samples(self) -> u32 {
+        if self == Self::LinearPhase {
             LATENCY as u32
         } else {
             0
         }
+    }
+}
+impl EqProcessParams {
+    pub fn latency_samples(&self) -> u32 {
+        self.phase_mode.latency_samples()
     }
     fn solo(&self) -> Option<usize> {
         self.bands
@@ -541,6 +654,14 @@ pub struct EqTelemetry {
     pub post_bins: [AtomicU32; EQ_SPECTRUM_BINS],
     pub sample_rate: AtomicU32,
 }
+impl EqTelemetry {
+    pub(crate) fn clear(&self) {
+        self.reported_latency.store(0, Relaxed);
+        for bin in self.pre_bins.iter().chain(&self.post_bins) {
+            bin.store((-120f32).to_bits(), Relaxed);
+        }
+    }
+}
 impl Default for EqTelemetry {
     fn default() -> Self {
         let bins = || std::array::from_fn(|_| AtomicU32::new((-120f32).to_bits()));
@@ -644,6 +765,12 @@ impl ParametricEqStereo {
             control: 0,
         }
     }
+    pub fn set_sample_rate(&mut self, sr: f32) {
+        self.sr = sr;
+        self.step = 1. - (-1. / (sr * 0.007)).exp();
+        self.control_step = 1. - (-16. / (sr * 0.007)).exp();
+        self.reset();
+    }
     pub fn reset(&mut self) {
         self.started = false;
         self.analyzer.ring.fill([C::default(); 2]);
@@ -692,7 +819,18 @@ impl ParametricEqStereo {
         p: &EqProcessParams,
         meters: &EqTelemetry,
     ) {
-        meters.sample_rate.store(self.sr.to_bits(), Relaxed);
+        self.process_optional(left, right, p, Some(meters))
+    }
+    pub(crate) fn process_optional(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        p: &EqProcessParams,
+        meters: Option<&EqTelemetry>,
+    ) {
+        if let Some(m) = meters {
+            m.sample_rate.store(self.sr.to_bits(), Relaxed);
+        }
         if self.smooth.phase_mode != p.phase_mode {
             self.reset()
         }
@@ -743,11 +881,13 @@ impl ParametricEqStereo {
             };
             *l = blend(dry[0], wet[0]);
             *r = blend(dry[1], wet[1]);
-            self.analyzer.tick(
-                [C::new(input[0], input[1]), C::new(*l, *r)],
-                meters,
-                self.sr,
-            )
+            if let Some(meters) = meters {
+                self.analyzer.tick(
+                    [C::new(input[0], input[1]), C::new(*l, *r)],
+                    meters,
+                    self.sr,
+                )
+            }
         }
     }
 }

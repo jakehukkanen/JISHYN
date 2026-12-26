@@ -70,6 +70,16 @@ impl FxRackParams for JishynPluginParams {
     fn reconciled_fx_rack_order(&self) -> FxRackOrder {
         self.reconciled_fx_rack_order()
     }
+    fn fx_eq_bank(&self) -> std::sync::Arc<jishyn_dsp::FxEqBank> {
+        self.fx_eq_bank.0.load_full()
+    }
+    fn store_fx_eq_slot(&self, bus: usize, slot: usize, config: jishyn_dsp::EqSlotConfig) {
+        let mut bank = self.fx_eq_bank.snapshot();
+        if *bank.slot(bus, slot) != config {
+            bank.set(bus, slot, config);
+            self.fx_eq_bank.store_value(bank);
+        }
+    }
     fn store_order(&self, order: FxRackOrder) {
         self.fx_rack_order.store_value(order)
     }
