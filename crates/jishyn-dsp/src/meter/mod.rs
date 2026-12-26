@@ -367,4 +367,78 @@ mod tests {
         spec.render(&scope, 32000., 800, &p, &mut s);
         assert!((s.spectrum[0][bin(2000.)] - 3.).abs() < 0.06);
     }
+    #[test]
+    fn spectrum_low_frequencies_interpolate_smoothly_without_stair_steps() {
+        let mut scope = oscilloscope::Scope::new(48000.);
+        let mut spec = spectrum::Spectrum::new();
+        let mut s = MeterSnapshot::default();
+        for i in 0..8192 {
+            let x = (TAU * 55. * i as f32 / 48000.).sin();
+            scope.push([x, x, 0., 0.]);
+        }
+        for smooth in [SpecSmooth::Off, SpecSmooth::Oct12, SpecSmooth::Oct3] {
+            let p = MeterProcessParams {
+                spec_smooth: smooth,
+                spec_tilt: SpecTilt::Db0,
+                ..Default::default()
+            };
+            spec.last = None;
+            spec.render(&scope, 48000., 1200, &p, &mut s);
+            // Between 35 Hz and 90 Hz (multiple display bins per FFT bin), the main lobe
+            // should rise and fall smoothly rather than forming flat nearest-neighbor plateaus.
+            let lo = ((35f32 / 20.).log10() * 319. / 3.).round() as usize;
+            let hi = ((90f32 / 20.).log10() * 319. / 3.).round() as usize;
+            let slice = &s.spectrum[0][lo..=hi];
+            let peak_idx = slice
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .unwrap()
+                .0;
+            assert!(slice[peak_idx] > -3., "{smooth:?} peak={}", slice[peak_idx]);
+            // Adjacent points along the rising/falling flank should not hold identical values.
+            let flat_steps = slice
+                .windows(2)
+                .filter(|w| w[0] > -60. && (w[1] - w[0]).abs() < 1e-4)
+                .count();
+            assert!(
+                flat_steps <= 1,
+                "{smooth:?} had {flat_steps} flat stair-step segments in low frequencies"
+            );
+            // No sharp vertical cliffs between adjacent low-frequency display bins.
+            let max_step = slice
+                .windows(2)
+                .filter(|w| w[0] > -60. && w[1] > -60.)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0f32, f32::max);
+            assert!(
+                max_step < 10.,
+                "{smooth:?} max adjacent low-freq jump {max_step:.2} dB"
+            );
+        }
+    }
+    #[test]
+    fn spectrum_integrated_power_stays_flat_up_to_nyquist() {
+        let n = 4096usize;
+        let nyquist = n / 2;
+        let flat = vec![1.0_f32; nyquist + 1];
+        for sr in [44100.0_f32, 32000.0_f32] {
+            for width in [24.0_f32, 12.0, 6.0, 3.0] {
+                let ratio = 2f32.powf(0.5 / width);
+                for i in 0..320 {
+                    let f = spectrum::frequency(i);
+                    let bin = f * n as f32 / sr;
+                    if bin > nyquist as f32 {
+                        continue;
+                    }
+                    let p = spectrum::integrated_power(&flat, bin, ratio, nyquist);
+                    let db = 10. * p.max(1e-16).log10();
+                    assert!(
+                        db.abs() < 0.01,
+                        "sr={sr} width=1/{width} f={f:.1} Hz drifted to {db:.4} dB"
+                    );
+                }
+            }
+        }
+    }
 }

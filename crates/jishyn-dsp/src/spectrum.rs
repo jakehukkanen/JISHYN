@@ -48,8 +48,9 @@ impl SpectrumPlan {
         })
     }
 
-    /// Hann amplitude calibration, then exponential attack/release in display
-    /// space. EQ stores dB, the two STFT scopes store normalized levels.
+    /// Hann amplitude calibration, then exponential attack/release in power
+    /// space (constant dB/s release independent of the display floor).
+    /// EQ stores dB, the two STFT scopes store normalized levels.
     pub fn publish(
         &self,
         powers: &Trace,
@@ -58,8 +59,9 @@ impl SpectrumPlan {
         db: bool,
     ) {
         let coeff = |seconds: f32| 1. - (-(hop as f32) / (seconds * self.sr)).exp();
-        let attack = coeff(0.015);
+        let attack = coeff(0.050);
         let release = coeff(0.300);
+        let scale = (2. / self.nyquist as f32).powi(2);
         for (i, slot) in slots.iter().enumerate() {
             // Adjacent centers span ~1/12 octave. Fade the kernel in above 1 kHz.
             let w = 0.25
@@ -67,14 +69,27 @@ impl SpectrumPlan {
                     .clamp(0., 1.);
             let power = powers[i] * (1. - 2. * w)
                 + w * (powers[i.saturating_sub(1)] + powers[(i + 1).min(powers.len() - 1)]);
-            let level = 20. * (power.sqrt() * 2. / self.nyquist as f32).max(1e-6).log10();
-            let target = if db {
+            let target_p = (power * scale).max(0.);
+            let old = f32::from_bits(slot.load(Relaxed));
+            let old_p = if db {
+                if old <= -120. || !old.is_finite() {
+                    0.
+                } else {
+                    10f32.powf(old * 0.1)
+                }
+            } else if old <= 0. || !old.is_finite() {
+                0.
+            } else {
+                10f32.powf((old - 1.) * 7.2)
+            };
+            let next_p =
+                old_p + (target_p - old_p) * if target_p > old_p { attack } else { release };
+            let level = 10. * next_p.max(1e-12).log10();
+            let next = if db {
                 level
             } else {
                 (1. + level / 72.).clamp(0., 1.)
             };
-            let old = f32::from_bits(slot.load(Relaxed));
-            let next = old + (target - old) * if target > old { attack } else { release };
             slot.store(if next.is_normal() { next } else { 0. }.to_bits(), Relaxed);
         }
     }
@@ -98,13 +113,29 @@ mod tests {
         assert!(spike[250] > 0. && spike[250] < 0.05);
     }
     #[test]
-    fn ballistics_follow_elapsed_time() {
+    fn ballistics_follow_elapsed_time_with_constant_db_release() {
         let plan = SpectrumPlan::new(4096, 48000.);
-        let slots = std::array::from_fn(|_| AtomicU32::new(0));
-        plan.publish(&[1024. * 1024.; SPECTRUM_DISPLAY_BINS], &slots, 720, false);
-        let peak = f32::from_bits(slots[0].load(Relaxed));
-        assert!((peak - (1. - (-1f32).exp())).abs() < 1e-5);
-        plan.publish(&[0.; SPECTRUM_DISPLAY_BINS], &slots, 14400, false);
-        assert!((f32::from_bits(slots[0].load(Relaxed)) - peak * (-1f32).exp()).abs() < 1e-5);
+        let slots = std::array::from_fn(|_| AtomicU32::new((-120f32).to_bits()));
+        // One 50 ms attack time constant from silence reaches (1 - 1/e) of unit power.
+        plan.publish(&[1024. * 1024.; SPECTRUM_DISPLAY_BINS], &slots, 2400, true);
+        let expected_attack_db = 10. * (1. - (-1f32).exp()).log10();
+        let peak_db = f32::from_bits(slots[0].load(Relaxed));
+        assert!((peak_db - expected_attack_db).abs() < 1e-4);
+
+        // One 300 ms release time constant drops by exactly 10*log10(e) (~4.343 dB),
+        // independent of starting level (no fast plunge toward the -120 dB floor).
+        slots[1].store((-40f32).to_bits(), Relaxed);
+        plan.publish(&[0.; SPECTRUM_DISPLAY_BINS], &slots, 14400, true);
+        let expected_drop_db = 10. * std::f32::consts::E.log10();
+        let after_peak_db = f32::from_bits(slots[0].load(Relaxed));
+        let after_quiet_db = f32::from_bits(slots[1].load(Relaxed));
+        assert!(((peak_db - after_peak_db) - expected_drop_db).abs() < 1e-4);
+        assert!(((-40. - after_quiet_db) - expected_drop_db).abs() < 1e-4);
+
+        // Normalized STFT mode decays by the exact same constant dB/s rate.
+        let norm_slots = std::array::from_fn(|_| AtomicU32::new(1f32.to_bits()));
+        plan.publish(&[0.; SPECTRUM_DISPLAY_BINS], &norm_slots, 14400, false);
+        let after_norm = f32::from_bits(norm_slots[0].load(Relaxed));
+        assert!((after_norm - (1. - expected_drop_db / 72.)).abs() < 1e-4);
     }
 }

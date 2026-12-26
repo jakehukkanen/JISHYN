@@ -455,24 +455,43 @@ impl Display {
                             continue;
                         }
                         let v = if peak { &s.peaks[c] } else { &s.spectrum[c] };
-                        let mut path = vg::Path::new();
-                        path.move_to(0., y(v[0]));
-                        for (i, &db) in v.iter().enumerate().skip(1) {
-                            path.line_to(w * i as f32 / 319., y(db));
+                        let point = |i: usize| (w * i as f32 / 319., y(v[i]).clamp(0., h));
+                        let mut stroke = vg::Path::new();
+                        let (mut px, mut py) = point(0);
+                        stroke.move_to(px, py);
+                        let mut area = (!peak && c != 2).then(|| {
+                            let mut p = vg::Path::new();
+                            p.move_to(0., h);
+                            p.line_to(px, py);
+                            p
+                        });
+                        // Join adjacent midpoints through the bin center without overshoot.
+                        for i in 1..v.len() {
+                            let next = point(i);
+                            let (mx, my) = ((px + next.0) * 0.5, (py + next.1) * 0.5);
+                            stroke.quad_to(px, py, mx, my);
+                            if let Some(p) = &mut area {
+                                p.quad_to(px, py, mx, my);
+                            }
+                            (px, py) = next;
                         }
+                        stroke.line_to(px, py);
+                        if let Some(mut p) = area {
+                            p.line_to(px, py);
+                            p.line_to(w, h);
+                            p.close();
+                            g.canvas
+                                .fill_path(&p, &vg::Paint::color(vg_color(color, 36)));
+                        }
+                        g.canvas.save();
+                        g.canvas.intersect_scissor(0., 0., w, (h - 1.).max(0.));
                         g.stroke(
-                            &path,
+                            &stroke,
                             color,
                             if peak { 1. } else { 1.4 },
                             if peak { 130 } else { 250 },
                         );
-                        if !peak && c != 2 {
-                            path.line_to(w, h);
-                            path.line_to(0., h);
-                            path.close();
-                            g.canvas
-                                .fill_path(&path, &vg::Paint::color(vg_color(color, 36)));
-                        }
+                        g.canvas.restore();
                     }
                 }
             }

@@ -17,16 +17,32 @@ pub fn draw(
             bottom - level(i).clamp(0., 1.) * (bottom - frame.iy),
         )
     };
-    let mut path = vg::Path::new();
+    let mut stroke = vg::Path::new();
     let (mut x, mut y) = point(0);
-    path.move_to(x, y);
+    stroke.move_to(x, y);
+    let mut area = fill.then(|| {
+        let mut p = vg::Path::new();
+        p.move_to(frame.ix, bottom);
+        p.line_to(x, y);
+        p
+    });
     // Join adjacent midpoints through the bin center without overshoot.
     for i in 1..SPECTRUM_DISPLAY_BINS {
         let next = point(i);
-        path.quad_to(x, y, (x + next.0) * 0.5, (y + next.1) * 0.5);
+        let (mx, my) = ((x + next.0) * 0.5, (y + next.1) * 0.5);
+        stroke.quad_to(x, y, mx, my);
+        if let Some(p) = &mut area {
+            p.quad_to(x, y, mx, my);
+        }
         (x, y) = next;
     }
-    path.line_to(x, y);
+    stroke.line_to(x, y);
+    if let Some(mut p) = area {
+        p.line_to(x, y);
+        p.line_to(x, bottom);
+        p.close();
+        canvas.fill_path(&p, &vg::Paint::color(vg_color(color, 34)));
+    }
     let mut paint = vg::Paint::color(vg_color(color, 220));
     paint.set_line_width(1.5 * frame.dpx);
     // Keep silent traces from painting a line across the floor.
@@ -37,12 +53,6 @@ pub fn draw(
         frame.iw,
         (bottom - frame.iy - frame.dpx).max(0.),
     );
-    canvas.stroke_path(&path, &paint);
+    canvas.stroke_path(&stroke, &paint);
     canvas.restore();
-    if fill {
-        path.line_to(x, bottom);
-        path.line_to(frame.ix, bottom);
-        path.close();
-        canvas.fill_path(&path, &vg::Paint::color(vg_color(color, 34)));
-    }
 }
