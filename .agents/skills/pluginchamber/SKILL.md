@@ -26,13 +26,17 @@ description: >-
 
 ### Tier 1 UI Inspector & Scenario Workflow (`bundle-inspect` + `chamber-scenarios`)
 
-1. Build dev-only Linux inspector bundles without touching clean release bundles (same command on Linux and macOS):
+1. Build dev-only Linux inspector bundles without touching clean release bundles (same command on Linux and macOS; supports `--summary` and multiple packages in one Cargo invocation):
    ```bash
-   ./scripts/dev-container.sh bundle-inspect --all          # or a single pkg, default: jishyn
+   ./scripts/dev-container.sh --summary bundle-inspect --all          # or one/more pkgs, e.g. `bundle-inspect j-eq jishyn`
    ```
-2. Run the full CLAP + VST3 scenario regression suite (`scenarios/run_all.sh`, or pass specific `scenarios/*.toml` paths for targeted reruns):
+2. Run the parallelized CLAP + VST3 scenario regression suite (`scenarios/run_all.sh` spawns up to 4 isolated `Xvfb` + `HOME` workers by default, overridable via `--jobs N` / `PLUGINCHAMBER_JOBS`; pass specific `scenarios/*.toml` paths for targeted reruns):
    ```bash
-   ./scripts/dev-container.sh chamber-scenarios
+   ./scripts/dev-container.sh --summary chamber-scenarios
+   ```
+   For single-command targeted verification (rustfmt + clippy/tests + targeted `bundle-inspect` + targeted `chamber-scenarios` with concise summary output and zero shell redirects):
+   ```bash
+   ./scripts/dev-container.sh verify-fast --fmt <rs...> --pkgs <pkg...> --scenarios <scen.toml...>
    ```
 3. For targeted interactive checks, load `/jishyn-target/inspect/bundled/jishyn.clap` (or `j-<fx>.clap`) via `chamber-mcp` / `chamber-run` to run Tier 1 inspector checks (`ui_lint_layout`, `ui_dump`, `ui_find`, `ui_click`), screenshot captures, and finite non-silent audio checks.
 4. When adding a new standalone FX plugin or major FX Unit/UI feature, add/update a deterministic `scenarios/*.toml` scenario and register it in `scenarios/run_all.sh`.

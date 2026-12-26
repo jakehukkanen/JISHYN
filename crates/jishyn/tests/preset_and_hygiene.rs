@@ -436,6 +436,24 @@ fn anti_slop_no_add_timer_no_zindex_in_fx_scrollview_and_no_focus_within() {
         !css.contains(":focus-within"),
         "Unsupported Vizia CSS selector :focus-within crashes Ableton Live"
     );
+
+    // 4. Zero bare femtovg `.scissor(` calls across UI crates (overwrites ScrollView clip rect;
+    // always use `.intersect_scissor(` instead).
+    let mut scissor_hits = Vec::new();
+    for path in &ui_files {
+        let src = std::fs::read_to_string(path).expect("read ui file");
+        let prod_src = src.split("#[cfg(test)]").next().unwrap_or(&src);
+        for (idx, line) in prod_src.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains(".scissor(") {
+                scissor_hits.push(format!("{}:{}", path.display(), idx + 1));
+            }
+        }
+    }
+    assert!(
+        scissor_hits.is_empty(),
+        "Forbidden bare .scissor() calls (overwrites ScrollView clip rect; use .intersect_scissor() instead): {scissor_hits:?}"
+    );
 }
 
 #[test]
