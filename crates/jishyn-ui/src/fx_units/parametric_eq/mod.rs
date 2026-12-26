@@ -104,14 +104,70 @@ impl ParametricEqMeterSource for EqTelemetry {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum EqChannelView {
+    All,
+    Left,
+    Right,
+    Mid,
+    Side,
+}
+
+impl Data for EqChannelView {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl EqChannelView {
+    fn placement(self) -> EqPlacement {
+        match self {
+            Self::All => EqPlacement::Stereo,
+            Self::Left => EqPlacement::Left,
+            Self::Right => EqPlacement::Right,
+            Self::Mid => EqPlacement::Mid,
+            Self::Side => EqPlacement::Side,
+        }
+    }
+
+    fn includes(self, channel: EqPlacement) -> bool {
+        self == Self::All || channel == EqPlacement::Stereo || self.placement() == channel
+    }
+
+    fn split(bands: &[EqBandParams]) -> (bool, bool) {
+        let mut lr = false;
+        let mut ms = false;
+        for band in bands.iter().filter(|b| b.used && b.enabled) {
+            match band.placement {
+                EqPlacement::Left | EqPlacement::Right => lr = true,
+                EqPlacement::Mid | EqPlacement::Side => ms = true,
+                EqPlacement::Stereo => {}
+            }
+        }
+        (lr, ms)
+    }
+
+    fn tabs(split: (bool, bool)) -> &'static [Self] {
+        use EqChannelView::*;
+        match split {
+            (false, false) => &[All],
+            (true, false) => &[All, Left, Right],
+            (false, true) => &[All, Mid, Side],
+            (true, true) => &[All, Left, Right, Mid, Side],
+        }
+    }
+}
+
 #[derive(Lens)]
 struct EqState {
+    focus: EqChannelView,
     drawer: bool,
     selected: Option<usize>,
     traces: [bool; 4],
 }
 #[derive(Clone, Copy)]
 enum Action {
+    Focus(EqChannelView),
     Drawer,
     Select(Option<usize>),
     Trace(usize),
@@ -120,6 +176,7 @@ impl Model for EqState {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         event.map(|a: &Action, meta| {
             match *a {
+                Action::Focus(view) => self.focus = view,
                 Action::Drawer => self.drawer = !self.drawer,
                 Action::Select(i) => self.selected = i,
                 Action::Trace(i) => self.traces[i] = !self.traces[i],
@@ -157,6 +214,7 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
         meters: Arc<dyn ParametricEqMeterSource>,
     ) -> Arc<Self> {
         EqState {
+            focus: EqChannelView::All,
             drawer: false,
             selected: (0..EQ_MAX_BANDS).find(|&i| params.band_state(i).used),
             traces: [true, true, false, false],
@@ -224,27 +282,37 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
             (0..EQ_MAX_BANDS).find(|&j| j != i && self.params.band_state(j).used),
         ))
     }
-    fn add(&self, cx: &mut EventContext, hz: f32, gain: f32) {
-        let Some(i) = (0..EQ_MAX_BANDS).find(|&i| !self.params.band_state(i).used) else {
-            return;
-        };
-        let shape = default_shape(hz);
-        self.edit_band(cx, i, |b| {
-            *b = EqBandParams {
-                used: true,
-                shape,
-                freq_hz: hz,
-                gain_db: if shape.has_gain() {
-                    gain.clamp(EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB)
-                } else {
-                    0.
-                },
-                ..Default::default()
-            }
-        });
+    fn add(&self, cx: &mut EventContext, band: EqBandParams) -> Option<usize> {
+        let i = (0..EQ_MAX_BANDS).find(|&i| !self.params.band_state(i).used)?;
+        self.edit_band(cx, i, |b| *b = band);
         cx.emit(Action::Select(Some(i)));
+        Some(i)
     }
     pub fn header(self: &Arc<Self>, cx: &mut Context) {
+        let split = P::lens().map(|p| EqChannelView::split(&p.snapshot().bands));
+        Binding::new(cx, split, |cx, split| {
+            let tabs = EqChannelView::tabs(split.get(cx));
+            if !tabs.contains(&EqState::focus.get(cx)) {
+                cx.emit(Action::Focus(EqChannelView::All));
+            }
+            if tabs.len() > 1 {
+                build_segmented_tab_bar(
+                    cx,
+                    tabs,
+                    EqState::focus,
+                    |view| match view {
+                        EqChannelView::All => "ALL",
+                        _ => EQ_PLACEMENT_ITEMS[view.placement() as usize].0,
+                    },
+                    |cx, view| cx.emit(Action::Focus(view)),
+                )
+                .name("eq-channel-focus")
+                .width(Pixels(34. * tabs.len() as f32))
+                .height(Pixels(PILL_H))
+                .top(Stretch(1.))
+                .bottom(Stretch(1.));
+            }
+        });
         let host = self.clone();
         build_segmented_tab_bar(
             cx,
@@ -327,6 +395,7 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
             HStack::new(cx, |cx| {
                 for (i, label) in ["PRE", "POST", "PEAK", "FREEZE"].into_iter().enumerate() {
                     pill(cx, label, 58., move |cx| cx.emit(Action::Trace(i)))
+                        .height(Pixels(PILL_H))
                         .toggle_class("fx-subtab-active", EqState::traces.map(move |t| t[i]));
                 }
                 if self.params.global().is_none() {
@@ -336,14 +405,16 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                         EQ_TILT_ITEMS,
                         |p| p.display().0,
                         |p, i| p.set_display(true, i),
-                    );
+                    )
+                    .height(Pixels(PILL_H));
                     self.choice(
                         cx,
                         Pixels(80.),
                         EQ_RANGE_ITEMS,
                         |p| p.display().1,
                         |p, i| p.set_display(false, i),
-                    );
+                    )
+                    .height(Pixels(PILL_H));
                 } else {
                     build_enum_dropdown(
                         cx,
@@ -354,7 +425,7 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                         EQ_TILT_ITEMS,
                     )
                     .width(Pixels(100.))
-                    .height(Pixels(CONTROL_H));
+                    .height(Pixels(PILL_H));
                     build_enum_dropdown(
                         cx,
                         P::lens(),
@@ -364,7 +435,7 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                         EQ_RANGE_ITEMS,
                     )
                     .width(Pixels(80.))
-                    .height(Pixels(CONTROL_H));
+                    .height(Pixels(PILL_H));
                 }
                 Element::new(cx).width(Stretch(1.));
                 let meters = self.meters.clone();
@@ -376,20 +447,33 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                     "mini-label",
                 )
                 .width(Pixels(98.))
-                .height(Pixels(CONTROL_H))
+                .height(Pixels(PILL_H))
                 .child_space(Stretch(1.))
                 .top(Stretch(1.))
                 .bottom(Stretch(1.));
+                if self.params.global().is_some() {
+                    let panel = self.clone();
+                    pill(cx, "BYPASS", 68., move |cx| {
+                        let enabled = panel.params.global().unwrap().enabled;
+                        panel.set(cx, enabled, !enabled.value());
+                    })
+                    .name("eq-bypass")
+                    .height(Pixels(PILL_H))
+                    .toggle_class(
+                        "fx-subtab-active",
+                        P::lens().map(|p| !p.global().unwrap().enabled.value()),
+                    );
+                }
             })
             .id("eq-status")
             .class("eq-bottom")
-            .class("hardware-module")
+            .class("eq-status-strip")
             .height(Pixels(EQ_STATUS_H))
             .child_left(Pixels(SPACE_LG))
             .child_right(Pixels(SPACE_LG))
             .child_top(Stretch(1.))
             .child_bottom(Stretch(1.))
-            .col_between(Pixels(SPACE_MD));
+            .col_between(Pixels(SPACE_LG));
         })
         .row_between(Pixels(SPACE_MD));
     }
@@ -462,6 +546,37 @@ fn default_shape(hz: f32) -> EqShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn channel_choices_follow_enabled_bands() {
+        use EqChannelView::*;
+        let tabs = |bands: &[EqBandParams]| EqChannelView::tabs(EqChannelView::split(bands));
+        let mut bands = [EqBandParams::default(); 2];
+        bands[0].used = true;
+        bands[1].placement = EqPlacement::Mid;
+        assert_eq!(tabs(&bands), &[All]);
+        bands[0].placement = EqPlacement::Right;
+        assert_eq!(tabs(&bands), &[All, Left, Right]);
+        bands[1].used = true;
+        assert_eq!(tabs(&bands), &[All, Left, Right, Mid, Side]);
+        bands[0].enabled = false;
+        assert_eq!(tabs(&bands), &[All, Mid, Side]);
+        bands[1].used = false;
+        assert_eq!(tabs(&bands), &[All]);
+    }
+
+    #[test]
+    fn focus_keeps_shared_nodes_and_sets_new_placement() {
+        use EqChannelView::*;
+        assert_eq!(All.placement(), EqPlacement::Stereo);
+        for view in [Left, Right, Mid, Side] {
+            assert!(view.includes(EqPlacement::Stereo));
+            assert!(All.includes(view.placement()));
+            for other in [Left, Right, Mid, Side] {
+                assert_eq!(view.includes(other.placement()), view == other);
+            }
+        }
+    }
+
     #[test]
     fn horizontal_shape_boundaries() {
         use EqShape::*;

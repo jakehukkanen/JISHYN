@@ -222,6 +222,7 @@ action = "assert_ui_node"
 selector = "text:±30 dB[0]"
 expect_visible = true
 
+# Drag on the second press. Right-click must find the band at its destination.
 [[steps]]
 action = "mouse_click"
 x = 800
@@ -234,9 +235,12 @@ ms = 55.0
 realtime_pacing = true
 
 [[steps]]
-action = "mouse_click"
-x = 800
-y = 350
+action = "mouse_drag"
+x1 = 800
+y1 = 350
+x2 = 895
+y2 = 295
+steps = 14
 button = "left"
 
 [[steps]]
@@ -251,8 +255,8 @@ expect_visible = true
 
 [[steps]]
 action = "mouse_click"
-x = 800
-y = 350
+x = 895
+y = 295
 button = "right"
 
 [[steps]]
@@ -305,6 +309,96 @@ expect_visible = true
 [[steps]]
 action = "assert_ui_lint_clean"
 fail_on_warnings = true
+
+# Mid placement exposes M/S focus. Delete the new focused band from the deck.
+[[steps]]
+action = "assert_ui_node"
+selector = "id:eq-delete"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 614
+y = 632
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 614
+y = 586
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:eq-channel-focus"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:ALL[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 893
+y = 188
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_click"
+x = 630
+y = 430
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 630
+y = 430
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:eq-delete"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ[0]"
+expect_visible = true
 
 # MODSEQ 1 in the workstation dock to band 1 frequency.
 [[steps]]

@@ -47,20 +47,7 @@ pub fn create(params: Arc<JEqParams>, meters: Arc<EqTelemetry>) -> Option<Box<dy
             theme,
             scale,
             true,
-            |cx| {
-                jishyn_ui::widgets::LedToggleSwitch::with_polarity(
-                    cx,
-                    JEqParams::lens(),
-                    |p| &p.enabled,
-                    "BYPASS",
-                    "BYPASS",
-                    true,
-                )
-                .width(Pixels(76.))
-                .height(Pixels(CONTROL_H))
-                .top(Stretch(1.))
-                .bottom(Stretch(1.));
-            },
+            |_| {},
             move |cx| header.header(cx),
             move |cx| panel.body(cx),
         );

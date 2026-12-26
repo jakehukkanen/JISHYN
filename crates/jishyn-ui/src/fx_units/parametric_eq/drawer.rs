@@ -65,14 +65,14 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
         .row_between(Pixels(SPACE_XS))
         .child_right(Pixels(FX_LANE_SCROLL_GUTTER));
     }
-    pub(super) fn choice<T: Sync + 'static>(
+    pub(super) fn choice<'a, T: Sync + 'static>(
         &self,
-        cx: &mut Context,
+        cx: &'a mut Context,
         width: Units,
         items: &'static [(&'static str, T)],
         get: impl Fn(&P) -> usize + Send + Sync + Copy + 'static,
         set: impl Fn(&P, usize) + Send + Sync + Copy + 'static,
-    ) {
+    ) -> Handle<'a, crate::controls::ScrollDropdown> {
         let p = self.params.clone();
         let change = move |cx: &mut EventContext, i| {
             set(&p, i);
@@ -115,7 +115,7 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
             },
         )
         .width(width)
-        .height(Pixels(CONTROL_H));
+        .height(Pixels(CONTROL_H))
     }
     pub(super) fn band_header(self: &Arc<Self>, cx: &mut Context, i: usize, wide: bool) {
         HStack::new(cx, |cx| {
@@ -233,9 +233,13 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                     .height(Pixels(CONTROL_H));
             }
             let panel = self.clone();
-            CrossButton::new(cx, move |cx| panel.remove(cx, i))
+            let delete = CrossButton::new(cx, move |cx| panel.remove(cx, i))
+                .class("eq-delete-btn")
                 .width(Pixels(CONTROL_H))
                 .height(Pixels(CONTROL_H));
+            if wide {
+                delete.name("eq-delete");
+            }
         })
         .height(Pixels(CONTROL_H))
         .width(if wide { Pixels(336.) } else { Stretch(1.) })
