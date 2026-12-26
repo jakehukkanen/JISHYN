@@ -1,0 +1,428 @@
+name = "j_meter_smoke"
+description = "Exercise the J-METER dashboard, settings and transparent audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-meter.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -24
+
+[[steps]]
+action = "step"
+ms = 550
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 940
+height = 600
+
+[[steps]]
+action = "screenshot"
+id = "idle"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "idle"
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:freeze"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "881080983"
+expected = 1
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:ext_overlay"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "992855090"
+expected = 1
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:freeze"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "881080983"
+expected = 0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:reset"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:spec_ch"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:L/R[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "139008873"
+expected = 1
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:spec_fft"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:8192[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "14310704"
+expected = 2
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:spec_smooth"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:1/6[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1507025586"
+expected = 3
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:spec_tilt"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:4.5 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "444051649"
+expected = 3
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:scope_ch"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:M/S[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1660133936"
+expected = 2
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:scope_trig"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Pitch[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1956365095"
+expected = 3
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:vec_mode"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Polar[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1862125422"
+expected = 1
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:loud_target"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:Custom[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "8267550"
+expected = 4
+tolerance = 0.01
+
+[[steps]]
+action = "ui_drag"
+from_selector = "id:spec_avg_ms"
+to_selector = "id:scope_trig"
+steps = 16
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:50 ms[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:scope_sync"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:scope_peak"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:spec_peak"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:loud_auto_rst"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:loud_reset"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "screenshot"
+id = "active"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "active"
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:standalone-settings-btn"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:UI SCALE[0]"
+expect_visible = true
+
+[[steps]]
+action = "screenshot"
+id = "settings"
+
+[[steps]]
+action = "assert_not_blank"
+screenshot_id = "settings"
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:standalone-settings-btn"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false

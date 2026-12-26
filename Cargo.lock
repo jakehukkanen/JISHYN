@@ -2289,6 +2289,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "j-meter"
+version = "0.4.1"
+dependencies = [
+ "jishyn-dsp",
+ "jishyn-ui",
+ "nih_plug",
+ "nih_plug_vizia",
+]
+
+[[package]]
 name = "j-ott"
 version = "0.4.1"
 dependencies = [

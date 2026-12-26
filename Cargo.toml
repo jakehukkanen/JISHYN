@@ -15,6 +15,7 @@ members = [
     "crates/plugins/j-freqshift",
     "crates/plugins/j-limiter",
     "crates/plugins/j-mbdist",
+    "crates/plugins/j-meter",
     "crates/plugins/j-ott",
     "crates/plugins/j-phaser",
     "crates/plugins/j-reverb",
