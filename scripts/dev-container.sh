@@ -27,6 +27,7 @@ PLUGINCHAMBER_TARGET_VOL="${PLUGINCHAMBER_TARGET_VOL:-pluginchamber-cargo-target
 PLUGINCHAMBER_BIN="${PLUGINCHAMBER_BIN:-}"
 
 SUMMARY=0
+SUMMARY_EXPLICIT=0
 
 usage() {
     cat >&2 <<'EOF'
@@ -79,36 +80,37 @@ resolve_image() {
     printf '%s\n' "$1"
 }
 
-run_jishyn_cmd() {
+run_jishyn_impl() {
+    local use_exec="$1"
+    shift
     local image
     image="$(resolve_image "${JISHYN_IMAGE_EXPLICIT}" "localhost/jishyn-dev:latest" "jishyn-dev:latest")"
     local env_flags=()
     if [[ -n "${JISHYN_CARGO_TARGET_DIR:-}" ]]; then
         env_flags=(-e "CARGO_TARGET_DIR=${JISHYN_CARGO_TARGET_DIR}")
     fi
-    "${ENGINE}" run --rm \
-        ${env_flags[@]+"${env_flags[@]}"} \
-        -v "${REPO_ROOT}:/workspace" \
-        -v "${JISHYN_TARGET_VOL}:/workspace/target" \
-        -v "${CARGO_REGISTRY_VOL}:/usr/local/cargo/registry" \
-        -v "${CARGO_GIT_VOL}:/usr/local/cargo/git" \
+    local args=(
+        "${ENGINE}" run --rm
+        ${env_flags[@]+"${env_flags[@]}"}
+        -v "${REPO_ROOT}:/workspace"
+        -v "${JISHYN_TARGET_VOL}:/workspace/target"
+        -v "${CARGO_REGISTRY_VOL}:/usr/local/cargo/registry"
+        -v "${CARGO_GIT_VOL}:/usr/local/cargo/git"
         "${image}" "$@"
+    )
+    if [[ "${use_exec}" == "1" ]]; then
+        exec "${args[@]}"
+    else
+        "${args[@]}"
+    fi
+}
+
+run_jishyn_cmd() {
+    run_jishyn_impl 0 "$@"
 }
 
 run_jishyn() {
-    local image
-    image="$(resolve_image "${JISHYN_IMAGE_EXPLICIT}" "localhost/jishyn-dev:latest" "jishyn-dev:latest")"
-    local env_flags=()
-    if [[ -n "${JISHYN_CARGO_TARGET_DIR:-}" ]]; then
-        env_flags=(-e "CARGO_TARGET_DIR=${JISHYN_CARGO_TARGET_DIR}")
-    fi
-    exec "${ENGINE}" run --rm \
-        ${env_flags[@]+"${env_flags[@]}"} \
-        -v "${REPO_ROOT}:/workspace" \
-        -v "${JISHYN_TARGET_VOL}:/workspace/target" \
-        -v "${CARGO_REGISTRY_VOL}:/usr/local/cargo/registry" \
-        -v "${CARGO_GIT_VOL}:/usr/local/cargo/git" \
-        "${image}" "$@"
+    run_jishyn_impl 1 "$@"
 }
 
 ensure_pluginchamber_dir() {
@@ -199,7 +201,10 @@ def extract_project_warnings(text_lines):
                 continue
             block = [ln]
             j = i + 1
-            while j < len(text_lines) and (text_lines[j].startswith(" ") or text_lines[j] == ""):
+            while j < len(text_lines) and (
+                text_lines[j].startswith(" ")
+                or re.match(r"^(?:\d+\s*\||\.\.\.)", text_lines[j])
+            ):
                 block.append(text_lines[j])
                 j += 1
             joined = "\n".join(block)
@@ -278,6 +283,7 @@ build_bundle_xtask_args() {
                 shift
                 ;;
             -*)
+                passthrough=1
                 extra+=("$1")
                 shift
                 ;;
@@ -319,10 +325,12 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --summary)
             SUMMARY=1
+            SUMMARY_EXPLICIT=1
             shift
             ;;
         --verbose)
             SUMMARY=0
+            SUMMARY_EXPLICIT=1
             shift
             ;;
         *)
@@ -406,8 +414,10 @@ case "${cmd}" in
         ;;
     verify-fast)
         # Combined single-command verification for agents (zero redirects, matches default.rules).
-        # Defaults to --summary unless --verbose is explicitly passed.
-        SUMMARY=1
+        # Defaults to --summary unless --summary/--verbose was explicitly passed.
+        if [[ "${SUMMARY_EXPLICIT}" == "0" ]]; then
+            SUMMARY=1
+        fi
         fmt_files=()
         vf_pkgs=()
         vf_scenarios=()
@@ -420,6 +430,15 @@ case "${cmd}" in
                 --fmt) vf_mode="fmt"; shift ;;
                 --pkgs|--pkg) vf_mode="pkgs"; shift ;;
                 --scenarios|--scenario) vf_mode="scenarios"; shift ;;
+                --all)
+                    if [[ "${vf_mode}" == "pkgs" ]]; then
+                        vf_pkgs+=(--all)
+                        shift
+                    else
+                        echo "Unknown verify-fast flag: $1" >&2
+                        usage
+                    fi
+                    ;;
                 --jobs|-j)
                     [[ $# -ge 2 ]] || usage
                     vf_jobs="$2"
@@ -449,6 +468,11 @@ case "${cmd}" in
             esac
         done
 
+        if [[ -n "${vf_jobs}" && ! "${vf_jobs}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Error: --jobs must be a positive integer (got '${vf_jobs}')" >&2
+            exit 2
+        fi
+
         # Run rustfmt + check + optional bundle-inspect in ONE jishyn-dev container boot.
         pkg_bundle_args=()
         if [[ ${#vf_pkgs[@]} -gt 0 ]]; then
@@ -456,7 +480,7 @@ case "${cmd}" in
             pkg_bundle_args=("${XTASK_ARGS[@]}")
         fi
 
-        # Pass arrays safely via NUL-delimited counts: <summary_py> <summary_flag> <n_fmt> <fmt...> <n_bundle> <bundle...>
+        # Pass arrays safely via positional length-prefixed argument slices: <summary_py> <summary_flag> <n_fmt> <fmt...> <n_bundle> <bundle...>
         run_jishyn_cmd bash -c '
             set -euo pipefail
             summary_py="$1"; shift

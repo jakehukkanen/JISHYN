@@ -40,12 +40,21 @@ while [[ $# -gt 0 ]]; do
                 shift
             done
             ;;
+        -*)
+            echo "Error: unknown option: $1" >&2
+            exit 2
+            ;;
         *)
             SCENARIOS+=("$1")
             shift
             ;;
     esac
 done
+
+if [[ -n "${JOBS}" && ! "${JOBS}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --jobs / PLUGINCHAMBER_JOBS must be a positive integer (got '${JOBS}')" >&2
+    exit 2
+fi
 
 if [[ ${#SCENARIOS[@]} -eq 0 ]]; then
     SCENARIOS=(
@@ -89,6 +98,15 @@ if [[ ${#SCENARIOS[@]} -eq 0 ]]; then
     )
 fi
 
+cd "${REPO_ROOT}"
+
+for scen in "${SCENARIOS[@]}"; do
+    if [[ ! -f "${scen}" ]]; then
+        echo "Error: scenario file not found: ${scen}" >&2
+        exit 1
+    fi
+done
+
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "${TMP_ROOT}"' EXIT
 
@@ -124,8 +142,6 @@ with wave.open(sys.argv[2], "wb") as wf:
     wf.writeframes(struct.pack(f"<{len(ir_frames)}h", *ir_frames))
 PY
 
-cd "${REPO_ROOT}"
-
 exec python3 - "${TMP_ROOT}" "${WT_DIR}" "${IR_DIR}" "${PLUGINCHAMBER_BIN}" "${BUNDLE_DIR}" "${SUMMARY}" "${JOBS}" "${SCENARIOS[@]}" <<'PY'
 import json
 import os
@@ -137,6 +153,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 tmp_root = Path(sys.argv[1])
@@ -383,8 +400,26 @@ def start_xvfb(display_num: int) -> subprocess.Popen:
         if proc.poll() is not None:
             raise RuntimeError(f"Xvfb :{display_num} exited early with code {proc.returncode}")
         time.sleep(0.1)
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=2)
+    for stale in (f"/tmp/.X{display_num}-lock", f"/tmp/.X11-unix/X{display_num}"):
+        try:
+            os.unlink(stale)
+        except FileNotFoundError:
+            pass
     raise RuntimeError(f"Timed out waiting for Xvfb socket {sock}")
 
+
+missing = [s for s in scenarios if not Path(s).is_file()]
+if missing:
+    print(f"Error: scenario file(s) not found: {', '.join(missing)}", file=sys.stderr)
+    shutil.rmtree(tmp_root, ignore_errors=True)
+    sys.exit(1)
 
 # Build job list and sort longest-first (LPT) so slow scenarios start immediately.
 raw_jobs = [(fmt, scen) for fmt in ("clap", "vst3") for scen in scenarios]
@@ -409,9 +444,14 @@ if lp_threads is None and workers > 1:
     lp_threads = os.environ.get("PLUGINCHAMBER_LP_THREADS", str(max(2, cpu_count // workers)))
 
 xvfb_procs: list[tuple[int, subprocess.Popen]] = []
+cleaned_up = False
 
 
-def cleanup_xvfbs() -> None:
+def cleanup() -> None:
+    global cleaned_up
+    if cleaned_up:
+        return
+    cleaned_up = True
     for dnum, proc in xvfb_procs:
         if proc.poll() is None:
             proc.terminate()
@@ -425,10 +465,10 @@ def cleanup_xvfbs() -> None:
                 os.unlink(stale)
             except FileNotFoundError:
                 pass
+    shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 def handle_sig(signum, _frame):
-    cleanup_xvfbs()
     sys.exit(128 + signum)
 
 
@@ -436,6 +476,7 @@ signal.signal(signal.SIGTERM, handle_sig)
 signal.signal(signal.SIGINT, handle_sig)
 
 t_start = time.monotonic()
+results = []
 try:
     if workers == 1:
         displays = [os.environ.get("DISPLAY", "")]
@@ -457,7 +498,6 @@ try:
     for idx, (fmt, scen) in enumerate(raw_jobs):
         job_q.put((idx, fmt, scen))
 
-    results = []
     print_lock = threading.Lock()
 
     def worker_loop(display: str) -> None:
@@ -468,6 +508,14 @@ try:
                 return
             try:
                 res = run_job(idx, fmt, scen, display, lp_threads)
+            except Exception:
+                res = {
+                    "fmt": fmt,
+                    "scen": scen,
+                    "rc": 1,
+                    "elapsed": 0.0,
+                    "output": traceback.format_exc(),
+                }
             finally:
                 job_q.task_done()
             with print_lock:
@@ -490,9 +538,16 @@ try:
     for t in threads:
         t.join()
 finally:
-    cleanup_xvfbs()
+    cleanup()
 
 total_elapsed = time.monotonic() - t_start
+if len(results) != len(raw_jobs):
+    print(
+        f"[scenarios] FAIL: incomplete run ({len(results)}/{len(raw_jobs)} jobs reported) in {total_elapsed:.1f}s",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
 failures = [r for r in results if r["rc"] != 0]
 passed = len(results) - len(failures)
 
