@@ -36,7 +36,7 @@ pub fn create(params: Arc<JEqParams>, meters: Arc<EqTelemetry>) -> Option<Box<dy
     create_standalone_fx_editor(params.editor_state.clone(), move |cx, gui, theme, scale| {
         let panel = ParametricEqPanel::new(cx, params.clone(), gui, meters.clone());
         let header = panel.clone();
-        standalone_shell::build_workstation_shell(
+        build_expanded_standalone_shell(
             cx,
             ExpandedStandaloneHeaderSpec {
                 header_title: "J-EQ",
@@ -47,7 +47,6 @@ pub fn create(params: Arc<JEqParams>, meters: Arc<EqTelemetry>) -> Option<Box<dy
             theme,
             scale,
             true,
-            |_| {},
             move |cx| header.header(cx),
             move |cx| panel.body(cx),
         );

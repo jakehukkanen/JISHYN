@@ -272,9 +272,7 @@ impl ThemePalette {
     /// in `theme.css` in a single pass so custom and built-in themes apply cleanly
     /// without double-replacement.
     pub fn render_css(&self) -> String {
-        let mut css = Self::render_css_from(BASE_THEME_CSS, self);
-        css.push_str(&format!(".eq-delete-btn {{ color: {}; }}", self.mod_midi));
-        css
+        Self::render_css_from(BASE_THEME_CSS, self)
     }
 
     pub fn render_css_from(base: &str, pal: &Self) -> String {

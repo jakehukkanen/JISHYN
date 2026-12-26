@@ -39,7 +39,26 @@ impl Plot {
             y.max(self.bounds.y + pad).min(self.bounds.bottom() - pad),
         )
     }
+    fn hit(&self, params: &EqProcessParams, focus: EqChannelView, x: f32, y: f32) -> Option<usize> {
+        node_draw_order(params, focus).rev().find(|&i| {
+            let (u, v) = self.node(params.bands[i]);
+            (u - x).hypot(v - y) < 12. * self.d
+        })
+    }
 }
+
+fn node_draw_order(
+    params: &EqProcessParams,
+    focus: EqChannelView,
+) -> impl DoubleEndedIterator<Item = usize> + '_ {
+    [false, true].into_iter().flat_map(move |focused| {
+        (0..EQ_MAX_BANDS).filter(move |&i| {
+            let band = params.bands[i];
+            band.used && focus.includes(band.placement) == focused
+        })
+    })
+}
+
 struct Drag {
     values: [f32; 3],
     has_gain: bool,
@@ -193,11 +212,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             }
             let hit = || {
                 let snapshot = self.panel.params.snapshot();
-                (0..EQ_MAX_BANDS).rev().find(|&i| {
-                    let band = snapshot.bands[i];
-                    let (u, v) = plot.node(band);
-                    band.used && (u - x).hypot(v - y) < 12. * plot.d
-                })
+                plot.hit(&snapshot, EqState::focus.get(cx), x, y)
             };
             let fine = if cx.modifiers().shift() { 0.2 } else { 1. };
             match e {
@@ -441,13 +456,8 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             }
         }
         c.restore();
-        let mut nodes: [usize; EQ_MAX_BANDS] = std::array::from_fn(|i| i);
-        nodes.sort_by_key(|&i| focus.includes(params.bands[i].placement));
-        for i in nodes {
+        for i in node_draw_order(&params, focus) {
             let band = params.bands[i];
-            if !band.used {
-                continue;
-            }
             let (x, y) = plot.node(band);
             let mut dot = vg::Path::new();
             dot.circle(
@@ -484,6 +494,31 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hit_prefers_topmost_focused_node_then_falls_back_to_dimmed_nodes() {
+        let plot = Plot {
+            bounds: BoundingBox {
+                x: 0.,
+                y: 0.,
+                w: 800.,
+                h: 400.,
+            },
+            range: 30.,
+            d: 1.,
+        };
+        let mut params = EqProcessParams::default();
+        params.bands[0] = plot.new_band(400., 200., EqChannelView::Left);
+        params.bands[1] = params.bands[0];
+        params.bands[2] = plot.new_band(400., 200., EqChannelView::Right);
+
+        assert_eq!(plot.hit(&params, EqChannelView::Left, 400., 200.), Some(1));
+        assert_eq!(plot.hit(&params, EqChannelView::All, 400., 200.), Some(2));
+        params.bands[0].used = false;
+        params.bands[1].freq_hz = 100.;
+        assert_eq!(plot.hit(&params, EqChannelView::Left, 400., 200.), Some(2));
+    }
+
     #[test]
     fn new_band_starts_at_pointer_with_focused_placement() {
         let plot = Plot {

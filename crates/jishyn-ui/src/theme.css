@@ -740,6 +740,7 @@ led-toggle:checked:hover .switch-label {
 }
 
 .eq-delete-btn {
+  color: #ff6b6b;
   opacity: 1;
 }
 
