@@ -550,7 +550,7 @@ impl Display {
                     for (j, chunk) in s.points[c].chunks(32).enumerate() {
                         let mut path = vg::Path::new();
                         for &[l, rgt] in chunk {
-                            let (mut side, mut mid) = ((l - rgt) * 0.5, (l + rgt) * 0.5);
+                            let (mut side, mut mid) = ((rgt - l) * 0.5, (l + rgt) * 0.5);
                             if params.vec_mode.value() == VectorscopeModeParam::Polar {
                                 let mag = side.hypot(mid);
                                 let angle = side.atan2(mid) * 2.;
