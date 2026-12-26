@@ -14,7 +14,7 @@ Run a sequential, multi-agent ship loop across one or more specced JISHYN GitHub
 
 ## Defaults & Overrides
 
-- **Implementer:** `codex exec --approve-for-me -m gpt-6.3-astra -c model_reasoning_effort=medium`
+- **Implementer:** `codex exec --approve-for-me -m gpt-6.3-astra --effort medium`
 - **Reviewer:** `agy --model gemini-4-neon-medium --effort medium --mode auto --sandbox`
 - **Never** pass `--dangerously-skip-permissions` (`agy`) or `--dangerously-bypass-approvals-and-sandbox` (`codex`).
 - Override models, reasoning effort, merge behavior (`--no-merge`), or release tag (`--tag vX.Y.Z` / `--next-patch`) only when requested by the user.
@@ -32,28 +32,35 @@ Run a sequential, multi-agent ship loop across one or more specced JISHYN GitHub
 
 Complete Steps A–D for each issue before starting the next. Put intermediate logs/metadata in `<artifact-dir>/scratch/`.
 
-### Step A — Implement with Codex (Astra Medium)
+### Step A — Implement with Codex (Astra Medium) + Coordinator Full Gate
 
-Run in the background (large `NotificationTimeoutSeconds`, e.g. `1200`–`1500`; do not poll):
+To avoid burning Codex quota on 7-minute full-suite polling, Codex runs only fast/targeted checks and commits locally on the feature branch; **the coordinator** runs the full 72+ scenario regression gate (`bundle --all`, `bundle-inspect --all`, `chamber-scenarios`), pushes, and opens the PR.
+
+1. Run Codex in the background (large `NotificationTimeoutSeconds`, e.g. `1200`–`1500`; do not poll):
 
 ```bash
 codex exec \
   --approve-for-me \
   -m gpt-6.3-astra \
-  -c model_reasoning_effort=medium \
+  --effort medium \
   -o <scratch>/issue_<id>_out.md \
   - <<'PROMPT'
-Implement GitHub issue #<id> end-to-end following AGENTS.md, .agents/rules/git-workflow.md, .agents/rules/vizia-ui.md, .agents/rules/dsp-rt.md, .agents/skills/implement-issue/SKILL.md, and .agents/skills/pluginchamber/SKILL.md.
+Implement GitHub issue #<id> on a feature branch off `main` following AGENTS.md, .agents/rules/git-workflow.md, .agents/rules/vizia-ui.md, .agents/rules/dsp-rt.md, and .agents/skills/pluginchamber/SKILL.md.
 - Fetch issue #<id> (including comments) using the trusted-author `gh issue view` `--jq` allowlist in `.agents/rules/git-workflow.md`.
-- Keep any pre-existing unstaged files (<list>) completely untouched and unstaged (stage files explicitly by path).
+- Keep any pre-existing unstaged files (<list>) completely untouched and unstaged (stage files explicitly by path; never `git add -A`).
 - Never include third-party synth/plugin brand names anywhere in code, comments, commits, or PR descriptions.
-- Branch off `main`, implement all spec requirements + unit tests + `scenarios/*.toml` (registered in `scenarios/run_all.sh`), and pass the full containerized Linux gate (`rustfmt --edition 2024 --check --config skip_children=true <touched-rs>`, `./scripts/dev-container.sh check`, `bundle --all`, `bundle-inspect --all && chamber-scenarios`).
-- Commit, push, and open a PR (`gh pr create`) linking `Closes #<id>` with verification & `pluginchamber` evidence in the PR body.
-- End with `PR_NUMBER=<N>`, `PR_URL=<url>`, `BRANCH=<branch>`, `COMMIT_SHA=<sha>`.
+- Keep `#[cfg(test)] mod tests` at the bottom of every file (`clippy::items_after_test_module`), and always use `canvas.intersect_scissor(...)` (never bare `canvas.scissor(...)`) in `femtovg` drawing code.
+- Implement all spec requirements + unit tests + targeted `scenarios/*.toml` (registered in `scenarios/run_all.sh`).
+- Run only fast/targeted verification inside Codex: `rustfmt --edition 2024 --check --config skip_children=true <touched-rs>`, `./scripts/dev-container.sh check`, and targeted `bundle-inspect` + `chamber-run` for the new/affected plugin scenario(s) only. Do NOT run `bundle --all` or the full `chamber-scenarios` suite (the coordinator runs those after you finish).
+- Commit cleanly on the feature branch (do not push or open the PR yet).
+- End with `BRANCH=<branch>`, `COMMIT_SHA=<sha>`, and a concise summary of changes + targeted verification results.
 PROMPT
 ```
 
-Capture Astra's `session id: <uuid>` from the header so follow-up fixes resume the exact same context.
+2. **Coordinator Full Verification Gate & PR Creation:**
+   - Run `./scripts/dev-container.sh bundle --all && ./scripts/dev-container.sh bundle-inspect --all && ./scripts/dev-container.sh chamber-scenarios` from the coordinator shell (zero Codex tokens spent polling).
+   - If any full-suite check or scenario fails, launch a **fresh** Codex fix call with the exact failing log/scenario, then re-verify.
+   - Once green, push `origin <branch>` and open the PR (`gh pr create`) linking `Closes #<id>` with full Linux + `pluginchamber` evidence in the PR body.
 
 ### Step B — Adversarial Review with Gemini Neon (Medium, Read-Only Sandbox)
 
@@ -69,16 +76,17 @@ Capture Astra's `session id: <uuid>` from the header so follow-up fixes resume t
 ### Step C — Fix & Re-Review Loop (Max 3 Rounds)
 
 - If Neon Medium returns **`VERDICT: CHANGES_REQUESTED`** (any Blocking **or** Maintainability finding):
-  1. Resume Astra's session (`codex exec --approve-for-me -m gpt-6.3-astra -c model_reasoning_effort=medium resume <session_id> -`) with every finding verbatim.
-  2. Require Astra to fix all valid findings (or justify any declined false positive), re-run the full Linux container + `pluginchamber` gate, commit & push, keep pre-existing unstaged files untouched, and reply on PR `#<N>` via `gh pr comment <N>` with the fix summary + new commit SHA.
-  3. Refresh `<scratch>/pr_<N>_meta_r<k+1>.json` and re-run Step B.
+  1. Launch a **fresh** Codex session (`codex exec --approve-for-me -m gpt-6.3-astra --effort medium -`) on the checked-out PR branch with every finding verbatim (`file:line` + minimal fix) — **do not** use `codex exec resume` on large (>80k-token) sessions, which re-bills the full prior history every turn.
+  2. Require Codex to fix all valid findings (or justify any declined false positive), keep pre-existing unstaged files untouched, run only `rustfmt` + `./scripts/dev-container.sh check` + targeted scenario check, and commit cleanly on `<branch>`.
+  3. The **coordinator** runs the full Linux container + `pluginchamber` gate (`bundle --all`, `bundle-inspect --all`, `chamber-scenarios`), pushes `origin <branch>`, and replies on PR `#<N>` via `gh pr comment <N>` with the fix summary, verification evidence, and new commit SHA.
+  4. Refresh `<scratch>/pr_<N>_meta_r<k+1>.json` and re-run Step B.
 - Stop only when Neon Medium returns **`VERDICT: LGTM`** (zero Blocking and zero Maintainability issues). If round 3 still requests changes, pause and escalate to the user.
 
 ### Step D — CI Gate & Regular Merge (When Authorized)
 
 1. Check `gh pr checks <N>`:
    - If checks are pending, wait using the `schedule` tool (`90`–`180 s`, up to 5 waits; never shell `sleep`).
-   - If any check fails, inspect failed logs, resume Astra to fix, re-review with Neon Medium, and re-verify CI.
+   - If any check fails, inspect failed logs, run a **fresh** Codex fix session with the exact failure log, re-run the coordinator gate, re-review with Neon Medium, and re-verify CI.
 2. Once CI is green and Neon Medium returned `VERDICT: LGTM`:
    ```bash
    gh pr merge <N> --merge --delete-branch
