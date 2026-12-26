@@ -122,6 +122,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 
 /// Lazy single 30-slot serial FX Bus (`Bus A`, `Bus B`, or `Bus C`).
 struct FxBusState {
+    sample_rate: f32,
     eq: Box<[crate::EqSlotConfig; NUM_FX_SLOTS]>,
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
@@ -138,6 +139,7 @@ impl FxBusState {
             .into_boxed_slice();
         Self {
             bus_idx,
+            sample_rate: sr,
             eq: Box::new([Default::default(); NUM_FX_SLOTS]),
             stages,
             last_stack_count: [0; NUM_FX_SLOTS],
@@ -147,6 +149,7 @@ impl FxBusState {
 
     fn set_sample_rate(&mut self, sample_rate: f32) {
         let sr = sample_rate.max(1_000.0);
+        self.sample_rate = sr;
         for accum in &mut self.scope_accum {
             accum.set_sample_rate(sr);
         }
@@ -371,6 +374,15 @@ impl FxBusState {
 
         let post_peak = l.abs().max(r.abs());
         if let Some(tel) = telemetry {
+            // The slot owns bypass and stack depth. Individual stages only see their own delay.
+            if slot.fx_type == FxType::ParametricEq {
+                tel.eq_telemetry(self.bus_idx, slot_idx)
+                    .reported_latency
+                    .store(
+                        slot.latency_samples(self.sample_rate),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+            }
             self.scope_accum[slot_idx].push_peaks_with_bands(
                 pre_peak,
                 post_peak,
@@ -1197,4 +1209,48 @@ fn parametric_eq_modulates_all_controls_and_aligns_linear_phase() {
     assert_eq!(rack.total_latency_samples(48000.), 4096);
     rack.buses[0].slots[0].enabled = false;
     assert_eq!(rack.total_latency_samples(48000.), 0);
+}
+
+#[test]
+fn eq_telemetry_tracks_stack_and_bypass() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut rack = FxRackParams::default();
+    let mut state = FxRackState::new(48000.);
+    let meters = ModUiTelemetry::new();
+    let mut bank = crate::FxEqBank::default();
+    bank.set(
+        0,
+        0,
+        crate::EqSlotConfig {
+            phase_mode: crate::EqPhaseMode::LinearPhase,
+            ..Default::default()
+        },
+    );
+    rack.buses[0].slots[0].fx_type = FxType::ParametricEq;
+    state.load_eq_bank(&bank, rack.buses.each_mut());
+    for (stack, enabled, expected) in [
+        (1, true, 2048),
+        (2, true, 4096),
+        (4, true, 8192),
+        (4, false, 0),
+        (3, true, 6144),
+    ] {
+        rack.buses[0].slots[0].stack = stack;
+        rack.buses[0].slots[0].enabled = enabled;
+        state.prepare_for_params(&rack);
+        state.process_buses_sample(
+            (0., 0.),
+            (0., 0.),
+            (0., 0.),
+            &rack,
+            &[0.; NUM_MOD_DESTS],
+            120.,
+            Some(&meters),
+        );
+        assert_eq!(state.latency_samples(&rack), expected);
+        assert_eq!(
+            meters.eq_telemetry(0, 0).reported_latency.load(Relaxed),
+            expected
+        );
+    }
 }

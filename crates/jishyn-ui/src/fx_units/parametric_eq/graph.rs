@@ -1,0 +1,439 @@
+//! Interactive response graph and spectrum rendering.
+use super::*;
+
+struct Plot {
+    bounds: BoundingBox,
+    range: f32,
+    d: f32,
+}
+impl Plot {
+    fn x(&self, hz: f32) -> f32 {
+        self.bounds.x + self.bounds.w * (hz / 20.).log(1000.).clamp(0., 1.)
+    }
+    fn y(&self, db: f32) -> f32 {
+        self.bounds.y + self.bounds.h * (0.5 - 0.5 * (db / self.range).clamp(-1., 1.))
+    }
+    fn node(&self, b: EqBandParams) -> (f32, f32) {
+        let pad = 10. * self.d;
+        let x = self.x(b.freq_hz);
+        let y = self.y(if b.shape.has_gain() { b.gain_db } else { 0. });
+        (
+            x.max(self.bounds.x + pad).min(self.bounds.right() - pad),
+            y.max(self.bounds.y + pad).min(self.bounds.bottom() - pad),
+        )
+    }
+}
+struct Drag {
+    values: [f32; 3],
+    index: usize,
+    x: f32,
+    y: f32,
+}
+// The analyzer repaints continuously. Only resample the response when a band changes.
+#[derive(Default)]
+struct Curve {
+    key: Option<(EqProcessParams, f32, EqPlacement)>,
+    points: Vec<(f32, f32)>,
+}
+impl Curve {
+    fn points(&mut self, params: &EqProcessParams, sr: f32, ch: EqPlacement) -> &[(f32, f32)] {
+        let key = (*params, sr, ch);
+        if self.key != Some(key) {
+            let response = EqResponse::new(params, sr, ch);
+            self.points.clear();
+            self.points.extend((0..=768).map(|i| {
+                let hz = 20. * 1000f32.powf(i as f32 / 768.);
+                (hz, response.db(hz))
+            }));
+            self.key = Some(key);
+        }
+        &self.points
+    }
+}
+pub(super) struct Graph<P> {
+    pub(super) compact: Option<(usize, usize)>,
+    curves: RefCell<[Curve; 3]>,
+    panel: Arc<ParametricEqPanel<P>>,
+    font: Cell<Option<vg::FontId>>,
+    hover: Option<usize>,
+    drag: Option<Drag>,
+    bins: RefCell<[[f32; EQ_SPECTRUM_BINS]; 3]>,
+}
+impl<P: ParametricEqUnitParams> Graph<P> {
+    pub(super) fn new(panel: Arc<ParametricEqPanel<P>>) -> Self {
+        Self {
+            compact: None,
+            panel,
+            font: Cell::default(),
+            curves: Default::default(),
+            hover: None,
+            drag: None,
+            bins: RefCell::new([[-120.; EQ_SPECTRUM_BINS]; 3]),
+        }
+    }
+    fn plot(&self, bounds: BoundingBox, d: f32) -> Plot {
+        Plot {
+            bounds,
+            d,
+            range: EQ_RANGE_ITEMS[self.panel.params.display().1].1.db(),
+        }
+    }
+    fn cancel(&mut self, cx: &mut EventContext) {
+        if let Some(drag) = self.drag.take() {
+            let setter = ParamSetter::new(self.panel.gui.as_ref());
+            for param in self
+                .panel
+                .params
+                .band(drag.index)
+                .into_iter()
+                .flat_map(|b| b.values)
+            {
+                setter.end_set_parameter(param)
+            }
+            cx.release();
+            cx.unlock_cursor_icon();
+            cx.set_active(false);
+        }
+    }
+    fn text(&self, c: &mut Canvas, x: f32, y: f32, s: &str, size: f32, color: &str) {
+        if self.compact.is_some() {
+            return;
+        }
+        if let Some(id) = ensure_canvas_bold_font(c, &self.font) {
+            let mut paint = vg::Paint::color(vg_color(color, 255));
+            paint.set_font(&[id]);
+            paint.set_font_size(size);
+            paint.set_text_align(vg::Align::Center);
+            paint.set_text_baseline(vg::Baseline::Middle);
+            let _ = c.fill_text(x, y, s, &paint);
+        }
+    }
+}
+fn stroke(c: &mut Canvas, path: &vg::Path, color: &str, alpha: u8, width: f32) {
+    let mut paint = vg::Paint::color(vg_color(color, alpha));
+    paint.set_line_width(width);
+    c.stroke_path(path, &paint)
+}
+impl<P: ParametricEqUnitParams> View for Graph<P> {
+    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
+        event.map(|e, meta| {
+            let plot = self.plot(cx.bounds(), cx.scale_factor());
+            let b = plot.bounds;
+            let (x, y) = (cx.mouse().cursorx, cx.mouse().cursory);
+            let inside = pointer_inside_control(cx);
+            if let Some((bus, slot)) = self.compact {
+                if matches!(e, WindowEvent::MouseDoubleClick(MouseButton::Left)) && inside {
+                    cx.emit(crate::fx_rack::FxRackEvent::OpenFxPopout(bus, slot));
+                    meta.consume();
+                }
+                return;
+            }
+            let hit = || {
+                let snapshot = self.panel.params.snapshot();
+                (0..EQ_MAX_BANDS).rev().find(|&i| {
+                    let band = snapshot.bands[i];
+                    let (u, v) = plot.node(band);
+                    band.used && (u - x).hypot(v - y) < 12. * plot.d
+                })
+            };
+            let fine = if cx.modifiers().shift() { 0.2 } else { 1. };
+            match e {
+                WindowEvent::MouseDoubleClick(MouseButton::Left) if inside => {
+                    let node = hit();
+                    self.cancel(cx);
+                    if let Some(i) = node {
+                        self.panel.edit_band(cx, i, |b| b.enabled = !b.enabled);
+                        cx.emit(Action::Select(Some(i)))
+                    } else {
+                        self.panel.add(
+                            cx,
+                            20. * 1000f32.powf((x - b.x) / b.w),
+                            plot.range * (1. - 2. * (y - b.y) / b.h),
+                        )
+                    }
+                    cx.focus();
+                }
+                WindowEvent::MouseDown(MouseButton::Right) if inside => {
+                    if let Some(i) = hit() {
+                        let mx = ((x - b.x) / plot.d).min(b.w / plot.d - 360.);
+                        let my = ((y - b.y) / plot.d).min(b.h / plot.d - 64.);
+                        cx.emit(Action::Menu(i, mx as i32, my as i32))
+                    }
+                }
+                WindowEvent::MouseDown(MouseButton::Left) if inside => {
+                    let node = hit();
+                    cx.emit(Action::Select(node));
+                    cx.focus();
+                    if let Some(index) = node {
+                        let setter = ParamSetter::new(self.panel.gui.as_ref());
+                        for param in self
+                            .panel
+                            .params
+                            .band(index)
+                            .into_iter()
+                            .flat_map(|b| b.values)
+                        {
+                            setter.begin_set_parameter(param)
+                        }
+                        self.drag = Some(Drag {
+                            index,
+                            x,
+                            y,
+                            values: {
+                                let b = self.panel.params.band_state(index);
+                                [b.normalized(0), b.gain_db, b.normalized(2)]
+                            },
+                        });
+                        capture_parameter_drag(cx, Self::cancel);
+                    }
+                }
+                WindowEvent::MouseMove(..) => {
+                    self.hover = hit();
+                    if let Some(drag) = &mut self.drag {
+                        let mut band = self.panel.params.band_state(drag.index);
+                        let controls = self.panel.params.band(drag.index);
+                        let setter = ParamSetter::new(self.panel.gui.as_ref());
+                        let dx = (x - drag.x) * fine / b.w;
+                        let dy = (drag.y - y) * fine / b.h;
+                        drag.x = x;
+                        drag.y = y;
+
+                        let alt = cx.modifiers().contains(Modifiers::ALT);
+                        let [f, g, resonance] = &mut drag.values;
+                        if !alt {
+                            *f = (*f + dx * eq_freq_norm(10000.)).clamp(0., 1.);
+                            if let Some(p) = &controls {
+                                setter.set_parameter(p.values[0], *f)
+                            } else {
+                                band.set_normalized(0, *f)
+                            }
+                        }
+                        if alt || !band.shape.has_gain() {
+                            *resonance = (*resonance + dy).clamp(0., 1.);
+                            if let Some(p) = &controls {
+                                setter.set_parameter(p.values[2], *resonance)
+                            } else {
+                                band.set_normalized(2, *resonance)
+                            }
+                        } else {
+                            *g = (*g + dy * 2. * plot.range).clamp(EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
+                            if let Some(p) = &controls {
+                                setter.set_parameter(p.values[1], *g)
+                            } else {
+                                band.gain_db = *g
+                            }
+                        }
+                        if controls.is_none() {
+                            self.panel.params.write_band(drag.index, band)
+                        }
+                        cx.emit(UiKitEvent::ModValChanged);
+                    }
+                }
+                WindowEvent::MouseOut => self.hover = None,
+                WindowEvent::MouseUp(MouseButton::Left) => self.cancel(cx),
+                WindowEvent::MouseScroll(_, dy) if inside => {
+                    let Some(i) = hit() else { return };
+                    self.panel.edit_band(cx, i, |b| {
+                        b.set_normalized(2, b.normalized(2) + dy * 0.025 * fine)
+                    });
+                }
+                WindowEvent::KeyDown(Code::Delete | Code::Backspace, _) => {
+                    if let Some(i) = EqState::selected.get(cx) {
+                        self.cancel(cx);
+                        self.panel.remove(cx, i)
+                    }
+                }
+                _ => return,
+            }
+            cx.needs_redraw();
+            meta.consume()
+        });
+    }
+    fn draw(&self, cx: &mut DrawContext, c: &mut Canvas) {
+        let p = theme::current_palette(cx);
+        let b = cx.bounds();
+        let d = cx.scale_factor();
+        if b.w < 40. * d || b.h < 40. * d {
+            return;
+        }
+        let plot = self.plot(b, d);
+        let params = self.panel.params.snapshot();
+        let frame = crate::scopes::ScopeFrame::begin(c, b, d, 0., 0., params.enabled, &p);
+        let state = cx.data::<EqState>().unwrap();
+        let selected = self
+            .drag
+            .as_ref()
+            .map(|s| s.index)
+            .or(self.hover)
+            .or(state.selected)
+            .filter(|&i| self.compact.is_none() && params.bands[i].used);
+        let t = self.panel.meters.meters();
+        let sr = f32::from_bits(t.sample_rate.load(Relaxed));
+        let mut grid = vg::Path::new();
+        for decade in [10., 100., 1000., 10000.] {
+            for j in 1..10 {
+                let hz = decade * j as f32;
+                if !(20. ..=20000.).contains(&hz) {
+                    continue;
+                }
+                let x = plot.x(hz);
+                grid.move_to(x, b.y);
+                grid.line_to(x, b.bottom());
+                if [1, 2, 5].contains(&j) && hz > 20. && hz < 20000. {
+                    let label = if hz >= 1000. {
+                        format!("{}k", hz / 1000.)
+                    } else {
+                        hz.to_string()
+                    };
+                    self.text(c, x, b.bottom() - 12. * d, &label, 10. * d, &p.text_muted)
+                }
+            }
+        }
+        for step in -2..=2 {
+            let db = step as f32 * plot.range / 3.;
+            let y = plot.y(db);
+            grid.move_to(b.x, y);
+            grid.line_to(b.right(), y);
+            self.text(
+                c,
+                b.x + 18. * d,
+                y - 9. * d,
+                &format!("{db:+.0}"),
+                10. * d,
+                &p.text_muted,
+            )
+        }
+        stroke(c, &grid, &p.text_dim, 60, d);
+        let mut bins = self.bins.borrow_mut();
+        let tilt = EQ_TILT_ITEMS[self.panel.params.display().0].1.db();
+        for (i, color) in [&p.mod_seq, &p.mod_midi, &p.accent_gold]
+            .into_iter()
+            .enumerate()
+        {
+            let mut path = vg::Path::new();
+            for k in 0..EQ_SPECTRUM_BINS {
+                if !state.traces[3] {
+                    bins[i][k] = match i {
+                        0 => f32::from_bits(t.pre_bins[k].load(Relaxed)),
+                        1 => f32::from_bits(t.post_bins[k].load(Relaxed)),
+                        _ if state.traces[2] => bins[2][k].max(bins[1][k]),
+                        _ => -120.,
+                    };
+                }
+                let hz = eq_bin_hz(k);
+                let db = bins[i][k] + tilt * (hz / 1000.).log2();
+                let y = b.y + b.h * (-db / 96.).clamp(0., 1.);
+                if k == 0 {
+                    path.move_to(b.x, y)
+                } else {
+                    path.line_to(plot.x(hz), y)
+                }
+            }
+            if state.traces[i] {
+                stroke(c, &path, color, 160, d);
+                if i < 2 {
+                    path.line_to(b.right(), b.bottom());
+                    path.line_to(b.x, b.bottom());
+                    path.close();
+                    c.fill_path(&path, &vg::Paint::color(vg_color(color, 34)))
+                }
+            }
+        }
+        use EqPlacement::*;
+        let ms = params
+            .bands
+            .iter()
+            .any(|b| b.used && matches!(b.placement, Mid | Side));
+        let mut curves = self.curves.borrow_mut();
+        let channels = if ms { [Mid, Side] } else { [Left, Right] };
+        if let Some(i) = selected {
+            let band = params.bands[i];
+            let mut single = EqProcessParams {
+                scale: params.scale,
+                phase_mode: params.phase_mode,
+                ..Default::default()
+            };
+            single.bands[0] = band;
+            let mut fill = vg::Path::new();
+            fill.move_to(b.x, plot.y(0.));
+            for &(hz, db) in curves[2].points(&single, sr, band.placement) {
+                fill.line_to(plot.x(hz), plot.y(db))
+            }
+            fill.line_to(b.right(), plot.y(0.));
+            fill.close();
+            c.fill_path(&fill, &vg::Paint::color(vg_color(&p.accent_primary, 48)));
+            self.text(
+                c,
+                b.x + b.w * 0.5,
+                b.y + 18. * d,
+                &format!(
+                    "#{}    {}    {:+.1} dB    Q {:.2}",
+                    i + 1,
+                    format_hz(band.freq_hz),
+                    band.gain_db,
+                    band.q
+                ),
+                12. * d,
+                &p.text_bright,
+            );
+        }
+        for (idx, (ch, color)) in channels
+            .into_iter()
+            .zip([&p.mod_seq, &p.accent_primary])
+            .enumerate()
+        {
+            self.text(
+                c,
+                b.right() - (56. - idx as f32 * 28.) * d,
+                b.y + 18. * d,
+                EQ_PLACEMENT_ITEMS[ch as usize].0,
+                11. * d,
+                color,
+            );
+            let mut path = vg::Path::new();
+            for (j, &(hz, db)) in curves[idx].points(&params, sr, ch).iter().enumerate() {
+                let y = plot.y(db);
+                if j == 0 {
+                    path.move_to(b.x, y)
+                } else {
+                    path.line_to(plot.x(hz), y)
+                }
+            }
+            stroke(c, &path, color, 255, 2. * d);
+        }
+        for (i, &band) in params.bands.iter().enumerate() {
+            if !band.used {
+                continue;
+            }
+            let (x, y) = plot.node(band);
+            let mut dot = vg::Path::new();
+            dot.circle(
+                x,
+                y,
+                if self.compact.is_some() {
+                    3. * d
+                } else {
+                    9. * d
+                },
+            );
+            c.fill_path(
+                &dot,
+                &vg::Paint::color(vg_color(
+                    if !band.enabled {
+                        &p.text_dim
+                    } else if band.solo {
+                        &p.mod_midi
+                    } else {
+                        &p.accent_primary
+                    },
+                    255,
+                )),
+            );
+            if selected == Some(i) {
+                stroke(c, &dot, &p.text_bright, 255, 1.5 * d)
+            }
+            self.text(c, x, y, INDEX[i], 10. * d, &p.scope_bg)
+        }
+        frame.end(c, &p);
+    }
+}

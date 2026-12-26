@@ -176,7 +176,8 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         (FX_UNIT_KNOB_ROW_2X2_H * 2.0 + SPACE_MD + FX_UNIT_2X2_TOP_PAD + FX_UNIT_2X2_BOTTOM_PAD
             - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
-        FxType::ParametricEq=>return (EQ_WINDOW_W,EQ_WINDOW_H),FxType::Color => return (COLOR_WINDOW_W, COLOR_WINDOW_H),
+        FxType::ParametricEq => return (EQ_WINDOW_W, EQ_WINDOW_H),
+        FxType::Color => return (COLOR_WINDOW_W, COLOR_WINDOW_H),
         // 4-knob 2x2 or 5-knob 3-over-2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
         FxType::Utility
         | FxType::JSatClipper

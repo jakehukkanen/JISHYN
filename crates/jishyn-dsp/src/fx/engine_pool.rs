@@ -196,10 +196,6 @@ impl ActiveFxEngine {
                     &params,
                     eq_meters,
                 );
-                if let Some(m) = eq_meters {
-                    m.reported_latency
-                        .store(e.latency_samples(), std::sync::atomic::Ordering::Relaxed);
-                }
                 (l, r, 0.)
             }
             Self::Color(e) => {

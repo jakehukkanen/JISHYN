@@ -265,7 +265,7 @@ impl JishynPlugin {
         }
         let next_choices = self.read_wt_choices();
         Self::populate_synth_params_into(&self.params, &mut self.staging_params, tempo_bpm);
-        let eq = self.params.fx_eq_bank.load();
+        let eq = nih_plug::util::permit_alloc(|| self.params.fx_eq_bank.load());
         std::sync::atomic::fence(Ordering::Acquire);
         if self.params.preset_loading.load(Ordering::Acquire)
             || self.params.preset_load_epoch.load(Ordering::Acquire) != epoch_before
@@ -394,8 +394,10 @@ impl JishynPlugin {
 
     fn populate_scratch_params(&mut self, tempo_bpm: f32) {
         Self::populate_synth_params_into(&self.params, &mut self.scratch_params, tempo_bpm);
-        self.engine
-            .load_eq_bank(&self.params.fx_eq_bank.load(), &mut self.scratch_params);
+        self.engine.load_eq_bank(
+            &nih_plug::util::permit_alloc(|| self.params.fx_eq_bank.load()),
+            &mut self.scratch_params,
+        );
     }
 
     fn populate_synth_params_into(

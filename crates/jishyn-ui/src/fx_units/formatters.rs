@@ -590,9 +590,11 @@ pub fn parse_fx_slot_param_value(
                 0 => parse_pct(t)? / 400. + 0.5,
                 1 => parse_db(t)? / 48. + 0.5,
                 2 => parse_pct(t)? / 100.,
-                i if i % 3 == 0 => jishyn_dsp::eq_freq_norm(parse_hz(t)?),
+                i if i % 3 == 0 => {
+                    jishyn_dsp::eq_freq_norm(parse_hz(t).filter(|v| v.is_finite() && *v > 0.)?)
+                }
                 i if i % 3 == 1 => parse_db(t)? / 60. + 0.5,
-                _ => jishyn_dsp::eq_q_norm(parse_finite(t)?),
+                _ => jishyn_dsp::eq_q_norm(parse_finite(t).filter(|&v| v > 0.)?),
             }
             .clamp(0., 1.),
         );
@@ -917,6 +919,20 @@ pub fn assert_all_params_text_roundtrip<P: Params>(params: &P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eq_log_controls_reject_nonpositive_values() {
+        let parse =
+            |index, text| parse_fx_slot_param_value(FxType::ParametricEq, false, 0, index, text);
+        for text in ["-10", "0", "-1 kHz", "0 Hz", "3e38 kHz"] {
+            assert_eq!(parse(3, text), None);
+        }
+        for text in ["-1", "0"] {
+            assert_eq!(parse(5, text), None);
+        }
+        assert_eq!(parse(3, "10 Hz"), Some(0.));
+        assert_eq!(parse(5, "0.1"), Some(0.));
+    }
 
     #[test]
     fn fx_filter_scream_reads_percent_while_synth_filter_drive_reads_db() {

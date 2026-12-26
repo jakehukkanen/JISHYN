@@ -104,7 +104,7 @@ impl ShynkickPlugin {
         }
         self.fx.order.reconcile_with_active_mask(masks);
         self.rack.load_eq_bank(
-            &self.params.fx_eq_bank.current.load(),
+            &nih_plug::util::permit_alloc(|| self.params.fx_eq_bank.current.load()),
             self.fx.buses.each_mut(),
         );
         (self.rack.latency_samples(&self.fx), active)
