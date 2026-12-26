@@ -15,6 +15,63 @@ pub struct Spectrum {
 pub fn frequency(i: usize) -> f32 {
     20. * 1000f32.powf(i as f32 / 319.)
 }
+#[inline]
+fn power_db(p: f32) -> f32 {
+    10. * p.max(1e-16).log10()
+}
+/// Monotone cubic Hermite (PCHIP) interpolation in dB between adjacent FFT bins
+/// so sub-bin low-frequency traces stay smooth without stair-steps or overshoot.
+fn interp_db(power: &[f32], bin: f32, nyquist: usize) -> f32 {
+    let b = bin.clamp(0., nyquist as f32);
+    let k = (b.floor() as usize).min(nyquist);
+    let t = b - k as f32;
+    if t <= 0. || k >= nyquist {
+        return power_db(power[k]);
+    }
+    let d0 = power_db(power[k.saturating_sub(1)]);
+    let d1 = power_db(power[k]);
+    let d2 = power_db(power[k + 1]);
+    let d3 = power_db(power[(k + 2).min(nyquist)]);
+    let s0 = d1 - d0;
+    let s1 = d2 - d1;
+    let s2 = d3 - d2;
+    let m1 = if s0 * s1 <= 0. {
+        0.
+    } else {
+        2. * s0 * s1 / (s0 + s1)
+    };
+    let m2 = if s1 * s2 <= 0. {
+        0.
+    } else {
+        2. * s1 * s2 / (s1 + s2)
+    };
+    let t2 = t * t;
+    let t3 = t2 * t;
+    (2. * t3 - 3. * t2 + 1.) * d1
+        + (t3 - 2. * t2 + t) * m1
+        + (-2. * t3 + 3. * t2) * d2
+        + (t3 - t2) * m2
+}
+/// Integrate fractional overlaps with FFT cells so fractional-octave smoothing
+/// transitions continuously from low frequencies up to Nyquist.
+fn integrated_power(power: &[f32], bin: f32, ratio: f32, nyquist: usize) -> f32 {
+    let span = bin * (ratio - ratio.recip());
+    let half = span.max(1.) * 0.5;
+    let lo = bin - half;
+    let hi = bin + half;
+    let start = (lo + 0.5).max(0.) as usize;
+    let end = ((hi + 0.5) as usize).min(nyquist);
+    let mut sum = 0.;
+    for (k, &p) in power.iter().enumerate().take(end + 1).skip(start) {
+        let weight = (hi.min(k as f32 + 0.5) - lo.max(k as f32 - 0.5)).max(0.);
+        sum += weight * p;
+    }
+    if sum.is_finite() {
+        sum.max(0.) / (2. * half)
+    } else {
+        0.
+    }
+}
 impl Spectrum {
     pub fn new() -> Self {
         let mut planner = FftPlanner::new();
@@ -102,24 +159,31 @@ impl Spectrum {
                 }
             }
         }
+        let nyquist = n / 2;
         for i in 0..320 {
             let f = frequency(i);
             let bin = f * n as f32 / sr;
-            let lo = (bin / ratio).ceil() as usize;
-            let hi = ((bin * ratio).floor() as usize).min(n / 2);
             let tilt = p.spec_tilt as usize as f32 * 1.5 * (f / 1000.).log2();
             for c in 0..3 {
                 let power = &self.power[c];
-                let v = if bin > n as f32 / 2. {
-                    0.
-                } else if lo > hi {
-                    power[bin.round() as usize]
+                let raw_db = if bin > nyquist as f32 {
+                    -160.
                 } else if width == 0. {
-                    power[lo..=hi].iter().copied().fold(0., f32::max)
+                    let lo_f = bin / ratio;
+                    let hi_f = (bin * ratio).min(nyquist as f32);
+                    let lo = lo_f.ceil() as usize;
+                    let hi = (hi_f.floor() as usize).min(nyquist);
+                    let edge = interp_db(power, lo_f, nyquist).max(interp_db(power, hi_f, nyquist));
+                    if lo <= hi {
+                        let inner = power[lo..=hi].iter().copied().fold(0., f32::max);
+                        edge.max(power_db(inner))
+                    } else {
+                        edge
+                    }
                 } else {
-                    power[lo..=hi].iter().sum::<f32>() / (hi - lo + 1) as f32
+                    power_db(integrated_power(power, bin, ratio, nyquist))
                 };
-                let db = 10. * v.max(1e-16).log10() + tilt;
+                let db = raw_db + tilt;
                 s.spectrum[c][i] = db;
                 if c < 2 {
                     self.peaks[c][i] = self.peaks[c][i].max(db)
