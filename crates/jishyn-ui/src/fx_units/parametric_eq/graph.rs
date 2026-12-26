@@ -13,6 +13,23 @@ impl Plot {
     fn y(&self, db: f32) -> f32 {
         self.bounds.y + self.bounds.h * (0.5 - 0.5 * (db / self.range).clamp(-4., 4.))
     }
+    fn new_band(&self, x: f32, y: f32, focus: EqChannelView) -> EqBandParams {
+        let freq_hz = 20. * 1000f32.powf((x - self.bounds.x) / self.bounds.w);
+        let shape = default_shape(freq_hz);
+        let gain = self.range * (1. - 2. * (y - self.bounds.y) / self.bounds.h);
+        EqBandParams {
+            used: true,
+            shape,
+            placement: focus.placement(),
+            freq_hz,
+            gain_db: if shape.has_gain() {
+                gain.clamp(EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB)
+            } else {
+                0.
+            },
+            ..Default::default()
+        }
+    }
     fn node(&self, b: EqBandParams) -> (f32, f32) {
         let pad = 10. * self.d;
         let x = self.x(b.freq_hz);
@@ -22,9 +39,29 @@ impl Plot {
             y.max(self.bounds.y + pad).min(self.bounds.bottom() - pad),
         )
     }
+    fn hit(&self, params: &EqProcessParams, focus: EqChannelView, x: f32, y: f32) -> Option<usize> {
+        node_draw_order(params, focus).rev().find(|&i| {
+            let (u, v) = self.node(params.bands[i]);
+            (u - x).hypot(v - y) < 12. * self.d
+        })
+    }
 }
+
+fn node_draw_order(
+    params: &EqProcessParams,
+    focus: EqChannelView,
+) -> impl DoubleEndedIterator<Item = usize> + '_ {
+    [false, true].into_iter().flat_map(move |focused| {
+        (0..EQ_MAX_BANDS).filter(move |&i| {
+            let band = params.bands[i];
+            band.used && focus.includes(band.placement) == focused
+        })
+    })
+}
+
 struct Drag {
     values: [f32; 3],
+    has_gain: bool,
     index: usize,
     x: f32,
     y: f32,
@@ -75,7 +112,8 @@ impl Curve {
 }
 pub(super) struct Graph<P> {
     pub(super) compact: Option<(usize, usize)>,
-    curves: RefCell<[Curve; 3]>,
+    curves: RefCell<[Curve; 4]>,
+    selected_curve: RefCell<Curve>,
     panel: Arc<ParametricEqPanel<P>>,
     font: Cell<Option<vg::FontId>>,
     hover: Option<usize>,
@@ -89,6 +127,7 @@ impl<P: ParametricEqUnitParams> Graph<P> {
             panel,
             font: Cell::default(),
             curves: Default::default(),
+            selected_curve: Default::default(),
             hover: None,
             drag: None,
             bins: RefCell::new([[-120.; EQ_SPECTRUM_BINS]; 3]),
@@ -100,6 +139,26 @@ impl<P: ParametricEqUnitParams> Graph<P> {
             d,
             range: EQ_RANGE_ITEMS[self.panel.params.display().1].1.db(),
         }
+    }
+    fn start_drag(&mut self, cx: &mut EventContext, index: usize, b: EqBandParams) {
+        let setter = ParamSetter::new(self.panel.gui.as_ref());
+        for param in self
+            .panel
+            .params
+            .band(index)
+            .into_iter()
+            .flat_map(|b| b.values)
+        {
+            setter.begin_set_parameter(param)
+        }
+        self.drag = Some(Drag {
+            index,
+            x: cx.mouse().cursorx,
+            y: cx.mouse().cursory,
+            values: [b.normalized(0), b.gain_db, b.normalized(2)],
+            has_gain: b.shape.has_gain(),
+        });
+        capture_parameter_drag(cx, Self::cancel);
     }
     fn cancel(&mut self, cx: &mut EventContext) {
         if let Some(drag) = self.drag.take() {
@@ -153,11 +212,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             }
             let hit = || {
                 let snapshot = self.panel.params.snapshot();
-                (0..EQ_MAX_BANDS).rev().find(|&i| {
-                    let band = snapshot.bands[i];
-                    let (u, v) = plot.node(band);
-                    band.used && (u - x).hypot(v - y) < 12. * plot.d
-                })
+                plot.hit(&snapshot, EqState::focus.get(cx), x, y)
             };
             let fine = if cx.modifiers().shift() { 0.2 } else { 1. };
             match e {
@@ -168,11 +223,11 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                         self.panel.edit_band(cx, i, |b| b.enabled = !b.enabled);
                         cx.emit(Action::Select(Some(i)))
                     } else {
-                        self.panel.add(
-                            cx,
-                            20. * 1000f32.powf((x - b.x) / b.w),
-                            plot.range * (1. - 2. * (y - b.y) / b.h),
-                        )
+                        let band = plot.new_band(x, y, EqState::focus.get(cx));
+                        if let Some(index) = self.panel.add(cx, band) {
+                            // Host parameter echoes may still describe the previous slot occupant.
+                            self.start_drag(cx, index, band);
+                        }
                     }
                     cx.focus();
                 }
@@ -188,26 +243,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                     cx.emit(Action::Select(node));
                     cx.focus();
                     if let Some(index) = node {
-                        let setter = ParamSetter::new(self.panel.gui.as_ref());
-                        for param in self
-                            .panel
-                            .params
-                            .band(index)
-                            .into_iter()
-                            .flat_map(|b| b.values)
-                        {
-                            setter.begin_set_parameter(param)
-                        }
-                        self.drag = Some(Drag {
-                            index,
-                            x,
-                            y,
-                            values: {
-                                let b = self.panel.params.band_state(index);
-                                [b.normalized(0), b.gain_db, b.normalized(2)]
-                            },
-                        });
-                        capture_parameter_drag(cx, Self::cancel);
+                        self.start_drag(cx, index, self.panel.params.band_state(index));
                     }
                 }
                 WindowEvent::MouseMove(..) => {
@@ -231,7 +267,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                                 band.set_normalized(0, *f)
                             }
                         }
-                        if alt || !band.shape.has_gain() {
+                        if alt || !drag.has_gain {
                             *resonance = (*resonance + dy).clamp(0., 1.);
                             if let Some(p) = &controls {
                                 setter.set_parameter(p.values[2], *resonance)
@@ -254,7 +290,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                 }
                 WindowEvent::MouseOut => self.hover = None,
                 WindowEvent::MouseUp(MouseButton::Left) => self.cancel(cx),
-                WindowEvent::MouseScroll(_, dy) if inside => {
+                WindowEvent::MouseScroll(_, dy) if inside && self.drag.is_none() => {
                     let Some(i) = hit() else { return };
                     self.panel.edit_band(cx, i, |b| {
                         b.set_normalized(2, b.normalized(2) + dy * 0.025 * fine)
@@ -352,14 +388,11 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
         }
         c.save();
         c.intersect_scissor(b.x, b.y, b.w, b.h);
-        use EqPlacement::*;
-        let ms = params
-            .bands
-            .iter()
-            .any(|b| b.used && matches!(b.placement, Mid | Side));
+        let tabs = EqChannelView::tabs(EqChannelView::split(&params.bands));
+        let channels = if tabs.len() == 1 { tabs } else { &tabs[1..] };
+        let focus = state.focus;
         let mut curves = self.curves.borrow_mut();
-        let channels = if ms { [Mid, Side] } else { [Left, Right] };
-        if let Some(i) = selected {
+        if let Some(i) = selected.filter(|&i| focus.includes(params.bands[i].placement)) {
             let band = params.bands[i];
             let mut single = EqProcessParams {
                 scale: params.scale,
@@ -369,7 +402,11 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             single.bands[0] = band;
             let mut fill = vg::Path::new();
             fill.move_to(b.x, plot.y(0.));
-            for &(hz, db) in curves[2].points(&single, sr, band.placement) {
+            for &(hz, db) in self
+                .selected_curve
+                .borrow_mut()
+                .points(&single, sr, band.placement)
+            {
                 fill.line_to(plot.x(hz), plot.y(db))
             }
             fill.line_to(b.right(), plot.y(0.));
@@ -390,19 +427,19 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                 &p.text_bright,
             );
         }
-        for (idx, (ch, color)) in channels
-            .into_iter()
-            .zip([&p.mod_seq, &p.accent_primary])
-            .enumerate()
-        {
-            self.text(
-                c,
-                b.right() - (56. - idx as f32 * 28.) * d,
-                b.y + 18. * d,
-                EQ_PLACEMENT_ITEMS[ch as usize].0,
-                11. * d,
-                color,
-            );
+        // Draw the focused curve last so coincident responses stay bright.
+        let mut order = [0, 1, 2, 3];
+        if let Some(index) = channels.iter().position(|&view| view == focus) {
+            order.swap(index, channels.len() - 1);
+        }
+        for &idx in &order[..channels.len()] {
+            let ch = channels[idx].placement();
+            let color = match channels[idx] {
+                EqChannelView::Left => &p.mod_seq,
+                EqChannelView::Mid => &p.mod_env,
+                EqChannelView::Side => &p.mod_macro,
+                _ => &p.accent_primary,
+            };
             let mut path = vg::Path::new();
             for (j, &(hz, db)) in curves[idx].points(&params, sr, ch).iter().enumerate() {
                 let y = plot.y(db);
@@ -412,13 +449,15 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                     path.line_to(plot.x(hz), y)
                 }
             }
-            stroke(c, &path, color, 255, 2. * d);
+            if focus.includes(ch) {
+                stroke(c, &path, color, 255, 2. * d);
+            } else {
+                stroke(c, &path, &p.text_dim, 120, 1.5 * d);
+            }
         }
         c.restore();
-        for (i, &band) in params.bands.iter().enumerate() {
-            if !band.used {
-                continue;
-            }
+        for i in node_draw_order(&params, focus) {
+            let band = params.bands[i];
             let (x, y) = plot.node(band);
             let mut dot = vg::Path::new();
             dot.circle(
@@ -433,7 +472,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             c.fill_path(
                 &dot,
                 &vg::Paint::color(vg_color(
-                    if !band.enabled {
+                    if !band.enabled || !focus.includes(band.placement) {
                         &p.text_dim
                     } else if band.solo {
                         &p.mod_midi
@@ -443,7 +482,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                     255,
                 )),
             );
-            if selected == Some(i) {
+            if selected == Some(i) && focus.includes(band.placement) {
                 stroke(c, &dot, &p.text_bright, 255, 1.5 * d)
             }
             self.text(c, x, y, INDEX[i], 10. * d, &p.scope_bg)
@@ -455,6 +494,52 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hit_prefers_topmost_focused_node_then_falls_back_to_dimmed_nodes() {
+        let plot = Plot {
+            bounds: BoundingBox {
+                x: 0.,
+                y: 0.,
+                w: 800.,
+                h: 400.,
+            },
+            range: 30.,
+            d: 1.,
+        };
+        let mut params = EqProcessParams::default();
+        params.bands[0] = plot.new_band(400., 200., EqChannelView::Left);
+        params.bands[1] = params.bands[0];
+        params.bands[2] = plot.new_band(400., 200., EqChannelView::Right);
+
+        assert_eq!(plot.hit(&params, EqChannelView::Left, 400., 200.), Some(1));
+        assert_eq!(plot.hit(&params, EqChannelView::All, 400., 200.), Some(2));
+        params.bands[0].used = false;
+        params.bands[1].freq_hz = 100.;
+        assert_eq!(plot.hit(&params, EqChannelView::Left, 400., 200.), Some(2));
+    }
+
+    #[test]
+    fn new_band_starts_at_pointer_with_focused_placement() {
+        let plot = Plot {
+            bounds: BoundingBox {
+                x: 12.,
+                y: 46.,
+                w: 856.,
+                h: 372.,
+            },
+            range: 30.,
+            d: 1.,
+        };
+        let band = plot.new_band(497., 160., EqChannelView::Right);
+        let (x, y) = plot.node(band);
+        assert!((x - 497.).abs() < 0.001 && (y - 160.).abs() < 0.001);
+        assert_eq!(band.placement, EqPlacement::Right);
+        let cut = plot.new_band(55., 150., EqChannelView::All);
+        assert_eq!(cut.shape, EqShape::LowCut);
+        assert_eq!(cut.gain_db, 0.);
+    }
+
     #[test]
     fn steep_cuts_include_exact_centers_between_grid_points() {
         let mut curve = Curve::default();

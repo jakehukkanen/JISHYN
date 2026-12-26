@@ -739,7 +739,16 @@ led-toggle:checked:hover .switch-label {
   border-color: #00e676;
 }
 
-.matrix-del-btn {
+.eq-delete-btn {
+  color: #ff6b6b;
+  opacity: 1;
+}
+
+.eq-status-strip {
+  border-width: 0px;
+}
+
+.eq-delete-btn, .matrix-del-btn {
   background-color: #3f2826;
   border-width: 1px;
   border-color: #7a4540;
@@ -747,7 +756,7 @@ led-toggle:checked:hover .switch-label {
   child-space: 1s;
 }
 
-.matrix-del-btn:hover {
+.eq-delete-btn:hover, .matrix-del-btn:hover {
   background-color: #6b3632;
   border-color: #ff6b6b;
 }

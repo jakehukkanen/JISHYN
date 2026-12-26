@@ -37,6 +37,44 @@ action = "assert_ui_node"
 selector = "text:BYPASS[0]"
 expect_visible = true
 
+# The footer pill toggles the inverse of the global enable parameter.
+[[steps]]
+action = "assert_ui_node"
+selector = "id:eq-bypass"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:eq-bypass"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3241"
+expected = 0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:eq-bypass"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3241"
+expected = 1
+tolerance = 0.01
+
 [[steps]]
 action = "assert_ui_node"
 selector = "text:PRE[0]"
@@ -276,7 +314,7 @@ action = "assert_ui_node"
 selector = "text:Double-click curve to add a band[0]"
 expect_visible = true
 
-# Add a second time on the graph and verify host automation.
+# Hold the second press and move without a separate node click.
 [[steps]]
 action = "mouse_click"
 x = 497
@@ -289,40 +327,9 @@ ms = 55.0
 realtime_pacing = true
 
 [[steps]]
-action = "mouse_click"
-x = 497
-y = 232
-button = "left"
-
-[[steps]]
-action = "step"
-ms = 420.0
-realtime_pacing = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:FREQ[0]"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:GAIN[0]"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:Q[0]"
-expect_visible = true
-
-[[steps]]
-action = "assert_ui_node"
-selector = "text:OUT GAIN[0]"
-expect_visible = true
-
-[[steps]]
 action = "mouse_drag"
 x1 = 497
-y1 = 230
+y1 = 232
 x2 = 597
 y2 = 160
 steps = 14
@@ -330,7 +337,7 @@ button = "left"
 
 [[steps]]
 action = "step"
-ms = 220.0
+ms = 420.0
 realtime_pacing = true
 
 [[steps]]
@@ -347,6 +354,85 @@ action = "assert_param"
 param_id = "881091626"
 expected = 0.703
 tolerance = 0.015
+
+# A new band inherits R focus even though the first band is on L.
+[[steps]]
+action = "assert_ui_node"
+selector = "id:eq-delete"
+expect_visible = true
+
+[[steps]]
+action = "set_param"
+param_id = "1653260025"
+normalized = 0.25
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:eq-channel-focus"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:ALL[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 547
+y = 17
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "mouse_click"
+x = 330
+y = 260
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 330
+y = 260
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1653260026"
+expected = 2
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:eq-delete"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
 
 [[steps]]
 action = "mouse_click"
@@ -391,6 +477,13 @@ realtime_pacing = true
 action = "assert_ui_node"
 selector = "text:Low Cut[0]"
 expect_visible = true
+
+# Removing the last split band restores stereo creation.
+[[steps]]
+action = "assert_param"
+param_id = "1653260025"
+expected = 0
+tolerance = 0.01
 
 [[steps]]
 action = "ui_click"
