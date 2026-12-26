@@ -351,7 +351,7 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             }
         }
         c.save();
-        c.scissor(b.x, b.y, b.w, b.h);
+        c.intersect_scissor(b.x, b.y, b.w, b.h);
         use EqPlacement::*;
         let ms = params
             .bands

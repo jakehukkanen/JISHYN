@@ -31,7 +31,7 @@ pub fn draw(
     paint.set_line_width(1.5 * frame.dpx);
     // Keep silent traces from painting a line across the floor.
     canvas.save();
-    canvas.scissor(
+    canvas.intersect_scissor(
         frame.ix,
         frame.iy,
         frame.iw,
