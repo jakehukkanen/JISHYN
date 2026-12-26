@@ -119,9 +119,16 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
     }
     pub(super) fn band_header(self: &Arc<Self>, cx: &mut Context, i: usize, wide: bool) {
         HStack::new(cx, |cx| {
-            pill(cx, INDEX[i], 24., move |cx| {
-                cx.emit(Action::Select(Some(i)))
-            })
+            const BADGES: [&str; EQ_MAX_BANDS] = [
+                "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8", "#9", "#10", "#11", "#12", "#13",
+                "#14", "#15", "#16",
+            ];
+            pill(
+                cx,
+                if wide { BADGES[i] } else { INDEX[i] },
+                if wide { 34. } else { 24. },
+                move |cx| cx.emit(Action::Select(Some(i))),
+            )
             .toggle_class(
                 "fx-subtab-active",
                 EqState::selected.map(move |s| *s == Some(i)),
@@ -162,28 +169,23 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                         p.write_band(i, b)
                     },
                 );
-                for (solo, label) in [(true, "S"), (false, "ON")] {
-                    let panel = self.clone();
-                    pill(cx, label, if solo { CONTROL_H } else { 28. }, move |cx| {
-                        panel.edit_band(cx, i, |b| {
-                            if solo {
-                                b.solo = !b.solo
-                            } else {
-                                b.enabled = !b.enabled
-                            }
-                        })
-                    })
-                    .toggle_class(
-                        "fx-subtab-active",
-                        P::lens().map(move |p| {
-                            if solo {
-                                p.band_state(i).solo
-                            } else {
-                                p.band_state(i).enabled
-                            }
-                        }),
-                    );
-                }
+                let panel = self.clone();
+                pill(cx, "S", CONTROL_H, move |cx| {
+                    panel.edit_band(cx, i, |b| b.solo = !b.solo)
+                })
+                .toggle_class(
+                    "fx-subtab-active",
+                    P::lens().map(move |p| p.band_state(i).solo),
+                );
+                let panel = self.clone();
+                pill(cx, "•", CONTROL_H, move |cx| {
+                    panel.edit_band(cx, i, |b| b.enabled = !b.enabled)
+                })
+                .class("eq-enable")
+                .toggle_class(
+                    "fx-subtab-active",
+                    P::lens().map(move |p| p.band_state(i).enabled),
+                );
             } else {
                 build_enum_dropdown(
                     cx,

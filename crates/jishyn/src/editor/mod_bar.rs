@@ -98,6 +98,7 @@ pub(crate) struct ModUiState {
     preset_dirty: super::preset_dirty::PresetDirtyTracker,
     wt_load_gen: [AtomicU64; 4],
     pending_wt_custom: [AtomicU64; 4],
+    popout_knobs: Mutex<std::collections::BTreeMap<usize, (ModDestination, BoundingBox)>>,
     drop_rects: Mutex<Box<[(f32, f32, f32, f32, u8); NUM_MOD_DESTS]>>,
     #[cfg(feature = "ui-inspector")]
     inspector: Mutex<jishyn_ui::inspector::InspectorClient>,
@@ -161,6 +162,7 @@ impl ModUiState {
             preset_dirty,
             wt_load_gen: std::array::from_fn(|_| AtomicU64::new(0)),
             pending_wt_custom: std::array::from_fn(|_| AtomicU64::new(0)),
+            popout_knobs: Mutex::default(),
             drop_rects: Mutex::new(Box::new([(0.0, 0.0, 0.0, 0.0, UNSET_U8); NUM_MOD_DESTS])),
             #[cfg(feature = "ui-inspector")]
             inspector: Mutex::new(jishyn_ui::inspector::InspectorClient::new(
@@ -232,7 +234,15 @@ impl ModUiState {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let modal = rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
+        if let Ok(knobs) = self.popout_knobs.lock() {
+            for &(dest, b) in knobs.values() {
+                // Inspector ids identify destinations. Expose one representative per id.
+                if !out.iter().any(|(d, _)| *d == dest) {
+                    out.push((dest, (b.x, b.y, b.w, b.h)));
+                }
+            }
+        }
+        let modal = !out.is_empty() || rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
         for (idx, &(rx, ry, rw, rh, tag)) in rects.iter().enumerate() {
             if rw <= 1.0 || rh <= 1.0 {
                 continue;
@@ -850,7 +860,13 @@ impl ModUiState {
         }
         let active_tab = self.active_bottom_tab.load(Ordering::Relaxed);
         let rects = self.drop_rects.lock().ok()?;
-        let modal = rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
+        let knobs = self.popout_knobs.lock().ok()?;
+        for (dest, b) in knobs.values() {
+            if x >= b.x && x <= b.right() && y >= b.y && y <= b.bottom() {
+                return Some(dest.index());
+            }
+        }
+        let modal = !knobs.is_empty() || rects.iter().any(|r| r.4 == POPOUT_MOD_TAG);
         for (idx, &(rx, ry, rw, rh, tag)) in rects.iter().enumerate() {
             if rw <= 1.0 || rh <= 1.0 {
                 continue;
@@ -1280,6 +1296,18 @@ impl ModUiHost for ModUiState {
         ModUiState::is_drop_target(self, dest)
     }
 
+    fn register_popout_knob(&self, id: usize, dest: ModDestination, bounds: BoundingBox) {
+        if let Ok(mut knobs) = self.popout_knobs.lock() {
+            knobs.insert(id, (dest, bounds));
+        }
+    }
+
+    fn unregister_popout_knob(&self, id: usize) {
+        if let Ok(mut knobs) = self.popout_knobs.lock() {
+            knobs.remove(&id);
+        }
+    }
+
     fn register_drop_rect(&self, dest: ModDestination, tab_tag: u8, bounds: BoundingBox) {
         ModUiState::register_drop_rect(self, dest, tab_tag, bounds);
     }
@@ -1632,6 +1660,33 @@ mod tests {
                 Some(std::path::PathBuf::from("/tmp/Saved.json")),
             ))
         );
+    }
+
+    #[test]
+    fn deck_and_drawer_can_share_a_drop_destination() {
+        let ui = ModUiState::new(
+            Arc::new(JishynPluginParams::default()),
+            Arc::new(ModUiTelemetry::new()),
+            Arc::new(FxEngineSwapQueue::new(48_000.0)),
+        );
+        let dest = ModDestination::fx_bus_slot_param(0, 0, 3);
+        for id in 0..2 {
+            ui.register_popout_knob(
+                id,
+                dest,
+                BoundingBox {
+                    x: id as f32 * 50.,
+                    y: 0.,
+                    w: 30.,
+                    h: 30.,
+                },
+            );
+        }
+        assert_eq!(ui.hit_test_cursor(10., 10.), Some(dest.index()));
+        assert_eq!(ui.hit_test_cursor(60., 10.), Some(dest.index()));
+        ui.unregister_popout_knob(1);
+        assert_eq!(ui.hit_test_cursor(60., 10.), None);
+        assert_eq!(ui.hit_test_cursor(10., 10.), Some(dest.index()));
     }
 
     #[test]

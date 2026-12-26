@@ -18,7 +18,7 @@ use std::{
 pub const HENSHYN_MAX_FFT: usize = 4096;
 pub const HENSHYN_MAX_BINS: usize = HENSHYN_MAX_FFT / 2 + 1;
 pub const HENSHYN_OVERLAP: usize = 4;
-pub const HENSHYN_SPECTRUM_BINS: usize = 96;
+pub const HENSHYN_SPECTRUM_BINS: usize = crate::spectrum::SPECTRUM_DISPLAY_BINS;
 const EPS: f32 = 1e-7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,40 +200,21 @@ fn clean(x: f32) -> f32 {
     if x.is_finite() { flush_denormal(x) } else { 0. }
 }
 
-#[derive(Clone, Copy)]
-enum DisplayBinMap {
-    Range(usize, usize),
-    Interp(f32),
-}
-
 struct Plan {
     forward: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
-    display_map: [DisplayBinMap; HENSHYN_SPECTRUM_BINS],
+    spectrum: crate::spectrum::SpectrumPlan,
 }
 impl Plan {
     fn new(planner: &mut FftPlanner<f32>, n: usize, sr: f32) -> Self {
-        // Match the scope's 25 Hz to 20 kHz log axis, including its endpoints.
-        let last = (HENSHYN_SPECTRUM_BINS - 1) as f32;
-        let fft_bin = |j: f32| 25. * 800_f32.powf(j / last) * n as f32 / sr;
-        let display_map = std::array::from_fn(|j| {
-            let j = j as f32;
-            let lo = fft_bin((j - 0.5).max(0.)).ceil() as usize;
-            let hi = (fft_bin((j + 0.5).min(last)).floor() as usize).min(n / 2);
-            if lo <= hi {
-                DisplayBinMap::Range(lo, hi)
-            } else {
-                DisplayBinMap::Interp(fft_bin(j).clamp(0., (n / 2) as f32))
-            }
-        });
         Self {
             forward: planner.plan_fft_forward(n),
             inverse: planner.plan_fft_inverse(n),
             window: (0..n)
                 .map(|i| 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos())
                 .collect(),
-            display_map,
+            spectrum: crate::spectrum::SpectrumPlan::new(n, sr),
         }
     }
 }
@@ -564,13 +545,9 @@ impl Frame {
             .iter_mut()
             .zip([&ch.a.mag, &ch.b.mag, &self.magnitude])
         {
-            let mag = &mag[..=n / 2];
-            for (peak, &map) in trace.iter_mut().zip(&plan.display_map) {
-                let value = match map {
-                    DisplayBinMap::Range(lo, hi) => mag[lo..=hi].iter().copied().fold(0., f32::max),
-                    DisplayBinMap::Interp(k) => interpolate(mag, k),
-                };
-                *peak = peak.max(value);
+            let powers = plan.spectrum.powers(|k| mag[k] * mag[k]);
+            for (peak, power) in trace.iter_mut().zip(powers) {
+                *peak = peak.max(power);
             }
         }
         for k in 0..=n / 2 {
@@ -599,20 +576,14 @@ impl Frame {
         }
     }
 
-    fn publish(&mut self, t: &HenshynTelemetry, n: usize) {
+    fn publish(&mut self, t: &HenshynTelemetry, plan: &Plan, hop: usize) {
         for (trace, slots) in self
             .display
             .iter_mut()
             .zip([&t.spec_a, &t.spec_b, &t.spec_out])
         {
-            for (v, slot) in trace.iter_mut().zip(slots) {
-                let norm = (1. + 20. * (*v * 4. / n as f32).max(EPS).log10() / 72.).clamp(0., 1.);
-                slot.store(
-                    mix(f32::from_bits(slot.load(Relaxed)), norm, 0.35).to_bits(),
-                    Relaxed,
-                );
-                *v = 0.;
-            }
+            plan.spectrum.publish(trace, slots, hop, false);
+            trace.fill(0.);
         }
     }
 }
@@ -751,7 +722,11 @@ impl HenshynStereo {
                             self.sr,
                         );
                     }
-                    self.frame.publish(t, n);
+                    self.frame.publish(
+                        t,
+                        &self.plans[p.resolution as usize],
+                        p.resolution.hop_size(),
+                    );
                 }
             }
         }
@@ -836,7 +811,7 @@ mod tests {
                     .max_by(|&a, &b| bins[a].total_cmp(&bins[b]))
                     .unwrap();
                 let expected =
-                    ((hz / 25.).ln() / 800_f32.ln() * (bins.len() - 1) as f32).round() as usize;
+                    ((hz / 20.).ln() / 1000_f32.ln() * (bins.len() - 1) as f32).round() as usize;
                 assert_eq!(peak, expected, "{resolution:?} {hz} Hz");
             }
         }

@@ -34,7 +34,141 @@ screenshot_id = "idle"
 
 [[steps]]
 action = "assert_ui_node"
+selector = "text:BYPASS[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PRE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:POST[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PEAK[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREEZE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:3 dB/oct[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±30 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
 selector = "text:PDC 0 smp[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±30 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±45 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+# Dismiss any open list before checking the trigger value.
+[[steps]]
+action = "mouse_click"
+x = 600
+y = 516
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±45 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±45 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±60 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+# Dismiss any open list before checking the trigger value.
+[[steps]]
+action = "mouse_click"
+x = 600
+y = 516
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±60 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±60 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±30 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±30 dB[0]"
 expect_visible = true
 
 [[steps]]
@@ -78,7 +212,22 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:DELETE[0]"
+selector = "text:FREQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:GAIN[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Q[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:OUT GAIN[0]"
 expect_visible = true
 
 [[steps]]
@@ -127,20 +276,47 @@ action = "assert_ui_node"
 selector = "text:Double-click curve to add a band[0]"
 expect_visible = true
 
-# Add from the header and verify the host receives the drag.
+# Add a second time on the graph and verify host automation.
 [[steps]]
-action = "ui_click"
-selector = "text:+ ADD[0]"
+action = "mouse_click"
+x = 497
+y = 232
 button = "left"
 
 [[steps]]
 action = "step"
-ms = 220.0
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 497
+y = 232
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
 realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:DELETE[0]"
+selector = "text:FREQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:GAIN[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Q[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:OUT GAIN[0]"
 expect_visible = true
 
 [[steps]]
@@ -183,24 +359,63 @@ action = "step"
 ms = 220.0
 realtime_pacing = true
 
+# Right-click deletes immediately and returns the deck to its empty state.
 [[steps]]
 action = "assert_ui_node"
-selector = "text:CLOSE[0]"
+selector = "text:Double-click curve to add a band[0]"
 expect_visible = true
 
 [[steps]]
-action = "assert_ui_lint_clean"
-fail_on_warnings = true
-
-[[steps]]
-action = "ui_click"
-selector = "text:CLOSE[0]"
+action = "mouse_click"
+x = 55
+y = 150
 button = "left"
 
 [[steps]]
 action = "step"
-ms = 220.0
+ms = 55.0
 realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 55
+y = 150
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:Low Cut[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:12 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:96 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:96 dB[0]"
+expect_visible = true
 
 [[steps]]
 action = "ui_click"

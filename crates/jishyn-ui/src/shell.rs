@@ -15,8 +15,7 @@ use crate::tokens;
 
 pub const PLUS_JAKARTA_REGULAR_TTF: &[u8] =
     include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf");
-pub const PLUS_JAKARTA_BOLD_TTF: &[u8] =
-    include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf");
+pub const PLUS_JAKARTA_BOLD_TTF: &[u8] = include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf");
 
 /// Registers the shared `Plus Jakarta Sans` font family on a Vizia `Context`.
 pub fn register_fonts(cx: &mut Context) {
@@ -46,6 +45,9 @@ pub trait ModUiHost: Send + Sync + 'static {
     fn is_drop_target(&self, dest: ModDestination) -> bool;
     fn register_drop_rect(&self, dest: ModDestination, tab_tag: u8, bounds: BoundingBox);
     fn unregister_drop_rect(&self, dest: ModDestination);
+    /// A pop-out can show several knobs for the same destination.
+    fn register_popout_knob(&self, id: usize, dest: ModDestination, bounds: BoundingBox);
+    fn unregister_popout_knob(&self, id: usize);
     fn slots_for_dest(&self, dest: ModDestination) -> ([ModSlot; 4], [usize; 4], usize);
     fn has_slots_for_dest(&self, dest: ModDestination) -> bool;
     fn active_slot_for_dest(&self, dest: ModDestination) -> Option<(usize, ModSlot)>;
@@ -209,11 +211,15 @@ pub fn build_tooltip_overlay(cx: &mut Context, window_w: f32, window_h: f32) {
     let wrap_w = tokens::TOOLTIP_WRAP_W.min((window_w - 8.0).max(80.0));
     let handle = HStack::new(cx, |cx| {
         HStack::new(cx, |cx| {
-            bold_label(cx, UiShellState::tooltip.map(|tt| tt.text.clone()), "knob-tooltip-text")
-                .width(Auto)
-                .height(Stretch(1.0))
-                .child_space(Stretch(1.0))
-                .hoverable(false);
+            bold_label(
+                cx,
+                UiShellState::tooltip.map(|tt| tt.text.clone()),
+                "knob-tooltip-text",
+            )
+            .width(Auto)
+            .height(Stretch(1.0))
+            .child_space(Stretch(1.0))
+            .hoverable(false);
         })
         .class("knob-tooltip")
         .width(Auto)

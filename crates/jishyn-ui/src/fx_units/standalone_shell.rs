@@ -523,6 +523,31 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
     build_header_extra: impl FnOnce(&mut Context),
     build_body: impl Fn(&mut Context) + 'static,
 ) {
+    build_workstation_shell(
+        cx,
+        spec,
+        params,
+        initial_theme,
+        initial_scale_pct,
+        persist_settings,
+        |_| {},
+        build_header_extra,
+        build_body,
+    )
+}
+
+/// Allow a workstation to place controls immediately beside the title.
+pub fn build_workstation_shell<Params: Send + Sync + 'static>(
+    cx: &mut Context,
+    spec: ExpandedStandaloneHeaderSpec,
+    params: Arc<Params>,
+    initial_theme: ThemePalette,
+    initial_scale_pct: u32,
+    persist_settings: bool,
+    beside_title: impl FnOnce(&mut Context),
+    build_header_extra: impl FnOnce(&mut Context),
+    build_body: impl Fn(&mut Context) + 'static,
+) {
     install_shell(cx, initial_theme, initial_scale_pct, persist_settings);
     StandaloneFxUiData {
         params,
@@ -555,6 +580,7 @@ pub fn build_expanded_standalone_shell<Params: Send + Sync + 'static>(
             .width(Auto)
             .height(Stretch(1.0));
 
+            beside_title(cx);
             Element::new(cx).width(Stretch(1.0));
 
             build_header_extra(cx);

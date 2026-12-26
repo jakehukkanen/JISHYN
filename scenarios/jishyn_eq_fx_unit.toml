@@ -89,19 +89,171 @@ selector = "text:PARAMETRIC EQ[0]"
 expect_visible = true
 
 [[steps]]
+action = "assert_ui_node"
+selector = "text:PRE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:POST[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PEAK[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREEZE[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:3 dB/oct[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±30 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:PDC 0 smp[0]"
+expect_visible = true
+
+[[steps]]
 action = "ui_click"
-selector = "text:+ ADD[0]"
+selector = "text:±30 dB[0]"
 button = "left"
 
 [[steps]]
 action = "step"
-ms = 350.0
+ms = 250.0
 realtime_pacing = true
 
 [[steps]]
 action = "ui_click"
-selector = "text:BANDS[0]"
+selector = "text:±45 dB[0]"
 button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+# Dismiss any open list before checking the trigger value.
+[[steps]]
+action = "mouse_click"
+x = 944
+y = 687
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±45 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±45 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±60 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+# Dismiss any open list before checking the trigger value.
+[[steps]]
+action = "mouse_click"
+x = 944
+y = 687
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 150.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±60 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±60 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:±30 dB[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:±30 dB[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 800
+y = 350
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 800
+y = 350
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ[0]"
+expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 800
+y = 350
+button = "right"
 
 [[steps]]
 action = "step"
@@ -110,8 +262,30 @@ realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
-selector = "text:DELETE[0]"
+selector = "text:Double-click curve to add a band[0]"
 expect_visible = true
+
+[[steps]]
+action = "mouse_click"
+x = 800
+y = 350
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 55.0
+realtime_pacing = true
+
+[[steps]]
+action = "mouse_click"
+x = 800
+y = 350
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 420.0
+realtime_pacing = true
 
 [[steps]]
 action = "assert_ui_node"
@@ -137,8 +311,8 @@ fail_on_warnings = true
 action = "mouse_drag"
 x1 = 403
 y1 = 735
-x2 = 1014
-y2 = 282
+x2 = 744
+y2 = 640
 steps = 16
 button = "left"
 
@@ -152,13 +326,23 @@ action = "assert_ui_node"
 selector = "id:mod_dst:fx_b3_s1_p4"
 expect_text_contains = "modseq1"
 
+[[steps]]
+action = "ui_click"
+selector = "text:BANDS[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 250.0
+realtime_pacing = true
+
 # ENV 1 in the workstation dock to band 1 gain.
 [[steps]]
 action = "mouse_drag"
 x1 = 403
 y1 = 758
-x2 = 1087
-y2 = 282
+x2 = 822
+y2 = 640
 steps = 16
 button = "left"
 
@@ -172,7 +356,7 @@ action = "assert_ui_node"
 selector = "id:mod_dst:fx_b3_s1_p5"
 expect_text_contains = "env1"
 
-# MACRO 1 in the workstation dock to band 1 Q.
+# MACRO 1 in the workstation dock to the drawer copy of band 1 Q.
 [[steps]]
 action = "mouse_drag"
 x1 = 403
@@ -191,6 +375,11 @@ realtime_pacing = true
 action = "assert_ui_node"
 selector = "id:mod_dst:fx_b3_s1_p6"
 expect_text_contains = "macro1"
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:FREQ[0]"
+expect_visible = true
 
 [[steps]]
 action = "send_note"

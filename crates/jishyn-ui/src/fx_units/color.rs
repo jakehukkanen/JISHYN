@@ -966,12 +966,12 @@ impl Edge {
         if hz == 0. {
             if self == Self::Lo { 0. } else { 1. }
         } else {
-            (hz / 25.).ln() / 800_f32.ln()
+            (hz / 20.).ln() / 1000_f32.ln()
         }
     }
     fn drag_value(self, pos: f32, p: Splits) -> (f32, f32) {
         let pos = pos.clamp(0., 1.);
-        let hz = 25. * 800_f32.powf(pos);
+        let hz = 20. * 1000_f32.powf(pos);
         let (value, effective_hz) = match self {
             Self::Thr => return (pos, pos),
             Self::Lo => {
@@ -1109,7 +1109,14 @@ impl<P: Send + Sync + 'static, A: ColorUnitParams<P>> View for ColorSpectrumScop
                             } else {
                                 cx.mouse().cursorx
                             },
-                            edge.position(self.panel.splits()),
+                            if edge == Edge::Lo && edge.hz(self.panel.splits()) == 0. {
+                                let pad = 7. * cx.scale_factor();
+                                ((cx.mouse().cursorx - cx.bounds().x - pad)
+                                    / (cx.bounds().w - 2. * pad).max(1.))
+                                .clamp(0., 1.)
+                            } else {
+                                edge.position(self.panel.splits())
+                            },
                         ));
                         self.tooltip(cx, edge, param.unmodulated_normalized_value());
                         self.cursor(cx, Some(edge));
@@ -1172,7 +1179,7 @@ impl<P: Send + Sync + 'static, A: ColorUnitParams<P>> View for ColorSpectrumScop
             &p,
         );
         let bottom = f.bottom - 14. * d;
-        let x = |hz: f32| f.ix + f.iw * (hz / 25.).ln() / 800_f32.ln();
+        let x = |hz: f32| f.ix + f.iw * (hz / 20.).ln() / 1000_f32.ln();
         let label_min = f.ix + 8. * d;
         let label_max = (f.ix + f.iw - 10. * d).max(label_min);
         for (hz, label) in [
@@ -1201,7 +1208,7 @@ impl<P: Send + Sync + 'static, A: ColorUnitParams<P>> View for ColorSpectrumScop
 
         for note in 20..=135 {
             let hz = 440. * 2_f32.powf((note as f32 - 69.) / 12.);
-            if !(25.0..=20000.).contains(&hz) {
+            if !(20.0..=20000.).contains(&hz) {
                 continue;
             }
             let color = match self.panel.state(note % 12) {
@@ -1225,19 +1232,9 @@ impl<P: Send + Sync + 'static, A: ColorUnitParams<P>> View for ColorSpectrumScop
             if !self.panel.traces[i].load(Relaxed) {
                 continue;
             }
-            let mut path = vg::Path::new();
-            for (i, v) in values.iter().enumerate() {
-                let x = f.ix + f.iw * i as f32 / (values.len() - 1) as f32;
-                let y = bottom - f32::from_bits(v.load(Relaxed)) * (bottom - f.iy);
-                if i == 0 {
-                    path.move_to(x, y);
-                } else {
-                    path.line_to(x, y);
-                }
-            }
-            let mut paint = vg::Paint::color(vg_color(color, 220));
-            paint.set_line_width(1.5 * d);
-            canvas.stroke_path(&path, &paint);
+            crate::scopes::spectrum::draw(canvas, &f, bottom, color, true, |k| {
+                f32::from_bits(values[k].load(Relaxed))
+            });
         }
         for edge in [Edge::Lo, Edge::Hi] {
             let low = edge == Edge::Lo;
@@ -1620,7 +1617,8 @@ mod tests {
             rack: false,
         };
         let mut anchor = 0.;
-        for _ in 0..10 {
+        // 40 Hz lies just beyond 10% of the 20 Hz–20 kHz axis.
+        for _ in 0..11 {
             anchor = Edge::Lo.drag_value(anchor + 0.01, p).1;
         }
         assert!(Edge::Lo.drag_value(anchor, p).0 > 0.);
