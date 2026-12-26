@@ -54,20 +54,21 @@ fn interp_db(power: &[f32], bin: f32, nyquist: usize) -> f32 {
 }
 /// Integrate fractional overlaps with FFT cells so fractional-octave smoothing
 /// transitions continuously from low frequencies up to Nyquist.
-fn integrated_power(power: &[f32], bin: f32, ratio: f32, nyquist: usize) -> f32 {
+pub(super) fn integrated_power(power: &[f32], bin: f32, ratio: f32, nyquist: usize) -> f32 {
     let span = bin * (ratio - ratio.recip());
     let half = span.max(1.) * 0.5;
     let lo = bin - half;
     let hi = bin + half;
     let start = (lo + 0.5).max(0.) as usize;
     let end = ((hi + 0.5) as usize).min(nyquist);
-    let mut sum = 0.;
+    let (mut sum, mut norm) = (0., 0.);
     for (k, &p) in power.iter().enumerate().take(end + 1).skip(start) {
         let weight = (hi.min(k as f32 + 0.5) - lo.max(k as f32 - 0.5)).max(0.);
         sum += weight * p;
+        norm += weight;
     }
-    if sum.is_finite() {
-        sum.max(0.) / (2. * half)
+    if sum.is_finite() && norm > 0. {
+        sum.max(0.) / norm
     } else {
         0.
     }

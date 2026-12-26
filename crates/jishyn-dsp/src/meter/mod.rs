@@ -417,4 +417,28 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn spectrum_integrated_power_stays_flat_up_to_nyquist() {
+        let n = 4096usize;
+        let nyquist = n / 2;
+        let flat = vec![1.0_f32; nyquist + 1];
+        for sr in [44100.0_f32, 32000.0_f32] {
+            for width in [24.0_f32, 12.0, 6.0, 3.0] {
+                let ratio = 2f32.powf(0.5 / width);
+                for i in 0..320 {
+                    let f = spectrum::frequency(i);
+                    let bin = f * n as f32 / sr;
+                    if bin > nyquist as f32 {
+                        continue;
+                    }
+                    let p = spectrum::integrated_power(&flat, bin, ratio, nyquist);
+                    let db = 10. * p.max(1e-16).log10();
+                    assert!(
+                        db.abs() < 0.01,
+                        "sr={sr} width=1/{width} f={f:.1} Hz drifted to {db:.4} dB"
+                    );
+                }
+            }
+        }
+    }
 }
