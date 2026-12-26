@@ -78,6 +78,7 @@ pub struct RotaryKnob {
     scrolled_lines: f32,
     hovered: bool,
     bipolar: bool,
+    popout_id: Option<usize>,
     mod_binding: Option<ModTargetBinding>,
     value_formatter: Option<ValueFormatter>,
     enabled_check: Option<EnabledCheck>,
@@ -148,6 +149,14 @@ impl RotaryKnob {
             scrolled_lines: 0.0,
             hovered: false,
             bipolar,
+            popout_id: mod_binding
+                .as_ref()
+                .filter(|mb| mb.tab_tag == crate::fx_rack::popout::POPOUT_MOD_TAG)
+                .map(|_| {
+                    use std::sync::atomic::{AtomicUsize, Ordering};
+                    static NEXT: AtomicUsize = AtomicUsize::new(0);
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                }),
             mod_binding,
             value_formatter,
             enabled_check: None,
@@ -672,7 +681,11 @@ impl View for RotaryKnob {
         let pal = theme::current_palette(cx);
 
         if let Some(ref mb) = self.mod_binding {
-            mb.mod_ui.register_drop_rect(mb.dest, mb.tab_tag, bounds);
+            if let Some(id) = self.popout_id {
+                mb.mod_ui.register_popout_knob(id, mb.dest, bounds);
+            } else {
+                mb.mod_ui.register_drop_rect(mb.dest, mb.tab_tag, bounds);
+            }
             let drag_src = mb.mod_ui.dragging_source();
             if drag_src != ModMatrixSource::None {
                 let (sr, sg, sb) = theme::mod_source_rgb(&pal, drag_src);
@@ -1000,7 +1013,11 @@ impl View for RotaryKnob {
 impl Drop for RotaryKnob {
     fn drop(&mut self) {
         if let Some(ref mb) = self.mod_binding {
-            mb.mod_ui.unregister_drop_rect(mb.dest);
+            if let Some(id) = self.popout_id {
+                mb.mod_ui.unregister_popout_knob(id);
+            } else {
+                mb.mod_ui.unregister_drop_rect(mb.dest);
+            }
         }
     }
 }

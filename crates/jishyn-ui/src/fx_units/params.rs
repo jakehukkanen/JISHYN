@@ -660,16 +660,22 @@ pub enum EqRangeParam {
     R18,
     #[name = "±30 dB"]
     R30,
+    #[name = "±45 dB"]
+    Db45,
+    #[name = "±60 dB"]
+    Db60,
 }
 pub const EQ_RANGE_ITEMS: &[(&str, EqRangeParam)] = &[
     ("±6 dB", EqRangeParam::R6),
     ("±12 dB", EqRangeParam::R12),
     ("±18 dB", EqRangeParam::R18),
     ("±30 dB", EqRangeParam::R30),
+    ("±45 dB", EqRangeParam::Db45),
+    ("±60 dB", EqRangeParam::Db60),
 ];
 impl EqRangeParam {
     pub fn db(self) -> f32 {
-        [6., 12., 18., 30.][self as usize]
+        [6., 12., 18., 30., 45., 60.][self as usize]
     }
 }
 

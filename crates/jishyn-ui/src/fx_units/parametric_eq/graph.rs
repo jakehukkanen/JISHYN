@@ -8,10 +8,10 @@ struct Plot {
 }
 impl Plot {
     fn x(&self, hz: f32) -> f32 {
-        self.bounds.x + self.bounds.w * (hz / 20.).log(1000.).clamp(0., 1.)
+        self.bounds.x + self.bounds.w * (hz / 20.).log(1000.)
     }
     fn y(&self, db: f32) -> f32 {
-        self.bounds.y + self.bounds.h * (0.5 - 0.5 * (db / self.range).clamp(-1., 1.))
+        self.bounds.y + self.bounds.h * (0.5 - 0.5 * (db / self.range).clamp(-4., 4.))
     }
     fn node(&self, b: EqBandParams) -> (f32, f32) {
         let pad = 10. * self.d;
@@ -43,8 +43,31 @@ impl Curve {
             self.points.clear();
             self.points.extend((0..=768).map(|i| {
                 let hz = 20. * 1000f32.powf(i as f32 / 768.);
-                (hz, response.db(hz))
+                (hz, 0.)
             }));
+            for band in params.bands.iter().filter(|b| b.used && b.enabled) {
+                let f0 = band.freq_hz.min(sr * 0.499);
+                let order = band.slope.order() as f32;
+                let q = match band.shape {
+                    EqShape::LowCut | EqShape::HighCut => band.q * (order * 0.5).max(1.),
+                    _ => band.q,
+                };
+                // Bilinear prewarping narrows the bandwidth near Nyquist.
+                let angle = std::f32::consts::TAU * f0 / sr;
+                let span = 8. * f0 * (angle.sin() / angle) / q.max(1.);
+                for j in -24..=24 {
+                    let t = j as f32 / 24.;
+                    let hz = f0 + span * t * t.abs();
+                    if (EQ_FREQ_MIN_HZ..=EQ_FREQ_MAX_HZ).contains(&hz) {
+                        self.points.push((hz, 0.));
+                    }
+                }
+            }
+            self.points.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            self.points.dedup_by_key(|p| p.0);
+            for (hz, db) in &mut self.points {
+                *db = response.db(*hz);
+            }
             self.key = Some(key);
         }
         &self.points
@@ -155,9 +178,9 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                 }
                 WindowEvent::MouseDown(MouseButton::Right) if inside => {
                     if let Some(i) = hit() {
-                        let mx = ((x - b.x) / plot.d).min(b.w / plot.d - 360.);
-                        let my = ((y - b.y) / plot.d).min(b.h / plot.d - 64.);
-                        cx.emit(Action::Menu(i, mx as i32, my as i32))
+                        self.cancel(cx);
+                        self.hover = None;
+                        self.panel.remove(cx, i);
                     }
                 }
                 WindowEvent::MouseDown(MouseButton::Left) if inside => {
@@ -310,9 +333,8 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             .into_iter()
             .enumerate()
         {
-            let mut path = vg::Path::new();
-            for k in 0..EQ_SPECTRUM_BINS {
-                if !state.traces[3] {
+            if !state.traces[3] {
+                for k in 0..EQ_SPECTRUM_BINS {
                     bins[i][k] = match i {
                         0 => f32::from_bits(t.pre_bins[k].load(Relaxed)),
                         1 => f32::from_bits(t.post_bins[k].load(Relaxed)),
@@ -320,25 +342,16 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
                         _ => -120.,
                     };
                 }
-                let hz = eq_bin_hz(k);
-                let db = bins[i][k] + tilt * (hz / 1000.).log2();
-                let y = b.y + b.h * (-db / 96.).clamp(0., 1.);
-                if k == 0 {
-                    path.move_to(b.x, y)
-                } else {
-                    path.line_to(plot.x(hz), y)
-                }
             }
             if state.traces[i] {
-                stroke(c, &path, color, 160, d);
-                if i < 2 {
-                    path.line_to(b.right(), b.bottom());
-                    path.line_to(b.x, b.bottom());
-                    path.close();
-                    c.fill_path(&path, &vg::Paint::color(vg_color(color, 34)))
-                }
+                crate::scopes::spectrum::draw(c, &frame, b.bottom(), color, i < 2, |k| {
+                    let db = bins[i][k] + tilt * (eq_bin_hz(k) / 1000.).log2();
+                    1. + db / 96.
+                });
             }
         }
+        c.save();
+        c.intersect_scissor(b.x, b.y, b.w, b.h);
         use EqPlacement::*;
         let ms = params
             .bands
@@ -394,13 +407,14 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             for (j, &(hz, db)) in curves[idx].points(&params, sr, ch).iter().enumerate() {
                 let y = plot.y(db);
                 if j == 0 {
-                    path.move_to(b.x, y)
+                    path.move_to(plot.x(hz), y)
                 } else {
                     path.line_to(plot.x(hz), y)
                 }
             }
             stroke(c, &path, color, 255, 2. * d);
         }
+        c.restore();
         for (i, &band) in params.bands.iter().enumerate() {
             if !band.used {
                 continue;
@@ -435,5 +449,32 @@ impl<P: ParametricEqUnitParams> View for Graph<P> {
             self.text(c, x, y, INDEX[i], 10. * d, &p.scope_bg)
         }
         frame.end(c, &p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn steep_cuts_include_exact_centers_between_grid_points() {
+        let mut curve = Curve::default();
+        for hz in [10., 1234.56, 18997., 22000.] {
+            let mut params = EqProcessParams::default();
+            params.bands[0] = EqBandParams {
+                used: true,
+                shape: EqShape::HighCut,
+                slope: EqSlope::Db96,
+                q: 30.,
+                freq_hz: hz,
+                ..Default::default()
+            };
+            let points = curve.points(&params, 48000., EqPlacement::Left);
+            assert!(points.windows(2).all(|p| p[0].0 < p[1].0));
+            assert!(
+                points
+                    .iter()
+                    .any(|&(f, db)| f == hz && (db - 30f32.log10() * 20.).abs() < 0.01)
+            );
+        }
     }
 }

@@ -950,8 +950,8 @@ pub(super) fn eq_panel<P: FxRackParams>(
         bus,
         slot,
         tag,
-        tilt: AtomicUsize::new(2),
-        range: AtomicUsize::new(2),
+        tilt: AtomicUsize::new(crate::fx_units::EqTiltParam::Three as usize),
+        range: AtomicUsize::new(crate::fx_units::EqRangeParam::R30 as usize),
     });
     RackEqModel {
         adapter: adapter.clone(),

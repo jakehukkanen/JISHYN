@@ -753,11 +753,11 @@ impl Edge {
         if hz == 0. {
             if self == Self::Lo { 0. } else { 1. }
         } else {
-            (hz / 25.).ln() / 800_f32.ln()
+            (hz / 20.).ln() / 1000_f32.ln()
         }
     }
     fn drag_value(self, pos: f32, p: &HenshynParams) -> (f32, f32) {
-        let hz = 25. * 800_f32.powf(pos);
+        let hz = 20. * 1000_f32.powf(pos);
         let (value, effective_hz) = match self {
             Self::Lo => {
                 let hi = Self::Hi.hz(p);
@@ -862,8 +862,18 @@ impl View for HenshynSpectrumScope {
                         self.cursor(cx, false);
                     } else {
                         ParamSetter::new(self.panel.gui.as_ref()).begin_set_parameter(param);
-                        self.drag =
-                            Some((edge, cx.mouse().cursorx, edge.position(&self.panel.params)));
+                        self.drag = Some((
+                            edge,
+                            cx.mouse().cursorx,
+                            if edge == Edge::Lo && edge.hz(&self.panel.params) == 0. {
+                                let pad = 7. * cx.scale_factor();
+                                ((cx.mouse().cursorx - cx.bounds().x - pad)
+                                    / (cx.bounds().w - 2. * pad).max(1.))
+                                .clamp(0., 1.)
+                            } else {
+                                edge.position(&self.panel.params)
+                            },
+                        ));
                         self.tooltip(cx, edge, param.value());
                         self.cursor(cx, true);
                         capture_parameter_drag(cx, Self::cancel);
@@ -912,7 +922,7 @@ impl View for HenshynSpectrumScope {
             &p,
         );
         let bottom = f.bottom - 14. * d;
-        let x = |hz: f32| f.ix + f.iw * (hz / 25.).ln() / 800_f32.ln();
+        let x = |hz: f32| f.ix + f.iw * (hz / 20.).ln() / 1000_f32.ln();
         let label_min = f.ix + 8. * d;
         let label_max = (f.ix + f.iw - 10. * d).max(label_min);
         for (hz, label) in [
@@ -950,19 +960,9 @@ impl View for HenshynSpectrumScope {
             if !self.panel.traces[i].load(Relaxed) {
                 continue;
             }
-            let mut path = vg::Path::new();
-            for (i, v) in values.iter().enumerate() {
-                let x = f.ix + f.iw * i as f32 / (values.len() - 1) as f32;
-                let y = bottom - f32::from_bits(v.load(Relaxed)) * (bottom - f.iy);
-                if i == 0 {
-                    path.move_to(x, y);
-                } else {
-                    path.line_to(x, y);
-                }
-            }
-            let mut paint = vg::Paint::color(vg_color(color, 220));
-            paint.set_line_width(1.5 * d);
-            canvas.stroke_path(&path, &paint);
+            jishyn_ui::scopes::spectrum::draw(canvas, &f, bottom, color, true, |k| {
+                f32::from_bits(values[k].load(Relaxed))
+            });
         }
         for edge in [Edge::Lo, Edge::Hi] {
             let low = edge == Edge::Lo;
@@ -1101,7 +1101,8 @@ mod tests {
     fn low_split_can_leave_off_in_fine_steps() {
         let p = HenshynParams::default();
         let mut anchor = 0.;
-        for _ in 0..10 {
+        // 40 Hz lies just beyond 10% of the 20 Hz–20 kHz axis.
+        for _ in 0..11 {
             anchor = Edge::Lo.drag_value(anchor + 0.01, &p).1;
         }
         assert!(Edge::Lo.drag_value(anchor, &p).0 > 0.);

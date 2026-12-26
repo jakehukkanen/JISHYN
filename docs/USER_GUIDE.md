@@ -119,12 +119,12 @@ Welcome to **JISHYN**, a 64-voice polyphonic wavetable synthesizer VST3 and CLAP
 
 ## 8. Parametric EQ and J-EQ
 
-In the FX rack, choose **FILTER / EQ → Parametric EQ**. Double-click the small response graph or click **EDIT** to open the workstation. Drag a source from the dock below it onto **FREQ**, **GAIN** or **Q** in the **BANDS** drawer. The rack and workstation share **SCALE**, output **GAIN** and **MIX**. These three controls also support host automation. Press Escape to return to the rack.
+In the FX rack, choose **FILTER / EQ → Parametric EQ**. Double-click the small response graph or click **EDIT** to open the workstation. Drag a source from the dock below it onto **FREQ**, **GAIN** or **Q** in the selected band’s control deck or the **BANDS** drawer. The rack and workstation share **SCALE**, output **GAIN** and **MIX**. These three controls also support host automation. Press Escape to return to the rack.
 
-Double-click the graph to add a band. At the edges, clicks below −6 dB create cuts and other clicks create shelves. Drag a node to change frequency and gain. Use the wheel or Alt-drag for Q and hold Shift for fine adjustment. For shapes without gain, vertical dragging changes Q.
+Double-click the graph to add a band. Below 40 Hz you get a low cut, from 40 Hz a low shelf, from 80 Hz a bell, from 5 kHz a high shelf and from 10 kHz a high cut. Cuts start at zero gain. Drag a node to change frequency and gain. Use the wheel or Alt-drag for Q and hold Shift for fine adjustment. For shapes without gain, vertical dragging changes Q.
 
-Right-click a node to change shape, slope or stereo placement. **S** auditions the band. Double-click the node to bypass it or press Delete or Backspace to remove it. **BANDS** opens the list of up to 16 bands. Use the numbered tabs to switch between groups of four. Select a numbered badge to edit that band in the strip below the graph.
+Right-click a node to delete it. Select a node to change shape, slope or stereo placement in the deck below the graph. **S** auditions the band. Double-click the node to bypass it or press Delete or Backspace to remove it. **BANDS** opens the list of up to 16 bands. Use the numbered tabs to switch between groups of four. Select a numbered badge to edit that band in the strip below the graph.
 
-**SCALE** multiplies band gains. Negative values reverse boosts and cuts. **OUT GAIN** trims the wet signal before **MIX** blends it with the dry signal. **LIN PHASE** delays both paths by 2,048 samples. **ZERO LAT** removes that delay. The header shows the latency reported to the host.
+**SCALE** multiplies band gains. Negative values reverse boosts and cuts. **OUT GAIN** trims the wet signal before **MIX** blends it with the dry signal. **LIN PHASE** delays both paths by 2,048 samples. **ZERO LAT** removes that delay. The footer shows the latency reported to the host.
 
-**PRE** and **POST** show the input and output spectra. **PEAK** holds output peaks and **FREEZE** pauses the display. The two menus change spectral tilt and the graph’s gain range.
+**PRE** and **POST** show the input and output spectra. **PEAK** holds output peaks and **FREEZE** pauses the display. The footer menus set the spectral tilt (default 3 dB per octave) and graph range (default ±30 dB, up to ±60 dB).

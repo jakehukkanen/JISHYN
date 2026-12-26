@@ -112,37 +112,9 @@ impl Default for JEqParams {
             out_gain: gain("Out Gain", EQ_OUT_GAIN_MIN_DB, EQ_OUT_GAIN_MAX_DB),
             mix: percent("Mix", 0., 1.),
             phase_mode: EnumParam::new("Phase", EqPhaseModeParam::ZeroLatency),
-            range: EnumParam::new("Display Range", EqRangeParam::R18),
-            tilt: EnumParam::new("Analyzer Tilt", EqTiltParam::FourHalf),
+            range: EnumParam::new("Display Range", EqRangeParam::R30),
+            tilt: EnumParam::new("Analyzer Tilt", EqTiltParam::Three),
             bands: std::array::from_fn(|_| Box::default()),
-        }
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn parameter_roundtrips() {
-        let p = JEqParams::default();
-        assert_all_params_text_roundtrip(&p);
-        assert_eq!(
-            p.param_map()
-                .into_iter()
-                .map(|x| x.0)
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            151
-        );
-        assert_eq!(parse_hz("1 kHz"), parse_hz("1000 Hz"));
-        assert_eq!(parse_hz("NaN"), None);
-    }
-    #[test]
-    fn phase_debounce() {
-        let mut pdc = PdcDebouncer::default();
-        pdc.reset_reported(48000., 0);
-        for latency in [2048, 0] {
-            assert_eq!(pdc.update_block(latency, 11999), None);
-            assert_eq!(pdc.update_block(latency, 1), Some(latency));
         }
     }
 }
@@ -241,3 +213,44 @@ impl Vst3Plugin for JEqPlugin {
 }
 nih_export_clap!(JEqPlugin);
 nih_export_vst3!(JEqPlugin);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn display_defaults_preserve_saved_enum_indices() {
+        let p = JEqParams::default();
+        assert_eq!(p.tilt.value(), EqTiltParam::Three);
+        assert_eq!(p.range.value(), EqRangeParam::R30);
+        for (i, db) in [6., 12., 18., 30., 45., 60.].into_iter().enumerate() {
+            assert_eq!(EqRangeParam::from_index(i).db(), db);
+            assert_eq!(EQ_RANGE_ITEMS[i].1.to_index(), i);
+        }
+        assert_eq!(EqTiltParam::from_index(2), EqTiltParam::FourHalf);
+    }
+
+    #[test]
+    fn parameter_roundtrips() {
+        let p = JEqParams::default();
+        assert_all_params_text_roundtrip(&p);
+        assert_eq!(
+            p.param_map()
+                .into_iter()
+                .map(|x| x.0)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            151
+        );
+        assert_eq!(parse_hz("1 kHz"), parse_hz("1000 Hz"));
+        assert_eq!(parse_hz("NaN"), None);
+    }
+    #[test]
+    fn phase_debounce() {
+        let mut pdc = PdcDebouncer::default();
+        pdc.reset_reported(48000., 0);
+        for latency in [2048, 0] {
+            assert_eq!(pdc.update_block(latency, 11999), None);
+            assert_eq!(pdc.update_block(latency, 1), Some(latency));
+        }
+    }
+}

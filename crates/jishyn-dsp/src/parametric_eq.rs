@@ -13,7 +13,7 @@ use std::{
 };
 
 pub const EQ_MAX_BANDS: usize = 16;
-pub const EQ_SPECTRUM_BINS: usize = 128;
+pub const EQ_SPECTRUM_BINS: usize = crate::spectrum::SPECTRUM_DISPLAY_BINS;
 pub const EQ_FREQ_MIN_HZ: f32 = 10.;
 pub const EQ_FREQ_MAX_HZ: f32 = 22000.;
 pub const EQ_GAIN_MIN_DB: f32 = -30.;
@@ -28,7 +28,7 @@ pub const EQ_LINPHASE_FFT_SIZE: usize = 4096;
 const N: usize = EQ_LINPHASE_FFT_SIZE;
 const HOP: usize = N / 4;
 const LATENCY: usize = N / 2;
-const ANALYSIS: usize = 2048;
+const ANALYSIS: usize = 4096;
 pub fn eq_freq(n: f32) -> f32 {
     EQ_FREQ_MIN_HZ * (EQ_FREQ_MAX_HZ / EQ_FREQ_MIN_HZ).powf(n.clamp(0., 1.))
 }
@@ -43,9 +43,7 @@ pub fn eq_q(n: f32) -> f32 {
 pub fn eq_q_norm(q: f32) -> f32 {
     (q / EQ_Q_MIN).log(EQ_Q_MAX / EQ_Q_MIN).clamp(0., 1.)
 }
-pub fn eq_bin_hz(i: usize) -> f32 {
-    20. * 1000f32.powf(i as f32 / (EQ_SPECTRUM_BINS - 1) as f32)
-}
+pub use crate::spectrum::bin_hz as eq_bin_hz;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EqShape {
@@ -79,7 +77,7 @@ pub enum EqSlope {
     Db96,
 }
 impl EqSlope {
-    fn order(self) -> usize {
+    pub fn order(self) -> usize {
         [1, 2, 3, 4, 6, 8, 12, 16][self as usize]
     }
 }
@@ -358,7 +356,11 @@ impl Cascade {
                 }
                 for j in (0..order / 2).rev() {
                     let damping = ((2 * j + 1) as f64 * PI / (2. * order as f64)).sin()
-                        * if j == 0 { 0.707 / q } else { 1. };
+                        * if j == 0 {
+                            std::f64::consts::FRAC_1_SQRT_2 / q
+                        } else {
+                            1.
+                        };
                     let v = if hp { (1. + c) / 2. } else { (1. - c) / 2. };
                     result.push(Coeff::new(
                         [v, if hp { -2. * v } else { 2. * v }, v],
@@ -674,6 +676,7 @@ impl Default for EqTelemetry {
     }
 }
 struct Analyzer {
+    spectrum: crate::spectrum::SpectrumPlan,
     fft: Transform,
     ring: Vec<[C; 2]>,
     window: Vec<f32>,
@@ -681,8 +684,9 @@ struct Analyzer {
     pos: usize,
 }
 impl Analyzer {
-    fn new(planner: &mut FftPlanner<f32>) -> Self {
+    fn new(planner: &mut FftPlanner<f32>, sr: f32) -> Self {
         Self {
+            spectrum: crate::spectrum::SpectrumPlan::new(ANALYSIS, sr),
             fft: Transform::new(planner.plan_fft_forward(ANALYSIS)),
             ring: vec![[C::default(); 2]; ANALYSIS],
             window: (0..ANALYSIS)
@@ -692,7 +696,7 @@ impl Analyzer {
             pos: 0,
         }
     }
-    fn tick(&mut self, x: [C; 2], t: &EqTelemetry, sr: f32) {
+    fn tick(&mut self, x: [C; 2], t: &EqTelemetry) {
         self.ring[self.pos] = x;
         self.pos = (self.pos + 1) % ANALYSIS;
         if !self.pos.is_multiple_of(HOP) {
@@ -703,23 +707,11 @@ impl Analyzer {
                 *v = self.ring[(self.pos + i) % ANALYSIS][ch] * self.window[i]
             }
             self.fft.run(&mut self.work);
-            for (i, bin) in bins.iter().enumerate() {
-                // Pool each log interval so high-frequency tones cannot fall
-                // between display bins. Pack L and R into a complex FFT and
-                // combine both halves to preserve anti-phase signals.
-                let center = eq_bin_hz(i) * ANALYSIS as f32 / sr;
-                let half_step = 1000f32.powf(0.5 / (EQ_SPECTRUM_BINS - 1) as f32);
-                let lo = ((center / half_step).round() as usize).clamp(1, ANALYSIS / 2);
-                let hi = ((center * half_step).round() as usize).clamp(lo, ANALYSIS / 2);
-                let power = (lo..=hi)
-                    .map(|k| (self.work[k].norm_sqr() + self.work[ANALYSIS - k].norm_sqr()) * 0.25)
-                    .fold(0f32, f32::max);
-                let db = 20.
-                    * sample(power.sqrt() * 4. / ANALYSIS as f32)
-                        .max(1e-6)
-                        .log10();
-                bin.store(db.to_bits(), Relaxed)
-            }
+            // L and R share a complex FFT. Combine both halves to preserve side energy.
+            let powers = self.spectrum.powers(|k| {
+                (self.work[k].norm_sqr() + self.work[(ANALYSIS - k) % ANALYSIS].norm_sqr()) * 0.25
+            });
+            self.spectrum.publish(&powers, bins, HOP, true);
         }
     }
 }
@@ -753,7 +745,7 @@ impl ParametricEqStereo {
         Self {
             sr,
             linear: Linear::new(&mut planner),
-            analyzer: Analyzer::new(&mut planner),
+            analyzer: Analyzer::new(&mut planner, sr),
             dry: vec![[0.; 2]; LATENCY],
             pos: 0,
             history: Default::default(),
@@ -767,6 +759,7 @@ impl ParametricEqStereo {
     }
     pub fn set_sample_rate(&mut self, sr: f32) {
         self.sr = sr;
+        self.analyzer.spectrum = crate::spectrum::SpectrumPlan::new(ANALYSIS, sr);
         self.step = 1. - (-1. / (sr * 0.007)).exp();
         self.control_step = 1. - (-16. / (sr * 0.007)).exp();
         self.reset();
@@ -882,11 +875,8 @@ impl ParametricEqStereo {
             *l = blend(dry[0], wet[0]);
             *r = blend(dry[1], wet[1]);
             if let Some(meters) = meters {
-                self.analyzer.tick(
-                    [C::new(input[0], input[1]), C::new(*l, *r)],
-                    meters,
-                    self.sr,
-                )
+                self.analyzer
+                    .tick([C::new(input[0], input[1]), C::new(*l, *r)], meters)
             }
         }
     }
@@ -909,6 +899,30 @@ mod tests {
     }
     fn db(p: &EqProcessParams, f: f32) -> f32 {
         evaluate_eq_response_db(p, 48000., f, Left)
+    }
+    #[test]
+    fn cut_corner_magnitude_tracks_q() {
+        use EqSlope::*;
+        for shape in [LowCut, HighCut] {
+            for slope in [Db12, Db24, Db48, Db96] {
+                for q in [0.707, 10., 30.] {
+                    let band = EqBandParams {
+                        shape,
+                        slope,
+                        q,
+                        used: true,
+                        freq_hz: 1000.,
+                        ..Default::default()
+                    };
+                    let h = Cascade::design(band, 48000., 1.)
+                        .response(Z::from_polar(1., -2. * PI / 48.));
+                    assert!(
+                        (h.norm() - q as f64).abs() < 1e-8,
+                        "{shape:?} {slope:?} {q}"
+                    );
+                }
+            }
+        }
     }
     #[test]
     fn responses() {

@@ -338,6 +338,20 @@ dropdown popup {
   row-between: 2px;
 }
 
+.eq-bottom .dropdown-scroll-compact {
+  max-height: 208px;
+}
+
+.eq-enable .fx-subtab-lbl {
+  font-size: 15;
+}
+
+/* Leave room for the four-pixel popup translation. */
+.eq-bottom dropdown popup {
+  top: 1s;
+  bottom: 130%;
+}
+
 .dropdown-item {
   width: 1s;
   height: 20px;

@@ -3,10 +3,7 @@ mod drawer;
 mod graph;
 use super::{format_hz, params::*};
 use crate::{
-    controls::{
-        CrossButton, bold_label, build_enum_dropdown, build_param_readout_box,
-        build_segmented_tab_bar,
-    },
+    controls::{CrossButton, bold_label, build_enum_dropdown, build_segmented_tab_bar},
     shell::{UiKitEvent, ensure_canvas_bold_font},
     theme::{self, vg_color},
     tokens::*,
@@ -111,27 +108,20 @@ impl ParametricEqMeterSource for EqTelemetry {
 struct EqState {
     drawer: bool,
     selected: Option<usize>,
-    menu: Option<(usize, i32, i32)>,
     traces: [bool; 4],
 }
 #[derive(Clone, Copy)]
 enum Action {
     Drawer,
     Select(Option<usize>),
-    Menu(usize, i32, i32),
     Trace(usize),
 }
 impl Model for EqState {
     fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
         event.map(|a: &Action, meta| {
-            self.menu = None;
             match *a {
                 Action::Drawer => self.drawer = !self.drawer,
                 Action::Select(i) => self.selected = i,
-                Action::Menu(i, x, y) => {
-                    self.selected = Some(i);
-                    self.menu = Some((i, x, y))
-                }
                 Action::Trace(i) => self.traces[i] = !self.traces[i],
             }
             cx.needs_redraw();
@@ -169,7 +159,6 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
         EqState {
             drawer: false,
             selected: (0..EQ_MAX_BANDS).find(|&i| params.band_state(i).used),
-            menu: None,
             traces: [true, true, false, false],
         }
         .build(cx);
@@ -239,41 +228,23 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
         let Some(i) = (0..EQ_MAX_BANDS).find(|&i| !self.params.band_state(i).used) else {
             return;
         };
+        let shape = default_shape(hz);
         self.edit_band(cx, i, |b| {
             *b = EqBandParams {
                 used: true,
-                shape: default_shape(hz, gain).into(),
+                shape,
                 freq_hz: hz,
-                gain_db: gain.clamp(-30., 30.),
+                gain_db: if shape.has_gain() {
+                    gain.clamp(EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB)
+                } else {
+                    0.
+                },
                 ..Default::default()
             }
         });
         cx.emit(Action::Select(Some(i)));
     }
     pub fn header(self: &Arc<Self>, cx: &mut Context) {
-        if self.params.global().is_some() {
-            LedToggleSwitch::new(cx, P::lens(), |p| p.global().unwrap().enabled, "", "")
-                .width(Pixels(CONTROL_H))
-                .height(Pixels(CONTROL_H))
-                .top(Stretch(1.))
-                .bottom(Stretch(1.));
-        }
-        let meters = self.meters.clone();
-        bold_label(
-            cx,
-            P::lens().map(move |_| {
-                format!("PDC {} smp", meters.meters().reported_latency.load(Relaxed))
-            }),
-            "mini-label",
-        )
-        .width(Pixels(98.))
-        .height(Pixels(CONTROL_H))
-        .child_space(Stretch(1.))
-        .top(Stretch(1.))
-        .bottom(Stretch(1.));
-        pill(cx, "BANDS", 58., |cx| cx.emit(Action::Drawer))
-            .toggle_class("fx-subtab-active", EqState::drawer)
-            .id("eq-bands");
         let host = self.clone();
         build_segmented_tab_bar(
             cx,
@@ -287,8 +258,6 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
         .top(Stretch(1.))
         .bottom(Stretch(1.));
         let host = self.clone();
-        pill(cx, "+ ADD", 54., move |cx| host.add(cx, 1000., 0.)).id("eq-add");
-        let host = self.clone();
         pill(cx, "CLEAR", 54., move |cx| {
             for i in 0..EQ_MAX_BANDS {
                 if host.params.band_state(i).used {
@@ -297,36 +266,19 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
             }
             cx.emit(Action::Select(None))
         });
+        pill(cx, "BANDS", 58., |cx| cx.emit(Action::Drawer))
+            .toggle_class("fx-subtab-active", EqState::drawer)
+            .id("eq-bands");
     }
     pub fn body(self: &Arc<Self>, cx: &mut Context) {
         VStack::new(cx, |cx| {
             HStack::new(cx, |cx| {
-                ZStack::new(cx, |cx| {
-                    Graph::new(self.clone())
-                        .build(cx, |_| {})
-                        .id("eq-graph")
-                        .width(Stretch(1.))
-                        .height(Stretch(1.))
-                        .focusable(true);
-                    let host = self.clone();
-                    Binding::new(cx, EqState::menu, move |cx, m| {
-                        if let Some((i, x, y)) = m.get(cx) {
-                            VStack::new(cx, |cx| {
-                                host.band_header(cx, i, true);
-                                pill(cx, "CLOSE", 64., move |cx| cx.emit(Action::Select(Some(i))));
-                            })
-                            .class("hardware-module")
-                            .position_type(PositionType::SelfDirected)
-                            .left(Pixels(x as f32))
-                            .top(Pixels(y as f32))
-                            .width(Pixels(360.))
-                            .height(Pixels(64.))
-                            .child_space(Pixels(CARD_PAD))
-                            .row_between(Pixels(SPACE_SM));
-                        }
-                    });
-                })
-                .width(Stretch(1.));
+                Graph::new(self.clone())
+                    .build(cx, |_| {})
+                    .id("eq-graph")
+                    .width(Stretch(1.))
+                    .height(Stretch(1.))
+                    .focusable(true);
                 let host = self.clone();
                 Binding::new(cx, EqState::drawer, move |cx, open| {
                     if open.get(cx) {
@@ -343,52 +295,11 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                     let selected = sel.get(cx);
                     Binding::new(
                         cx,
-                        P::lens().map(move |p| {
-                            selected
-                                .filter(|&i| p.band_state(i).used)
-                                .or_else(|| (0..EQ_MAX_BANDS).find(|&i| p.band_state(i).used))
-                        }),
+                        P::lens().map(move |p| selected.filter(|&i| p.band_state(i).used)),
                         move |cx, idx| {
                             if let Some(i) = idx.get(cx) {
                                 panel.band_header(cx, i, true);
-                                for k in 0..3 {
-                                    Readout {
-                                        panel: panel.clone(),
-                                        index: i,
-                                        control: k,
-                                        drag: None,
-                                    }
-                                    .build(cx, |cx| {
-                                        if panel.params.global().is_none() {
-                                            bold_label(
-                                                cx,
-                                                P::lens().map(move |p| {
-                                                    eq_text(
-                                                        3 + i * 3 + k,
-                                                        p.band_state(i).normalized(k),
-                                                    )
-                                                }),
-                                                "mini-label",
-                                            )
-                                            .width(Stretch(1.))
-                                            .height(Stretch(1.))
-                                            .child_space(Stretch(1.))
-                                            .hoverable(false);
-                                        } else {
-                                            build_param_readout_box(cx, P::lens(), move |p| {
-                                                p.band(i).unwrap().values[k]
-                                            })
-                                            .width(Stretch(1.))
-                                            .height(Stretch(1.))
-                                            .hoverable(false);
-                                        }
-                                    })
-                                    .cursor(CursorIcon::NsResize)
-                                    .width(Pixels(94.))
-                                    .height(Pixels(CONTROL_H));
-                                }
-                                let host = panel.clone();
-                                pill(cx, "DELETE", 62., move |cx| host.remove(cx, i));
+                                panel.knobs(cx, Some(i), false);
                             } else {
                                 bold_label(cx, "Double-click curve to add a band", "mini-label")
                                     .width(Stretch(1.))
@@ -398,10 +309,20 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                         },
                     );
                 });
+                Element::new(cx)
+                    .class("route-divider")
+                    .width(Pixels(1.))
+                    .height(Pixels(EQ_ROW_H));
+                self.knobs(cx, None, false);
             })
-            .height(Pixels(EQ_INSPECTOR_H))
+            .id("eq-deck")
+            .class("eq-bottom")
+            .height(Pixels(EQ_FOOTER_H))
             .class("hardware-module")
-            .child_space(Stretch(1.))
+            .child_left(Pixels(SPACE_LG))
+            .child_right(Pixels(SPACE_LG))
+            .child_top(Stretch(1.))
+            .child_bottom(Stretch(1.))
             .col_between(Pixels(SPACE_MD));
             HStack::new(cx, |cx| {
                 for (i, label) in ["PRE", "POST", "PEAK", "FREEZE"].into_iter().enumerate() {
@@ -446,10 +367,24 @@ impl<P: ParametricEqUnitParams> ParametricEqPanel<P> {
                     .height(Pixels(CONTROL_H));
                 }
                 Element::new(cx).width(Stretch(1.));
-                self.knobs(cx, None, false);
+                let meters = self.meters.clone();
+                bold_label(
+                    cx,
+                    P::lens().map(move |_| {
+                        format!("PDC {} smp", meters.meters().reported_latency.load(Relaxed))
+                    }),
+                    "mini-label",
+                )
+                .width(Pixels(98.))
+                .height(Pixels(CONTROL_H))
+                .child_space(Stretch(1.))
+                .top(Stretch(1.))
+                .bottom(Stretch(1.));
             })
+            .id("eq-status")
+            .class("eq-bottom")
             .class("hardware-module")
-            .height(Pixels(EQ_FOOTER_H))
+            .height(Pixels(EQ_STATUS_H))
             .child_left(Pixels(SPACE_LG))
             .child_right(Pixels(SPACE_LG))
             .child_top(Stretch(1.))
@@ -513,99 +448,34 @@ fn eq_text(idx: usize, n: f32) -> String {
 const INDEX: [&str; 16] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
 ];
-fn default_shape(hz: f32, gain: f32) -> EqShapeParam {
-    use EqShapeParam::*;
-    match (hz, gain < -6.) {
-        (x, true) if x < 60. => LowCut,
-        (x, false) if x < 60. => LowShelf,
-        (x, true) if x > 10000. => HighCut,
-        (x, false) if x > 10000. => HighShelf,
-        _ => Bell,
+fn default_shape(hz: f32) -> EqShape {
+    use EqShape::*;
+    match hz {
+        ..40. => LowCut,
+        ..80. => LowShelf,
+        ..5000. => Bell,
+        ..10000. => HighShelf,
+        _ => HighCut,
     }
 }
 
-struct Readout<P> {
-    panel: Arc<ParametricEqPanel<P>>,
-    index: usize,
-    control: usize,
-    drag: Option<(f32, f32)>,
-}
-impl<P: ParametricEqUnitParams> Readout<P> {
-    fn cancel(&mut self, cx: &mut EventContext) {
-        if self.drag.take().is_some() {
-            if let Some(b) = self.panel.params.band(self.index) {
-                ParamSetter::new(self.panel.gui.as_ref()).end_set_parameter(b.values[self.control]);
-            }
-            cx.release();
-            cx.unlock_cursor_icon();
-            cx.set_active(false);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn horizontal_shape_boundaries() {
+        use EqShape::*;
+        for (hz, shape) in [
+            (39.99, LowCut),
+            (40., LowShelf),
+            (79.99, LowShelf),
+            (80., Bell),
+            (4999., Bell),
+            (5000., HighShelf),
+            (9999., HighShelf),
+            (10000., HighCut),
+        ] {
+            assert_eq!(default_shape(hz), shape);
         }
-    }
-}
-impl<P: ParametricEqUnitParams> View for Readout<P> {
-    fn event(&mut self, cx: &mut EventContext, event: &mut Event) {
-        event.map(|e, meta| {
-            let band = self.panel.params.band_state(self.index);
-            let param = self
-                .panel
-                .params
-                .band(self.index)
-                .map(|p| p.values[self.control]);
-            let active = self.control != 1 || band.shape.has_gain();
-            let setter = ParamSetter::new(self.panel.gui.as_ref());
-            match e {
-                WindowEvent::MouseDown(MouseButton::Left)
-                    if active && pointer_inside_control(cx) =>
-                {
-                    self.drag = Some((cx.mouse().cursory, band.normalized(self.control)));
-                    if let Some(param) = param {
-                        setter.begin_set_parameter(param);
-                    }
-                    capture_parameter_drag(cx, Self::cancel);
-                }
-                WindowEvent::MouseDoubleClick(MouseButton::Left)
-                    if active && pointer_inside_control(cx) =>
-                {
-                    self.panel.edit_band(cx, self.index, |b| {
-                        b.set_normalized(
-                            self.control,
-                            EqBandParams::default().normalized(self.control),
-                        )
-                    })
-                }
-                WindowEvent::MouseMove(_, y) if self.drag.is_some() => {
-                    let (last, value) = self.drag.unwrap();
-                    let speed = if cx.modifiers().shift() { 0.2 } else { 1. };
-                    let v =
-                        (value + (last - *y) * speed / (180. * cx.scale_factor())).clamp(0., 1.);
-                    self.drag = Some((*y, v));
-                    if let Some(p) = param {
-                        setter.set_parameter_normalized(p, v)
-                    } else {
-                        self.panel
-                            .edit_band(cx, self.index, |b| b.set_normalized(self.control, v))
-                    }
-                    cx.emit(UiKitEvent::ModValChanged);
-                }
-                WindowEvent::MouseUp(MouseButton::Left) => self.cancel(cx),
-                _ => return,
-            }
-            meta.consume()
-        });
-    }
-}
-
-#[test]
-fn placement_on_graph_selects_initial_shape() {
-    use EqShapeParam::*;
-    for (hz, db, shape) in [
-        (50., -7., LowCut),
-        (50., -6., LowShelf),
-        (60., -12., Bell),
-        (10000., 9., Bell),
-        (12000., 3., HighShelf),
-        (12000., -12., HighCut),
-    ] {
-        assert_eq!(default_shape(hz, db), shape)
     }
 }

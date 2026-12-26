@@ -14,7 +14,7 @@ use std::{
 
 pub const COLOR_MAX_FFT: usize = 4096;
 pub const COLOR_MAX_BINS: usize = COLOR_MAX_FFT / 2 + 1;
-pub const COLOR_SPECTRUM_BINS: usize = 96;
+pub const COLOR_SPECTRUM_BINS: usize = crate::spectrum::SPECTRUM_DISPLAY_BINS;
 const EPS: f32 = 1e-7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -172,40 +172,21 @@ fn clean(x: f32) -> f32 {
     if x.is_finite() { flush_denormal(x) } else { 0. }
 }
 
-#[derive(Clone, Copy)]
-enum DisplayBinMap {
-    Range(usize, usize),
-    Interp(f32),
-}
-
 struct Plan {
     forward: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
-    display_map: [DisplayBinMap; COLOR_SPECTRUM_BINS],
+    spectrum: crate::spectrum::SpectrumPlan,
 }
 impl Plan {
     fn new(planner: &mut FftPlanner<f32>, n: usize, sr: f32) -> Self {
-        // Match the scope's 25 Hz to 20 kHz log axis, including its endpoints.
-        let last = (COLOR_SPECTRUM_BINS - 1) as f32;
-        let fft_bin = |j: f32| 25. * 800_f32.powf(j / last) * n as f32 / sr;
-        let display_map = std::array::from_fn(|j| {
-            let j = j as f32;
-            let lo = fft_bin((j - 0.5).max(0.)).ceil() as usize;
-            let hi = (fft_bin((j + 0.5).min(last)).floor() as usize).min(n / 2);
-            if lo <= hi {
-                DisplayBinMap::Range(lo, hi)
-            } else {
-                DisplayBinMap::Interp(fft_bin(j).clamp(0., (n / 2) as f32))
-            }
-        });
         Self {
             forward: planner.plan_fft_forward(n),
             inverse: planner.plan_fft_inverse(n),
             window: (0..n)
                 .map(|i| 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos())
                 .collect(),
-            display_map,
+            spectrum: crate::spectrum::SpectrumPlan::new(n, sr),
         }
     }
 }
@@ -619,7 +600,14 @@ impl Frame {
             ch.ola[(start + i) % n] += out[i].re * w / (0.375 * overlap as f32 * n as f32);
         }
     }
-    fn publish(&self, channels: &[Channel; 2], plan: &Plan, sr: f32, t: &ColorTelemetry) {
+    fn publish(
+        &self,
+        channels: &[Channel; 2],
+        plan: &Plan,
+        sr: f32,
+        hop: usize,
+        t: &ColorTelemetry,
+    ) {
         let n = plan.window.len();
         let norm = |m: f32| (1. + 20. * (m * 4. / n as f32).max(EPS).log10() / 72.).clamp(0., 1.);
         let update = |slot: &AtomicU32, m| {
@@ -628,19 +616,12 @@ impl Frame {
                 Relaxed,
             )
         };
-        for (i, map) in plan.display_map.iter().enumerate() {
-            let sample = |x: &[f32]| match *map {
-                DisplayBinMap::Range(l, h) => x[l..=h].iter().copied().fold(0., f32::max),
-                DisplayBinMap::Interp(j) => interpolate(x, j),
-            };
-            update(
-                &t.spec_in[i],
-                sample(&channels[0].source.mag).max(sample(&channels[1].source.mag)),
-            );
-            update(
-                &t.spec_out[i],
-                sample(&channels[0].output).max(sample(&channels[1].output)),
-            );
+        for (slots, left, right) in [
+            (&t.spec_in, &channels[0].source.mag, &channels[1].source.mag),
+            (&t.spec_out, &channels[0].output, &channels[1].output),
+        ] {
+            let powers = plan.spectrum.powers(|k| left[k].max(right[k]).powi(2));
+            plan.spectrum.publish(&powers, slots, hop, false);
         }
         let mut energy = [0_f32; 12];
         for b in &self.bins[1..=n / 2] {
@@ -980,7 +961,7 @@ impl ColorStereo {
                         self.frame.render(ch, plan, self.cursor, self.sr, p);
                     }
                     if let Some(t) = t {
-                        self.frame.publish(&self.channels, plan, self.sr, t);
+                        self.frame.publish(&self.channels, plan, self.sr, hop, t);
                     }
                 }
             }
