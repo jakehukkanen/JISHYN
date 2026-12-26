@@ -17,7 +17,7 @@ Supports flexible natural arguments after `/code-review`:
 - `/code-review #39` or `/code-review pr 39` — review PR `#39`.
 - `/code-review <target> [focus] [mode]`:
   - **Focus (optional):** `dsp` (RT audio safety, math/clamps, sample-rate invariance), `ui` (Vizia/femtovg, tokens, widget math, FX Unit spec), `presets` (IDs, enum migrations, v1/v2 roundtrips). Defaults to full review.
-  - **Mode (optional):** `local` / `--no-post` (chat summary only, do not post to GitHub), `fix` (also propose/apply fixes after review). Defaults to always posting a `gh pr comment` on open PRs (both findings and LGTM).
+  - **Mode (optional):** `local` / `--no-post` (chat summary only, do not post to GitHub), `delta <base_sha>` (Round 2+ re-review auditing only `git diff <base_sha>..HEAD` + direct call sites against prior findings instead of re-reading unchanged files from `main`), `fix` (also propose/apply fixes after review). Defaults to always posting a `gh pr comment` on open PRs (both findings and LGTM).
 
 ---
 
@@ -47,7 +47,8 @@ Supports flexible natural arguments after `/code-review`:
    - **Preset & Parameter Stability:** Immutable `#[id = "..."]` strings; enum additions/renames paired with `presets/migrate.rs` v1/v2 migration & `enum_name_alias`; `with_value_to_string` paired with `with_string_to_value`; PDC latency reported only in `initialize()`.
    - **Vizia GUI, Theme & FX Unit Hygiene:** Zero `cx.add_timer(...)` calls (`vizia_baseview` never calls `process_timers()`; use `mount_ui_frame_sync` in `mod_bar.rs`); `ModValChanged` (not `ModUiChanged`) during continuous drags; no unsupported CSS selectors (`:focus-within`), no `.z_index` inside `ScrollView` / `fx_rack/`, no Unicode arrows inside `vizia::Button`, no `.hoverable(false)` wrapping interactive overlays, bound `femtovg` font before `fill_text`, theme-only colors, `tokens::*`, `FX Unit` naming (never `snapin`).
    - **Maintainability & Tests:** Flag duplicated boilerplate, silent fallbacks, `>150` lines added to `>800`-line files (suggesting a concrete extraction), and missing invariant-checking unit tests for new edge cases.
-   - **Verification & `pluginchamber` Coverage:** Flag as **Blocking** any PR modifying UI (`crates/jishyn-ui/`, `crates/jishyn/src/editor/`, `crates/plugins/`) or plugin runtime behavior without containerized `pluginchamber` verification evidence in the PR body (macOS `preview.rs` alone is insufficient), or adding a new standalone FX plugin without a `scenarios/*.toml` test in `scenarios/run_all.sh`.
+   - **Verification & `pluginchamber` Coverage:** Flag as **Blocking** any PR modifying UI (`crates/jishyn-ui/`, `crates/jishyn/src/editor/`, `crates/plugins/`) or plugin runtime behavior without containerized `pluginchamber` verification evidence in the PR body (or in the provided local gate summary file during pre-PR `local` reviews; macOS `preview.rs` alone is insufficient), or adding a new standalone FX plugin without a `scenarios/*.toml` test in `scenarios/run_all.sh`.
+   - **Delta Re-Review (`delta <base_sha>`):** Skip re-reading unchanged PR files from `main`; read `git diff <base_sha>..HEAD`, the prior round's findings, and only the directly touched files/call sites to confirm every finding is cleanly resolved with no regressions.
 
 4. **Report & Post Findings:**
    - Classify each verified issue as **Blocking** (with exact `file:line`, concrete failure scenario/math, and minimal fix) or **Maintainability / Non-Blocking**.
