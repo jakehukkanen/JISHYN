@@ -12,21 +12,21 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum CurveDynamicsMode {
     #[default]
     Comp = 0,
     Shape = 1,
 }
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum CurvePolarityMode {
     #[default]
     Sym = 0,
     Asym = 1,
 }
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum DetectorFilterMode {
     #[default]

@@ -657,19 +657,32 @@ fn rack_eq_and_comp_provision_modulate_and_retire_without_allocation() {
         jishyn_dsp::TransferCurvePreset::Glue4to1.to_curve(Default::default()),
     );
     offsets[ModDestination::fx_bus_slot_param(0, 0, 8).index()] = 1.;
-    for ty in [FxType::ParametricEq, FxType::Comp, FxType::Off] {
+    let mut bands = [jishyn_dsp::MbBandSettings::default(); 5];
+    bands[0].values[8] = 0.5;
+    bands[2].mode = jishyn_dsp::CurveDynamicsMode::Shape;
+    bands[4].values[8] = 0.2;
+    curves.set_bands(0, 0, bands);
+    for ty in [
+        FxType::ParametricEq,
+        FxType::Comp,
+        FxType::MultibandComp,
+        FxType::Off,
+    ] {
         queue.provision_slot(0, 0, ty, 1);
         rack.buses[0].slots[0] = FxSlotParams {
             fx_type: ty,
             enabled: true,
             params: FxSlotParams::default_params_for_type(ty),
+            eq_params: FxSlotParams::default_eq_params_for_type(ty),
+            extra_params: FxSlotParams::default_extra_params_for_type(ty),
+            mbc_band_count: jishyn_dsp::MbBandCount::Four,
             ..Default::default()
         };
         assert_no_alloc(|| {
             for phase in [EqPhaseMode::ZeroLatency, EqPhaseMode::LinearPhase] {
                 config.phase_mode = phase;
                 bank.set(0, 0, config);
-                state.load_curve_bank(&curves, rack.buses.each_ref());
+                state.load_curve_bank(&curves, rack.buses.each_mut());
                 state.load_eq_bank(&bank, rack.buses.each_mut());
                 for _ in 0..4096 {
                     let out = state.process_buses_sample(

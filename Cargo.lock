@@ -2288,6 +2288,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "j-mbcomp"
+version = "0.4.1"
+dependencies = [
+ "arc-swap",
+ "jishyn-dsp",
+ "jishyn-ui",
+ "nih_plug",
+ "nih_plug_vizia",
+]
+
+[[package]]
 name = "j-mbdist"
 version = "0.4.1"
 dependencies = [

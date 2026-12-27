@@ -27,6 +27,7 @@ pub use params::{
 pub mod talk_wah;
 pub use talk_wah::{TalkWahUnitParams, build_talk_wah_fx_unit_body};
 pub mod limiter;
+pub mod multiband_comp;
 pub mod multiband_dist;
 pub mod ott;
 pub mod params;
@@ -79,6 +80,15 @@ pub fn fx_slot_param_label(
     mb_tab: u8,
     param_idx: usize,
 ) -> &'static str {
+    if fx_ty == FxType::MultibandComp {
+        return [
+            "XOV 1", "XOV 2", "XOV 3", "MIX", "OUT GAIN", "B1 OUT", "B2 OUT", "B3 OUT", "B4 OUT",
+            "MSTR IN", "MSTR OUT", "MSTR MIX",
+        ]
+        .get(param_idx)
+        .copied()
+        .unwrap_or("--");
+    }
     if fx_ty == FxType::Comp {
         return [
             "IN", "ATK", "REL", "MIX", "OUT", "RMS", "WIDTH", "SC GAIN", "LOOK", "SC FREQ", "LINK",
@@ -326,7 +336,11 @@ pub fn fx_slot_param_label(
             2 => "PRE-DLY",
             _ => "MIX",
         },
-        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => "--",
+        FxType::MultibandComp
+        | FxType::Comp
+        | FxType::ParametricEq
+        | FxType::Color
+        | FxType::MultibandDist => "--",
     }
 }
 

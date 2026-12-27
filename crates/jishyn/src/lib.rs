@@ -274,7 +274,8 @@ impl JishynPlugin {
             return None;
         }
         std::mem::swap(&mut self.scratch_params, &mut self.staging_params);
-        self.engine.load_curve_bank(&curves, &self.scratch_params);
+        self.engine
+            .load_curve_bank(&curves, &mut self.scratch_params);
         self.engine.load_eq_bank(&eq, &mut self.scratch_params);
         self.last_wt_choices = next_choices;
         Some(epoch_before)
@@ -398,7 +399,7 @@ impl JishynPlugin {
         Self::populate_synth_params_into(&self.params, &mut self.scratch_params, tempo_bpm);
         self.engine.load_curve_bank(
             &nih_plug::util::permit_alloc(|| self.params.fx_curve_bank.load()),
-            &self.scratch_params,
+            &mut self.scratch_params,
         );
         self.engine.load_eq_bank(
             &nih_plug::util::permit_alloc(|| self.params.fx_eq_bank.load()),

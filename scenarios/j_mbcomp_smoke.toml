@@ -1,0 +1,235 @@
+name = "j_mbcomp_smoke"
+description = "Band selection, crossover automation, master shaping and audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-mbcomp.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 900
+height = 580
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "role:label&text:LOOK"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbcomp-xover"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-four"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "93503710"
+expected = 1.000
+tolerance = 0.01
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:XOV 3[0]"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-band-1"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-band-2"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-band-3"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-band-4"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-master"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-shape"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "194227806"
+expected = 1.000
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-asym"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1253194290"
+expected = 1.000
+tolerance = 0.01
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MIRROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-sym"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1253194290"
+expected = 0.000
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-comp"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "194227806"
+expected = 0.000
+tolerance = 0.01
+
+[[steps]]
+action = "mouse_drag"
+x1 = 276
+y1 = 86
+x2 = 345
+y2 = 86
+steps = 14
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3685298"
+expected = 0.600
+tolerance = 0.025
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-three"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "93503710"
+expected = 0.000
+tolerance = 0.01
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -18.0
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0
+

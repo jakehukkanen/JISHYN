@@ -99,7 +99,23 @@ impl Crossover {
     }
 }
 
+#[derive(Default)]
+pub struct MbCompTelemetry {
+    pub bands: [std::sync::Arc<super::CurveBandTelemetry>; 5],
+    pub spectrum: crate::EqTelemetry,
+}
+impl MbCompTelemetry {
+    pub(crate) fn clear(&self) {
+        self.spectrum.clear();
+        for meter in &self.bands {
+            meter.clear();
+        }
+    }
+}
+
 pub struct MultibandCurveComp {
+    analyzer: crate::parametric_eq::Analyzer,
+    gain: Option<f32>,
     sr: f32,
     mix_state: Option<f32>,
     slew: f32,
@@ -118,6 +134,8 @@ impl MultibandCurveComp {
         let sr = rate(sr);
         Self {
             sr,
+            analyzer: crate::parametric_eq::Analyzer::for_rate(sr),
+            gain: None,
             mix_state: None,
             slew: 1. - (-1000. / sr).exp(),
             count: MbBandCount::Three,
@@ -132,6 +150,8 @@ impl MultibandCurveComp {
         }
     }
     pub fn reset(&mut self) {
+        self.analyzer.reset();
+        self.gain = None;
         self.idle = 0;
         self.mix_state = None;
         for f in &mut self.filters {
@@ -149,6 +169,7 @@ impl MultibandCurveComp {
     }
     pub fn set_sample_rate(&mut self, sr: f32) {
         self.sr = rate(sr);
+        self.analyzer.set_sample_rate(self.sr);
         self.slew = 1. - (-1000. / self.sr).exp();
         self.hz = [0.; 3];
         for b in &mut self.bands {
@@ -170,6 +191,19 @@ impl MultibandCurveComp {
         p: &MbCurveCompParams,
         luts: [&BakedTransferLut; 5],
     ) -> (f32, f32) {
+        self.process_metered([in_l, in_r], [det_l, det_r], p, luts, 1., None)
+    }
+    pub fn process_metered(
+        &mut self,
+        input: Stereo,
+        key: Stereo,
+        p: &MbCurveCompParams,
+        luts: [&BakedTransferLut; 5],
+        gain: f32,
+        meters: Option<&MbCompTelemetry>,
+    ) -> (f32, f32) {
+        let [in_l, in_r] = input;
+        let [det_l, det_r] = key;
         if self.count != p.count {
             self.count = p.count;
             self.bands[3].reset();
@@ -208,7 +242,13 @@ impl MultibandCurveComp {
             } else {
                 (x, y)
             };
-            let (a, c) = self.bands[i].process_sample(x, y, kl, kr, b, luts[i]);
+            let (a, c) = self.bands[i].process_metered(
+                [x, y],
+                [kl, kr],
+                b,
+                luts[i],
+                meters.map(|m| m.bands[i].as_ref()),
+            );
             let aligned = self.align[i].tap([a, c], latency - b.latency_samples(self.sr));
             let audible = if listen { b.sc_listen } else { !solo || b.solo };
             if b.mute || !audible {
@@ -226,9 +266,13 @@ impl MultibandCurveComp {
         let key = self.key.tap([dl, dr], latency);
         let [kl, kr] = if p.master.external_sc { key } else { sum };
         // Keep MASTER running during audition so its filters and delays stay current.
-        let (a, b) = self
-            .master
-            .process_sample(sum[0], sum[1], kl, kr, &p.master, luts[4]);
+        let (a, b) = self.master.process_metered(
+            sum,
+            [kl, kr],
+            &p.master,
+            luts[4],
+            meters.map(|m| m.bands[4].as_ref()),
+        );
         let target = unit(p.mix);
         let parallel = if self.idle >= self.sr as u32 {
             self.mix_state = None;
@@ -245,7 +289,16 @@ impl MultibandCurveComp {
         } else {
             mix(dry, [a, b], parallel)
         };
-        (l, r)
+        let level = self.gain.get_or_insert(gain);
+        *level += (gain - *level) * self.slew;
+        let out = [clean(l * *level), clean(r * *level)];
+        if let Some(m) = meters {
+            m.spectrum
+                .sample_rate
+                .store(self.sr.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            self.analyzer.analyze(input.map(clean), out, &m.spectrum);
+        }
+        (out[0], out[1])
     }
 }
 

@@ -76,6 +76,14 @@ impl FxRackParams for JishynPluginParams {
     fn fx_curve_bank(&self) -> std::sync::Arc<jishyn_dsp::FxCurveBank> {
         self.fx_curve_bank.0.load_full()
     }
+    fn store_fx_bands(&self, bus: usize, slot: usize, bands: [jishyn_dsp::MbBandSettings; 5]) {
+        let current = self.fx_curve_bank();
+        if current.bands(bus, slot) != &bands {
+            let mut bank = (*current).clone();
+            bank.set_bands(bus, slot, bands);
+            self.fx_curve_bank.store_value(bank);
+        }
+    }
     fn store_fx_curve(&self, bus: usize, slot: usize, curve: jishyn_dsp::TransferCurve) {
         let current = self.fx_curve_bank();
         if *current.slot(bus, slot) != curve {

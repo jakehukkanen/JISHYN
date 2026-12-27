@@ -978,6 +978,7 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .seg-tab-item {
+    opacity: 1;
   opacity: 1;
   background-color: #26201b;
   border-width: 0px;
@@ -1451,3 +1452,7 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .eq-row { opacity: 1; }
+
+.mbc-card, .mbc-tabs, .mbc-card .fx-mb-side-btn {
+    opacity: 1;
+}

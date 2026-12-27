@@ -62,6 +62,11 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
     g_unit: Arc<dyn GuiContext>,
     m_unit: Arc<dyn FxRackHost<Params = P>>,
 ) {
+    if fx_type == FxType::MultibandComp {
+        let panel = mb_comp_panel(m_unit, g_unit, bus_idx, slot_idx, 0);
+        crate::fx_units::multiband_comp::build_mb_comp_fx_unit(cx, &panel, bus_idx, slot_idx);
+        return;
+    }
     if fx_type == FxType::Comp {
         let panel = comp_panel(m_unit, g_unit, bus_idx, slot_idx, 0);
         crate::fx_units::comp::build_comp_fx_unit(cx, &panel, bus_idx, slot_idx);
@@ -665,19 +670,6 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
                 &p.fx_bus_slots(self.bus_idx)[self.slot_idx].mb_bands[band].mix
             }
         }
-        struct RackMbTabHost<P: FxRackParams> {
-            bus_idx: usize,
-            slot_idx: usize,
-            mod_ui: Arc<dyn FxRackHost<Params = P>>,
-        }
-        impl<P: FxRackParams> MultibandTabHost for RackMbTabHost<P> {
-            fn mb_tab(&self) -> u8 {
-                self.mod_ui.fx_mb_tab(self.bus_idx, self.slot_idx)
-            }
-            fn set_mb_tab(&self, tab: u8) {
-                self.mod_ui.set_fx_mb_tab(self.bus_idx, self.slot_idx, tab);
-            }
-        }
         let p_scope = p_unit.clone();
         let m_scope = m_unit.clone();
         let tab_host = Arc::new(RackMbTabHost {
@@ -827,6 +819,64 @@ use crate::fx_units::{
     color::{ColorControls, ColorMeterSource, ColorPanel, ColorUnitParams},
     color_scales::{self, Notes},
 };
+struct RackMbTabHost<P: FxRackParams> {
+    bus_idx: usize,
+    slot_idx: usize,
+    mod_ui: Arc<dyn FxRackHost<Params = P>>,
+}
+impl<P: FxRackParams> MultibandTabHost for RackMbTabHost<P> {
+    fn mb_tab(&self) -> u8 {
+        self.mod_ui.fx_mb_tab(self.bus_idx, self.slot_idx)
+    }
+    fn set_mb_tab(&self, tab: u8) {
+        self.mod_ui.set_fx_mb_tab(self.bus_idx, self.slot_idx, tab);
+    }
+}
+use crate::fx_units::multiband_comp::{MbCompPanel, MbCompUnitParams, band_target};
+#[derive(Clone, Copy)]
+pub(super) struct MbSlot(usize, usize);
+pub(super) fn mb_comp_panel<P: FxRackParams>(
+    host: Arc<dyn FxRackHost<Params = P>>,
+    gui: Arc<dyn GuiContext>,
+    bus: usize,
+    slot: usize,
+    tag: u8,
+) -> Arc<MbCompPanel<P, MbSlot>> {
+    Arc::new(MbCompPanel {
+        params: host.params(),
+        gui,
+        adapter: MbSlot(bus, slot),
+        tabs: Some(Arc::new(RackMbTabHost {
+            bus_idx: bus,
+            slot_idx: slot,
+            mod_ui: host.clone(),
+        })),
+        meters: host.telemetry().mbc_telemetry(bus, slot).clone(),
+        targets: slot_mod_targets(host.as_ref(), bus, slot).map(|(d, h, _)| (d, h, tag)),
+    })
+}
+impl<P: FxRackParams> MbCompUnitParams<P> for MbSlot {
+    fn lens() -> impl Lens<Target = Arc<P>> + Clone {
+        P::params_lens()
+    }
+    fn count(self, p: &P) -> &EnumParam<super::params::MbBandCountParam> {
+        &p.fx_bus_slots(self.0)[self.1].mbc_n
+    }
+    fn global(self, p: &P, k: usize) -> &FloatParam {
+        p.fx_bus_slots(self.0)[self.1].param_at(k)
+    }
+    fn band(self, p: &P, i: usize) -> jishyn_dsp::MbBandSettings {
+        p.fx_curve_bank().bands(self.0, self.1)[i]
+    }
+    fn write(self, p: &P, i: usize, b: jishyn_dsp::MbBandSettings, _: &dyn GuiContext) {
+        let mut bands = *p.fx_curve_bank().bands(self.0, self.1);
+        bands[i] = b;
+        p.store_fx_bands(self.0, self.1, bands);
+    }
+    fn knob(self, p: &P, i: usize, k: usize) -> Option<&FloatParam> {
+        band_target(i, k).map(|idx| self.global(p, idx))
+    }
+}
 #[derive(Clone, Copy)]
 pub(super) struct CompSlot(usize, usize);
 pub(super) fn comp_panel<P: FxRackParams>(

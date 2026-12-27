@@ -551,6 +551,9 @@ impl ModUiState {
                     Self::fnv1a_mix(&mut h, 0);
                     continue;
                 }
+                if ty == FxType::MultibandComp {
+                    Self::fnv1a_mix(&mut h, fx.mbc_n.value() as u64);
+                }
                 if ty == FxType::Comp {
                     Self::fnv1a_mix(&mut h, fx.comp_mode.value() as u64);
                     Self::fnv1a_mix(&mut h, fx.comp_polarity.value() as u64);
@@ -838,12 +841,12 @@ impl ModUiState {
     pub fn fx_mb_tab(&self, bus: usize, slot: usize) -> u8 {
         self.mb_dist_tab[bus.min(NUM_FX_BUSES - 1)][slot.min(NUM_FX_SLOTS - 1)]
             .load(Ordering::Relaxed)
-            .min(4)
+            .min(5)
     }
 
     pub fn set_fx_mb_tab(&self, bus: usize, slot: usize, tab: u8) {
         self.mb_dist_tab[bus.min(NUM_FX_BUSES - 1)][slot.min(NUM_FX_SLOTS - 1)]
-            .store(tab.min(4), Ordering::Relaxed);
+            .store(tab.min(5), Ordering::Relaxed);
     }
 
     pub fn copy_fx_ui_state(

@@ -109,8 +109,10 @@ impl ShynkickPreset {
     }
     pub fn apply(&self, p: &ShynkickParams, gui: &dyn GuiContext) {
         for (id, ptr, _) in p.param_map() {
-            let Some(&v) = self.params.get(&id) else {
-                continue;
+            let v = match self.params.get(&id) {
+                Some(&value) => value,
+                None if id.starts_with("mbc_n_") || id.contains("_mbc_n_") => 0.,
+                None => continue,
             };
             // SAFETY: these are the host's live parameters, held by p for the entire gesture.
             unsafe {
@@ -304,6 +306,13 @@ fn portable_preset_roundtrip() {
         0,
         jishyn_dsp::TransferCurvePreset::Glue4to1.to_curve(jishyn_dsp::CurveFloorDb::Db72),
     );
+    let mut bands = [jishyn_dsp::MbBandSettings::default(); 5];
+    for (i, b) in bands.iter_mut().enumerate() {
+        b.curve = jishyn_dsp::TransferCurvePreset::ALL[i].to_curve(jishyn_dsp::CurveFloorDb::Db72);
+        b.values[1] = i as f32 / 5.;
+        b.solo = i == 2;
+    }
+    curves.set_bands(0, 1, bands);
     p.fx_curve_bank.store(curves.clone());
     p.sample_paths.lock().unwrap()[1] = "old/hit.wav".into();
     let preset = ShynkickPreset::capture(&p);

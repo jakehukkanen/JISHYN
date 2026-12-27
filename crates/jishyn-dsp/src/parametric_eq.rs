@@ -675,7 +675,7 @@ impl Default for EqTelemetry {
         }
     }
 }
-struct Analyzer {
+pub(crate) struct Analyzer {
     spectrum: crate::spectrum::SpectrumPlan,
     fft: Transform,
     ring: Vec<[C; 2]>,
@@ -684,6 +684,19 @@ struct Analyzer {
     pos: usize,
 }
 impl Analyzer {
+    pub(crate) fn for_rate(sr: f32) -> Self {
+        Self::new(&mut FftPlanner::new(), sr)
+    }
+    pub(crate) fn set_sample_rate(&mut self, sr: f32) {
+        self.spectrum = crate::spectrum::SpectrumPlan::new(ANALYSIS, sr);
+    }
+    pub(crate) fn reset(&mut self) {
+        self.ring.fill(Default::default());
+        self.pos = 0;
+    }
+    pub(crate) fn analyze(&mut self, input: [f32; 2], out: [f32; 2], t: &EqTelemetry) {
+        self.tick([C::new(input[0], input[1]), C::new(out[0], out[1])], t);
+    }
     fn new(planner: &mut FftPlanner<f32>, sr: f32) -> Self {
         Self {
             spectrum: crate::spectrum::SpectrumPlan::new(ANALYSIS, sr),
@@ -759,15 +772,14 @@ impl ParametricEqStereo {
     }
     pub fn set_sample_rate(&mut self, sr: f32) {
         self.sr = sr;
-        self.analyzer.spectrum = crate::spectrum::SpectrumPlan::new(ANALYSIS, sr);
+        self.analyzer.set_sample_rate(sr);
         self.step = 1. - (-1. / (sr * 0.007)).exp();
         self.control_step = 1. - (-16. / (sr * 0.007)).exp();
         self.reset();
     }
     pub fn reset(&mut self) {
         self.started = false;
-        self.analyzer.ring.fill([C::default(); 2]);
-        self.analyzer.pos = 0;
+        self.analyzer.reset();
         self.linear.reset();
         self.history = Default::default();
         self.pos = 0;

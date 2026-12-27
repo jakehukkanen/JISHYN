@@ -6,6 +6,7 @@ use crate::fx_units::params::{
 use crate::fx_units::{ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam};
 use std::sync::Arc;
 
+pub use crate::fx_units::params::MbBandCountParam;
 pub use crate::fx_units::{
     DiopserStagesParam, DistortionModeParam, FilterModeParam, FxFilterSlopeParam, PhaserPolesParam,
 };
@@ -194,6 +195,8 @@ pub enum FxTypeParam {
     ParametricEq,
     #[name = "Comp"]
     Comp,
+    #[name = "MB Comp"]
+    MultibandComp,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -218,6 +221,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::Convolution => Self::Convolution,
             jishyn_dsp::FxType::TalkWah => Self::TalkWah,
             jishyn_dsp::FxType::Comp => Self::Comp,
+            jishyn_dsp::FxType::MultibandComp => Self::MultibandComp,
             jishyn_dsp::FxType::Color => Self::Color,
             jishyn_dsp::FxType::ParametricEq => Self::ParametricEq,
         }
@@ -246,6 +250,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::Convolution => Self::Convolution,
             FxTypeParam::TalkWah => Self::TalkWah,
             FxTypeParam::Comp => Self::Comp,
+            FxTypeParam::MultibandComp => Self::MultibandComp,
             FxTypeParam::Color => Self::Color,
             FxTypeParam::ParametricEq => Self::ParametricEq,
         }
@@ -391,6 +396,8 @@ pub struct FxSlotPluginParams {
     pub p12: FloatParam,
     #[id = "fx_p13"]
     pub p13: FloatParam,
+    #[id = "mbc_n"]
+    pub mbc_n: EnumParam<MbBandCountParam>,
     #[id = "cmp_m"]
     pub comp_mode: EnumParam<CurveDynamicsModeParam>,
     #[id = "cmp_p"]
@@ -540,6 +547,7 @@ impl FxSlotPluginParams {
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             ),
             p13: FloatParam::new("Param 13", 0.5, FloatRange::Linear { min: 0., max: 1. }),
+            mbc_n: EnumParam::new("Band Count", MbBandCountParam::Three),
             comp_mode: EnumParam::new("Comp Mode", CurveDynamicsModeParam::Comp),
             comp_polarity: EnumParam::new("Comp Polarity", CurvePolarityModeParam::Sym),
             comp_dc_block: BoolParam::new("Comp DC Block", true),
@@ -661,6 +669,8 @@ impl FxSlotPluginParams {
             chorus_sync: self.chorus_sync.value(),
             talk_wah_bright: self.talk_wah_bright.value(),
             eq_phase: jishyn_dsp::EqPhaseMode::ZeroLatency,
+            mbc_band_count: self.mbc_n.value().into(),
+            mbc_latency: 0,
             comp_mode: self.comp_mode.value().into(),
             comp_polarity: self.comp_polarity.value().into(),
             comp_dc_block: self.comp_dc_block.value(),
