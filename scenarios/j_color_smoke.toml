@@ -939,9 +939,12 @@ ms = 180.0
 realtime_pacing = true
 
 [[steps]]
-action = "mouse_click"
-x = 244
-y = 308
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:100%[0]"
 button = "left"
 
 [[steps]]

@@ -195,7 +195,7 @@ fn build_settings_card_body(cx: &mut Context, persist: bool) {
         .height(Pixels(tokens::FX_UNIT_HEADER_H))
         .width(Stretch(1.0));
 
-        // Theme & Scale controls
+        // Settings controls
         VStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
                 bold_label(cx, "THEME", "mini-label")
@@ -214,6 +214,7 @@ fn build_settings_card_body(cx: &mut Context, persist: bool) {
                     .width(Stretch(1.0))
                     .height(Pixels(14.0));
                 build_ui_scale_picker(cx)
+                    .id("standalone-ui-scale-picker")
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::CONTROL_H));
             })
@@ -224,7 +225,7 @@ fn build_settings_card_body(cx: &mut Context, persist: bool) {
             VStack::new(cx, |cx| {
                 bold_label(cx, "DEFAULT CURVE FLOOR", "mini-label")
                     .width(Stretch(1.0))
-                    .height(Pixels(tokens::FX_UNIT_HEADER_H));
+                    .height(Pixels(14.0));
                 crate::widgets::build_curve_floor_picker(
                     cx,
                     FloorPreference::selected,
@@ -232,6 +233,7 @@ fn build_settings_card_body(cx: &mut Context, persist: bool) {
                 );
             })
             .row_between(Pixels(tokens::SPACE_XS))
+            .width(Stretch(1.0))
             .height(Auto);
         })
         .row_between(Pixels(tokens::SPACE_LG))
