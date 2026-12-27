@@ -268,11 +268,12 @@ impl Envelope {
         peak: f32,
         power: f32,
         rms: f32,
+        rms_coeff: f32,
         attack: f32,
         release: f32,
         lut: &BakedTransferLut,
     ) {
-        self.power = flush_denormal(blend(self.power, power, attack));
+        self.power = flush_denormal(blend(self.power, power, rms_coeff));
         let target = blend(peak, self.power.sqrt(), rms);
         self.level = flush_denormal(blend(
             self.level,
@@ -295,6 +296,7 @@ pub struct CurveCompBand {
     sr: f32,
     controls: Option<[f32; 5]>,
     slew: f32,
+    rms_coeff: f32,
     delay: Delay,
     listen_delay: Delay,
     detector: Detector,
@@ -314,6 +316,8 @@ impl CurveCompBand {
             sr,
             controls: None,
             slew: 1. - (-1000. / sr).exp(),
+            // A 2.5 ms power average decays in amplitude with the minimum 5 ms release.
+            rms_coeff: 1. - (-400. / sr).exp(),
             delay: Delay::new(1),
             listen_delay: Delay::new(1),
             detector: Detector::default(),
@@ -331,6 +335,7 @@ impl CurveCompBand {
     pub fn set_sample_rate(&mut self, sr: f32) {
         self.sr = rate(sr);
         self.slew = 1. - (-1000. / self.sr).exp();
+        self.rms_coeff = 1. - (-400. / self.sr).exp();
         self.dc.set_sample_rate(self.sr / 6.);
         self.reset();
     }
@@ -439,6 +444,7 @@ impl CurveCompBand {
                         blend(det[i].abs(), peak, link),
                         blend(power[i], mean, link),
                         unit(p.rms_blend),
+                        self.rms_coeff,
                         attack,
                         release,
                         lut,
@@ -526,6 +532,38 @@ mod tests {
         }
         let (l, r) = b.process_sample(1., 1., 1., 0., &p, &lut);
         assert!(l < 0.26 && r > 0.999);
+    }
+    #[test]
+    fn rms_slow_attack_and_fast_release_across_rates() {
+        let mut b = CurveCompBand::new(48000.);
+        let p = CurveBandParams {
+            rms_blend: 1.,
+            attack_ms: 250.,
+            release_ms: 5.,
+            ..Default::default()
+        };
+        let lut = table(Preset::Brickwall);
+        for sr in [44100., 96000.] {
+            b.set_sample_rate(sr);
+            for _ in 0..(sr * 0.25) as usize {
+                b.process_sample(1., 1., 1., 1., &p, &lut);
+            }
+            assert!((b.env[0].level - 0.632).abs() < 0.01);
+            for _ in 0..sr as usize {
+                b.process_sample(1., 1., 1., 1., &p, &lut);
+            }
+            assert!(b.env[0].gain_db < -10.);
+            for _ in 0..(sr * 0.005).round() as usize {
+                b.process_sample(0., 0., 0., 0., &p, &lut);
+            }
+            assert!((b.env[0].power.sqrt() - 0.368).abs() < 0.005);
+            // RMS amplitude and level each contribute a 5 ms pole.
+            assert!((b.env[0].level - 0.736).abs() < 0.01);
+            for _ in 0..(sr * 0.045) as usize {
+                b.process_sample(0., 0., 0., 0., &p, &lut);
+            }
+            assert!(b.env[0].gain_db.abs() < 0.02);
+        }
     }
     #[test]
     fn rms_power_safety_and_recovery() {

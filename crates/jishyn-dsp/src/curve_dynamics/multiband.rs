@@ -1,7 +1,7 @@
 use super::{
     BakedTransferLut, CurveBandParams, CurveCompBand,
-    band::{Delay, Stereo, clean, mix},
-    finite_clamped, rate,
+    band::{Delay, Stereo, clean, mix, rail},
+    finite_clamped, rate, unit,
 };
 use crate::{
     fx::{butterworth_allpass_coeffs, dynamics::Lr4BandFilter, flush_denormal, track_idle},
@@ -101,6 +101,8 @@ impl Crossover {
 
 pub struct MultibandCurveComp {
     sr: f32,
+    mix_state: Option<f32>,
+    slew: f32,
     count: MbBandCount,
     hz: [f32; 3],
     filters: [Crossover; 4],
@@ -113,8 +115,11 @@ pub struct MultibandCurveComp {
 }
 impl MultibandCurveComp {
     pub fn new(sr: f32) -> Self {
+        let sr = rate(sr);
         Self {
-            sr: rate(sr),
+            sr,
+            mix_state: None,
+            slew: 1. - (-1000. / sr).exp(),
             count: MbBandCount::Three,
             hz: [0.; 3],
             filters: Default::default(),
@@ -128,6 +133,7 @@ impl MultibandCurveComp {
     }
     pub fn reset(&mut self) {
         self.idle = 0;
+        self.mix_state = None;
         for f in &mut self.filters {
             f.reset();
         }
@@ -143,6 +149,7 @@ impl MultibandCurveComp {
     }
     pub fn set_sample_rate(&mut self, sr: f32) {
         self.sr = rate(sr);
+        self.slew = 1. - (-1000. / self.sr).exp();
         self.hz = [0.; 3];
         for b in &mut self.bands {
             b.set_sample_rate(sr);
@@ -218,18 +225,26 @@ impl MultibandCurveComp {
             .tap(dry, latency + p.master.latency_samples(self.sr));
         let key = self.key.tap([dl, dr], latency);
         let [kl, kr] = if p.master.external_sc { key } else { sum };
+        // Keep MASTER running during audition so its filters and delays stay current.
         let (a, b) = self
             .master
             .process_sample(sum[0], sum[1], kl, kr, &p.master, luts[4]);
-        let [l, r] = mix(
-            dry,
-            [a, b],
-            if listen || p.master.sc_listen || p.master.mute {
-                1.
-            } else {
-                p.mix
-            },
-        );
+        let target = unit(p.mix);
+        let parallel = if self.idle >= self.sr as u32 {
+            self.mix_state = None;
+            target
+        } else {
+            let state = self.mix_state.get_or_insert(target);
+            *state = flush_denormal(*state + (target - *state) * self.slew);
+            *state
+        };
+        let [l, r] = if listen && !p.master.sc_listen {
+            sum.map(rail)
+        } else if p.master.sc_listen || p.master.mute {
+            [a, b]
+        } else {
+            mix(dry, [a, b], parallel)
+        };
         (l, r)
     }
 }
@@ -239,26 +254,50 @@ mod tests {
     use super::*;
     use crate::{CurveDynamicsMode, TransferCurve};
     #[test]
+    fn global_mix_step_takes_one_millisecond_per_time_constant() {
+        let lut = TransferCurve::default().bake();
+        let mut mb = MultibandCurveComp::new(48000.);
+        let mut p = MbCurveCompParams::default();
+        p.master.ceiling_db = Some(-96.);
+        for sr in [44100., 96000.] {
+            mb.set_sample_rate(sr);
+            p.mix = 0.;
+            for _ in 0..4800 {
+                mb.process_sample(1., 1., 0., 0., &p, [&lut; 5]);
+            }
+            p.mix = 1.;
+            for i in 1..=(sr * 0.001).round() as usize {
+                let y = mb.process_sample(1., 1., 0., 0., &p, [&lut; 5]).0;
+                let expected = (-1000. * i as f32 / sr).exp();
+                assert!((y - expected).abs() < 0.001, "{sr} {i} {y}");
+            }
+        }
+    }
+    #[test]
     fn flat_reconstruction() {
         let lut = TransferCurve::default().bake();
         let mut p = MbCurveCompParams::default();
         let mut mb = MultibandCurveComp::new(48000.);
-        for count in [MbBandCount::Three, MbBandCount::Four] {
-            p.count = count;
-            for hz in [30., 160., 500., 1000., 2500., 4500., 10000., 18000.] {
-                mb.reset();
-                let mut power = 0.;
-                for i in 0..9600 {
-                    let x = (std::f64::consts::TAU * hz * i as f64 / 48000.).sin() as f32;
-                    let y = mb.process_sample(x, x, 0., 0., &p, [&lut; 5]).0;
-                    if i >= 4800 {
-                        power += y * y;
+        for sr in [44100., 48000., 96000.] {
+            mb.set_sample_rate(sr);
+            let frames = (sr * 0.1) as usize;
+            for count in [MbBandCount::Three, MbBandCount::Four] {
+                p.count = count;
+                for hz in [30., 160., 500., 1000., 2500., 4500., 10000., 18000.] {
+                    mb.reset();
+                    let mut power = 0.;
+                    for i in 0..2 * frames {
+                        let x = (std::f64::consts::TAU * hz * i as f64 / sr as f64).sin() as f32;
+                        let y = mb.process_sample(x, x, 0., 0., &p, [&lut; 5]).0;
+                        if i >= frames {
+                            power += y * y;
+                        }
                     }
+                    assert!(
+                        (10. * (2. * power / frames as f32).log10()).abs() < 0.05,
+                        "{sr} {count:?} {hz} {power}"
+                    );
                 }
-                assert!(
-                    (10. * (power / 2400.).log10()).abs() < 0.05,
-                    "{count:?} {hz} {power}"
-                );
             }
         }
     }
@@ -275,17 +314,21 @@ mod tests {
         let lut = TransferCurve::default().bake();
         let mut a = MultibandCurveComp::new(48000.);
         let mut b = MultibandCurveComp::new(48000.);
-        assert_eq!(a.latency_samples(&p), 0);
-        assert_eq!(b.latency_samples(&delayed), 336);
-        for i in 0..3000 {
-            let x = if i == 336 { 0.5 } else { 0. };
-            let y = if i == 0 { 0.5 } else { 0. };
-            let reference = a.process_sample(x, x, 0., 0., &p, [&lut; 5]);
-            let actual = b.process_sample(y, y, 0., 0., &delayed, [&lut; 5]);
-            assert!(
-                (reference.0 - actual.0).abs() < 1e-6,
-                "{i} {actual:?} {reference:?}"
-            );
+        for (sr, latency) in [(44100., 309), (48000., 336), (96000., 672)] {
+            a.set_sample_rate(sr);
+            b.set_sample_rate(sr);
+            assert_eq!(a.latency_samples(&p), 0);
+            assert_eq!(b.latency_samples(&delayed), latency);
+            for i in 0..3000 {
+                let x = if i == latency { 0.5 } else { 0. };
+                let y = if i == 0 { 0.5 } else { 0. };
+                let reference = a.process_sample(x, x, 0., 0., &p, [&lut; 5]);
+                let actual = b.process_sample(y, y, 0., 0., &delayed, [&lut; 5]);
+                assert!(
+                    (reference.0 - actual.0).abs() < 1e-6,
+                    "{sr} {i} {actual:?} {reference:?}"
+                );
+            }
         }
     }
     #[test]
@@ -344,6 +387,12 @@ mod tests {
         p.bands[0].external_sc = true;
         p.bands[0].sc_listen = true;
         p.bands[0].sc_gain_db = 6.;
+        assert!((run(&p, 6000.) - 0.249).abs() < 0.002);
+        p.mix = 0.;
+        p.master.mode = CurveDynamicsMode::Shape;
+        p.master.ceiling_db = Some(-24.);
+        assert!((run(&p, 6000.) - 0.249).abs() < 0.002);
+        p.master.mute = true;
         assert!((run(&p, 6000.) - 0.249).abs() < 0.002);
     }
 }
