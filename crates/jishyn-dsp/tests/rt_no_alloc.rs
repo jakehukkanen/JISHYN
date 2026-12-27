@@ -15,6 +15,67 @@ use jishyn_dsp::{
 static ALLOC_GUARD: AllocDisabler = AllocDisabler;
 
 #[test]
+fn curve_band_render_and_retired_guard_zero_alloc() {
+    use jishyn_dsp::curve_dynamics::*;
+    let mut band = CurveCompBand::new(192000.);
+    let (mut publisher, reader) = CurvePublisher::new(&TransferCurve::default());
+    let old = reader.load();
+    let mut curve = TransferCurvePreset::HardComparator.to_curve(CurveFloorDb::Db72);
+    curve.neg = TransferCurve::default().neg;
+    publisher.publish(&curve);
+    let mut p = CurveBandParams {
+        external_sc: true,
+        sc_filter: DetectorFilterMode::Bp,
+        polarity: CurvePolarityMode::Asym,
+        ..Default::default()
+    };
+    assert_no_alloc(|| {
+        drop(old);
+        for mode in [
+            CurveDynamicsMode::Comp,
+            CurveDynamicsMode::Shape,
+            CurveDynamicsMode::Comp,
+        ] {
+            p.mode = mode;
+            for ms in [0., 10., 2.] {
+                p.lookahead_ms = ms;
+                let lut = reader.load();
+                for i in 0..2048 {
+                    let x = (i as f32 * 0.1).sin();
+                    std::hint::black_box(band.process_sample(x, -x, 0.2, x, &p, &lut));
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn curve_multiband_render_zero_alloc() {
+    use jishyn_dsp::curve_dynamics::*;
+    let mut mb = MultibandCurveComp::new(48000.);
+    let lut = TransferCurvePreset::Glue4to1
+        .to_curve(CurveFloorDb::Db96)
+        .bake();
+    let mut p = MbCurveCompParams::default();
+    p.bands[0].lookahead_ms = 5.;
+    p.bands[1].mode = CurveDynamicsMode::Shape;
+    p.bands[2].external_sc = true;
+    p.master.lookahead_ms = 10.;
+    assert_no_alloc(|| {
+        for count in [MbBandCount::Three, MbBandCount::Four, MbBandCount::Three] {
+            p.count = count;
+            for mode in [CurveDynamicsMode::Comp, CurveDynamicsMode::Shape] {
+                p.master.mode = mode;
+                for i in 0..2048 {
+                    let x = (i as f32 * 0.1).sin();
+                    std::hint::black_box(mb.process_sample(x, -x, 0.2, x, &p, [&lut; 5]));
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn audio_thread_polyphony_mpe_voice_stealing_and_all_fx_zero_alloc() {
     let bank = WavetableBank::new();
     let wt = bank.factory_table(jishyn_dsp::FactoryWavetable::BasicShapes);
