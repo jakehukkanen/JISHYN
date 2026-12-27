@@ -6,6 +6,8 @@ pub mod envelope;
 pub mod filter;
 pub use fx::talk_wah::*;
 pub mod color;
+pub mod curve_dynamics;
+pub use curve_dynamics::*;
 pub mod fx;
 pub use color::*;
 pub mod henshyn;
