@@ -303,6 +303,10 @@ mod pill;
 mod pitch_box;
 mod ratio;
 mod switch;
+mod transfer_curve;
+
+pub(crate) use transfer_curve::build_curve_floor_picker;
+pub use transfer_curve::{TransferCurveEditor, TransferCurveEvent};
 
 pub use knob::{KnobDimExt, RotaryKnob};
 pub use pill::ParamStepPill;
@@ -329,11 +333,7 @@ mod tests {
         ));
         assert!(!is_scroll_wheel_guarded(100.0, 200.0));
     }
-}
 
-#[cfg(test)]
-mod range_tests {
-    use super::*;
     #[test]
     fn signed_depth_precision() {
         assert_eq!(format_mod_depth_pct(-0.0001), "+0%");

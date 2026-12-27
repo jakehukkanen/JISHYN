@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jishyn_dsp::FxType;
+use jishyn_dsp::{CurveFloorDb, FxType};
 use nih_plug::prelude::{BoolParam, Editor, GuiContext, IntParam};
 use nih_plug_vizia::vizia::prelude::*;
 use nih_plug_vizia::{ViziaState, ViziaTheming, create_vizia_editor};
@@ -27,6 +27,8 @@ pub struct StandaloneFxConfig {
     pub ui_scale: u32,
     #[serde(default)]
     pub impulses_dir: Option<String>,
+    #[serde(default)]
+    pub default_curve_floor_db: CurveFloorDb,
 }
 
 impl Default for StandaloneFxConfig {
@@ -35,6 +37,7 @@ impl Default for StandaloneFxConfig {
             theme: "Studio Amber".to_string(),
             ui_scale: 100,
             impulses_dir: None,
+            default_curve_floor_db: CurveFloorDb::Db96,
         }
     }
 }
@@ -63,10 +66,23 @@ impl StandaloneFxConfig {
         let Some(path) = Self::config_file_path() else {
             return Self::default();
         };
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            return Self::default();
-        };
-        serde_json::from_str(&raw).unwrap_or_default()
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        Self::with_floor_fallback(&raw, || {
+            let raw = std::fs::read_to_string(path.with_file_name("config.json")).ok()?;
+            let config: serde_json::Value = serde_json::from_str(&raw).ok()?;
+            serde_json::from_value(config.get("default_curve_floor_db")?.clone()).ok()
+        })
+    }
+
+    // Resolve before serde defaults obscure the difference between absent and explicit Db96.
+    fn with_floor_fallback(raw: &str, fallback: impl FnOnce() -> Option<CurveFloorDb>) -> Self {
+        let value: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+        let missing = value.get("default_curve_floor_db").is_none();
+        let mut cfg: Self = serde_json::from_value(value).unwrap_or_default();
+        if missing {
+            cfg.default_curve_floor_db = fallback().unwrap_or_default();
+        }
+        cfg
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -140,8 +156,33 @@ pub struct StandaloneFxHeaderSpec {
     pub fx_type: FxType,
 }
 
-fn build_settings_card_body(cx: &mut Context) {
+#[derive(Lens)]
+struct FloorPreference {
+    selected: CurveFloorDb,
+    persist: bool,
+}
+
+impl Model for FloorPreference {
+    fn event(&mut self, _: &mut EventContext, event: &mut Event) {
+        event.map(|floor: &CurveFloorDb, meta| {
+            self.selected = *floor;
+            if self.persist {
+                let mut config = StandaloneFxConfig::load();
+                config.default_curve_floor_db = *floor;
+                let _ = config.save();
+            }
+            meta.consume();
+        });
+    }
+}
+
+fn build_settings_card_body(cx: &mut Context, persist: bool) {
     VStack::new(cx, |cx| {
+        FloorPreference {
+            selected: StandaloneFxConfig::load().default_curve_floor_db,
+            persist,
+        }
+        .build(cx);
         // Card header strip
         HStack::new(cx, |cx| {
             bold_label(cx, "SETTINGS", "module-title")
@@ -154,7 +195,7 @@ fn build_settings_card_body(cx: &mut Context) {
         .height(Pixels(tokens::FX_UNIT_HEADER_H))
         .width(Stretch(1.0));
 
-        // Theme & Scale controls
+        // Settings controls
         VStack::new(cx, |cx| {
             VStack::new(cx, |cx| {
                 bold_label(cx, "THEME", "mini-label")
@@ -173,8 +214,23 @@ fn build_settings_card_body(cx: &mut Context) {
                     .width(Stretch(1.0))
                     .height(Pixels(14.0));
                 build_ui_scale_picker(cx)
+                    .id("standalone-ui-scale-picker")
                     .width(Stretch(1.0))
                     .height(Pixels(tokens::CONTROL_H));
+            })
+            .row_between(Pixels(tokens::SPACE_XS))
+            .width(Stretch(1.0))
+            .height(Auto);
+
+            VStack::new(cx, |cx| {
+                bold_label(cx, "DEFAULT CURVE FLOOR", "mini-label")
+                    .width(Stretch(1.0))
+                    .height(Pixels(14.0));
+                crate::widgets::build_curve_floor_picker(
+                    cx,
+                    FloorPreference::selected,
+                    |cx, floor| cx.emit(floor),
+                );
             })
             .row_between(Pixels(tokens::SPACE_XS))
             .width(Stretch(1.0))
@@ -309,7 +365,7 @@ pub fn build_standalone_fx_shell<Params, FEnabled, FBody>(
                     let show_settings = settings_lens.get(cx);
                     if show_settings {
                         VStack::new(cx, |cx| {
-                            build_settings_card_body(cx);
+                            build_settings_card_body(cx, persist_settings);
                         })
                         .class("hardware-module")
                         .class("fx-full-card")
@@ -619,11 +675,11 @@ pub fn build_workstation_shell<Params: Send + Sync + 'static>(
                 StandaloneFxUiData::<Params>::show_settings,
                 move |cx, settings| {
                     if settings.get(cx) {
-                        VStack::new(cx, build_settings_card_body)
+                        VStack::new(cx, |cx| build_settings_card_body(cx, persist_settings))
                             .class("hardware-module")
                             .class("fx-full-card")
                             .width(Pixels(tokens::EXPANDED_SETTINGS_CARD_W))
-                            .height(Pixels(148.0))
+                            .height(Pixels(200.0))
                             .space(Stretch(1.0));
                     } else {
                         build_body(cx);
@@ -640,4 +696,27 @@ pub fn build_workstation_shell<Params: Send + Sync + 'static>(
     .class("plugin-root")
     .width(Stretch(1.0))
     .height(Stretch(1.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_floor_defaults_and_explicit_choice_wins() {
+        let old = r#"{"theme":"Studio Amber","ui_scale":150}"#;
+        let cfg: StandaloneFxConfig = serde_json::from_str(old).unwrap();
+        assert_eq!(cfg.default_curve_floor_db, CurveFloorDb::Db96);
+        assert_eq!(cfg.ui_scale, 150);
+        let fallback = || Some(CurveFloorDb::Db60);
+        assert_eq!(
+            StandaloneFxConfig::with_floor_fallback(old, fallback).default_curve_floor_db,
+            CurveFloorDb::Db60
+        );
+        let saved = serde_json::to_string(&cfg).unwrap();
+        assert_eq!(
+            StandaloneFxConfig::with_floor_fallback(&saved, fallback),
+            cfg
+        );
+    }
 }

@@ -869,6 +869,18 @@ led-toggle:checked:hover .switch-label {
   border-radius: 4px;
 }
 
+.curve-editor-frame,
+.dynamics-history-frame {
+  border-radius: 4px;
+  opacity: 1;
+}
+
+.curve-toolbar {
+  child-top: 1s;
+  child-bottom: 1s;
+  opacity: 1;
+}
+
 .snap-btn {
   background-color: #29221c;
   border-width: 1px;

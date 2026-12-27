@@ -916,9 +916,96 @@ pub fn assert_all_params_text_roundtrip<P: Params>(params: &P) {
     }
 }
 
+/// Attach the DSP mapping and its inverse together to a normalized parameter.
+macro_rules! curve_formatter {
+    ($name:ident, $inverse:ident, $parse:ident, $fmt:literal) => {
+        pub fn $name(param: FloatParam) -> FloatParam {
+            param
+                .with_value_to_string(Arc::new(|v| format!($fmt, jishyn_dsp::$name(v))))
+                .with_string_to_value(Arc::new(|s| {
+                    $parse(s)
+                        .filter(|v| v.is_finite())
+                        .map(jishyn_dsp::$inverse)
+                }))
+        }
+    };
+}
+
+curve_formatter!(curve_gain_db, curve_gain_to_norm, parse_db, "{:+.2} dB");
+curve_formatter!(curve_attack_ms, curve_attack_to_norm, parse_ms, "{:.3} ms");
+curve_formatter!(
+    curve_release_ms,
+    curve_release_to_norm,
+    parse_ms,
+    "{:.2} ms"
+);
+curve_formatter!(
+    curve_lookahead_ms,
+    curve_lookahead_to_norm,
+    parse_ms,
+    "{:.2} ms"
+);
+curve_formatter!(
+    curve_sc_freq_hz,
+    curve_sc_freq_to_norm,
+    parse_hz,
+    "{:.1} Hz"
+);
+curve_formatter!(curve_width_pct, curve_width_to_norm, parse_pct, "{:.1}%");
+curve_formatter!(
+    mb_comp_xover1_hz,
+    mb_comp_xover1_to_norm,
+    parse_hz,
+    "{:.1} Hz"
+);
+curve_formatter!(
+    mb_comp_xover2_hz,
+    mb_comp_xover2_to_norm,
+    parse_hz,
+    "{:.1} Hz"
+);
+curve_formatter!(
+    mb_comp_xover3_hz,
+    mb_comp_xover3_to_norm,
+    parse_hz,
+    "{:.1} Hz"
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curve_parameter_roundtrips() {
+        use nih_plug::prelude::Param;
+        for attach in [
+            curve_gain_db,
+            curve_attack_ms,
+            curve_release_ms,
+            curve_lookahead_ms,
+            curve_sc_freq_hz,
+            curve_width_pct,
+            mb_comp_xover1_hz,
+            mb_comp_xover2_hz,
+            mb_comp_xover3_hz,
+        ] {
+            let param = attach(FloatParam::new(
+                "Curve",
+                0.5,
+                FloatRange::Linear { min: 0., max: 1. },
+            ));
+            for i in 0..=100 {
+                let norm = i as f32 / 100.;
+                let text = param.normalized_value_to_string(norm, true);
+                let parsed = param.string_to_normalized_value(&text).unwrap();
+                assert!(
+                    (parsed - norm).abs() < 0.001,
+                    "{norm} -> {text} -> {parsed}"
+                );
+            }
+            assert_eq!(param.string_to_normalized_value("NaN"), None);
+        }
+    }
 
     #[test]
     fn eq_log_controls_reject_nonpositive_values() {
