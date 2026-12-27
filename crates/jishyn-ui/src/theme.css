@@ -978,7 +978,6 @@ scrollview:checked > scrollbar:active .thumb {
 }
 
 .seg-tab-item {
-    opacity: 1;
   opacity: 1;
   background-color: #26201b;
   border-width: 0px;

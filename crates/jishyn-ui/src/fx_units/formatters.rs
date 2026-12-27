@@ -135,7 +135,7 @@ pub fn format_fx_slot_param_value(
             0 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover1_hz(norm)),
             1 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover2_hz(norm)),
             2 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover3_hz(norm)),
-            3 | 11 => format!("{:.1}%", norm * 100.),
+            3 | 11 => format!("{:.1}%", norm.clamp(0., 1.) * 100.),
             _ => format!("{:+.2} dB", jishyn_dsp::curve_gain_db(norm)),
         };
     }

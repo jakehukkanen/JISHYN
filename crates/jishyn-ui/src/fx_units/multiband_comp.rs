@@ -166,15 +166,21 @@ impl<P: Send + Sync + 'static, A: MbCompUnitParams<P>> MbCompPanel<P, A> {
     ) {
         let a = self.adapter;
         let host = self.clone();
+        let disabled = i == 4 && title == "SOLO";
         Button::new(
             cx,
             move |cx| {
+                if disabled {
+                    return;
+                }
                 host.update(i, change);
                 cx.emit(UiKitEvent::ModValChanged);
             },
             move |cx| bold_label(cx, title, "fx-subtab-lbl").hoverable(false),
         )
         .class("fx-mb-side-btn")
+        .disabled(disabled)
+        .opacity(if disabled { 0.4 } else { 1. })
         .toggle_class(
             "fx-subtab-active",
             A::lens().map(move |p| read(&a.band(p, i))),
@@ -503,7 +509,7 @@ fn build<P: Send + Sync + 'static, A: MbCompUnitParams<P>>(
             let four = four.get(cx);
             VStack::new(cx, |cx| {
                 let mut band = panel.tabs.as_ref().map_or(0, |t| t.mb_tab() as usize);
-                if (!four && band == 3) || (!compact && band == 5) {
+                if band > 5 || (!four && band == 3) || (!compact && band == 5) {
                     band = 0;
                 }
                 Selection { band }.build(cx);
