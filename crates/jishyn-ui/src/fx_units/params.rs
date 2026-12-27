@@ -9,6 +9,29 @@ use jishyn_dsp::{
 use nih_plug::prelude::Enum;
 use serde::{Deserialize, Serialize};
 
+macro_rules! curve_enum {
+    ($param:ident, $dsp:ident, $($variant:ident => $label:tt),+) => {
+        #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum $param {
+            $(#[name = $label] $variant),+
+        }
+
+        impl From<$param> for jishyn_dsp::$dsp {
+            fn from(value: $param) -> Self {
+                match value {
+                    $($param::$variant => Self::$variant),+
+                }
+            }
+        }
+    };
+}
+
+curve_enum!(CurveDynamicsModeParam, CurveDynamicsMode, Comp => "COMP", Shape => "SHAPE");
+curve_enum!(CurvePolarityModeParam, CurvePolarityMode, Sym => "SYM", Asym => "ASYM");
+curve_enum!(DetectorFilterModeParam, DetectorFilterMode, Off => "OFF", Hp => "HP", Bp => "BP", Lp => "LP");
+curve_enum!(CurveFloorDbParam, CurveFloorDb, Db60 => "-60 dB", Db72 => "-72 dB", Db96 => "-96 dB");
+curve_enum!(MbBandCountParam, MbBandCount, Three => "3-BAND", Four => "4-BAND");
+
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DistortionModeParam {
     #[name = "Tube"]

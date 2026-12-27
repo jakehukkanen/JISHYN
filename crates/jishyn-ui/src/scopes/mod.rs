@@ -9,7 +9,9 @@ use nih_plug_vizia::vizia::vg;
 
 use crate::theme::{self, ThemePalette};
 
+mod dynamics_history;
 pub mod fx_scopes;
+pub use dynamics_history::DynamicsHistoryScope;
 pub mod spectrum;
 
 pub use fx_scopes::{
