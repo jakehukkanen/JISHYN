@@ -258,7 +258,12 @@ impl Plugin for JCompPlugin {
             let (Some(l), Some(r)) = (ch.next(), ch.next()) else {
                 continue;
             };
-            let (dl, dr) = key.map_or((*l, *r), |(left, right)| (left[i], right[i]));
+            let (dl, dr) = key.map_or((*l, *r), |(left, right)| {
+                (
+                    left.get(i).copied().unwrap_or(0.0),
+                    right.get(i).copied().unwrap_or(0.0),
+                )
+            });
             (*l, *r) = self.band.process_sample(*l, *r, dl, dr, &p, &curve.table);
         }
         ProcessStatus::Normal
@@ -345,6 +350,14 @@ mod tests {
         assert_eq!(restored.curve.current.load().table, c.bake());
     }
     fn block(plugin: &mut JCompPlugin, host: &mut Host, stereo: bool) -> f32 {
+        block_with_key(plugin, host, stereo, 1000)
+    }
+    fn block_with_key(
+        plugin: &mut JCompPlugin,
+        host: &mut Host,
+        stereo: bool,
+        key_samples: usize,
+    ) -> f32 {
         let mut l = [0.02; 1000];
         let mut r = l;
         let mut key_l = [1.; 1000];
@@ -357,10 +370,10 @@ mod tests {
                 v.push(&mut l);
                 v.push(&mut r);
             });
-            key.set_slices(1000, |v| {
-                v.push(&mut key_l);
+            key.set_slices(key_samples, |v| {
+                v.push(&mut key_l[..key_samples]);
                 if stereo {
-                    v.push(&mut key_r);
+                    v.push(&mut key_r[..key_samples]);
                 }
             });
         }
@@ -372,7 +385,19 @@ mod tests {
             },
             host,
         );
+        assert!(l.iter().chain(&r).all(|s| s.is_finite()));
         l[999]
+    }
+    #[test]
+    fn empty_and_short_external_sidechains_keep_output_finite() {
+        for stereo in [true, false] {
+            let mut plugin = JCompPlugin::default();
+            let mut host = Host::default();
+            Arc::get_mut(&mut plugin.params).unwrap().ext_sc = BoolParam::new("External", true);
+            for key_samples in [0, 64] {
+                block_with_key(&mut plugin, &mut host, stereo, key_samples);
+            }
+        }
     }
     #[test]
     fn aux_ducks_both_layouts() {
