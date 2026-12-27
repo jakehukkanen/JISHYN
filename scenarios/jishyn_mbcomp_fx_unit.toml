@@ -1,0 +1,194 @@
+name = "jishyn_mbcomp_fx_unit"
+description = "MB Comp rack tabs, fourth band and shared pop-out."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 160
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "role:label&text:MB Comp[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbcomp-preview"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p6_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbc-band-1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbc-band-2"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbc-band-3"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbc-master"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-xov"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbcomp-xover"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-four"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1916732276"
+expected = 1.000
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-band-4"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p9_1"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-edit"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-MBCOMP[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbcomp-xover"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-shape"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:mbc-asym"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MIRROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:fx-popout-close"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:mbcomp-preview"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+

@@ -161,9 +161,66 @@ impl CurveReader {
     }
 }
 
+/// Normalized continuous values follow the single-band Comp knob order.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MbBandSettings {
+    pub curve: TransferCurve,
+    pub values: [f32; 11],
+    pub mode: crate::CurveDynamicsMode,
+    pub polarity: crate::CurvePolarityMode,
+    pub filter: crate::DetectorFilterMode,
+    pub enabled: bool,
+    pub dc: bool,
+    pub solo: bool,
+    pub mute: bool,
+}
+impl Default for MbBandSettings {
+    fn default() -> Self {
+        Self {
+            curve: Default::default(),
+            values: [0.5, 0.588592, 0.5, 1., 0.5, 0., 0.5, 0.5, 0., 0.259384, 1.],
+            mode: Default::default(),
+            polarity: Default::default(),
+            filter: Default::default(),
+            enabled: true,
+            dc: true,
+            solo: false,
+            mute: false,
+        }
+    }
+}
+impl MbBandSettings {
+    pub fn params(&self) -> crate::CurveBandParams {
+        let v = self.values.map(super::unit);
+        let mut p = crate::FxSlotParams {
+            enabled: self.enabled,
+            comp_mode: self.mode,
+            comp_polarity: self.polarity,
+            comp_dc_block: self.dc,
+            comp_sc_filter: self.filter,
+            ..Default::default()
+        }
+        .comp_params(
+            [v[0], v[1], v[2], v[3]],
+            [v[4], v[5], v[6], v[7]],
+            [v[8], v[9], v[10], 0.],
+        );
+        p.solo = self.solo;
+        p.mute = self.mute;
+        p
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+struct MbEntry {
+    settings: [MbBandSettings; 5],
+    tables: [Arc<BakedTransferLut>; 5],
+}
+
 /// Sparse bus:slot JSON. N is the total slot count across buses.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurveBank<const N: usize> {
+    mb: Box<[Arc<MbEntry>]>,
     slots: Box<[TransferCurve]>,
     tables: Box<[Arc<BakedTransferLut>]>,
 }
@@ -173,13 +230,34 @@ impl<const N: usize> Default for CurveBank<N> {
         // All untouched slots share one immutable table. Edits replace only the selected entry.
         let curve = TransferCurve::default();
         let table = Arc::new(curve.bake());
+        // Share untouched settings too. set_bands detaches only the slot being edited.
+        let mb = Arc::new(MbEntry {
+            settings: Default::default(),
+            tables: std::array::from_fn(|_| table.clone()),
+        });
         Self {
+            mb: vec![mb; N].into(),
             slots: vec![curve; N].into(),
             tables: vec![table; N].into(),
         }
     }
 }
 impl<const N: usize> CurveBank<N> {
+    pub fn bands(&self, bus: usize, slot: usize) -> &[MbBandSettings; 5] {
+        &self.mb[bus * crate::NUM_FX_SLOTS + slot].settings
+    }
+    pub(crate) fn band_table(&self, bus: usize, slot: usize, i: usize) -> &BakedTransferLut {
+        &self.mb[bus * crate::NUM_FX_SLOTS + slot].tables[i]
+    }
+    pub fn set_bands(&mut self, bus: usize, slot: usize, settings: [MbBandSettings; 5]) {
+        let entry = Arc::make_mut(&mut self.mb[bus * crate::NUM_FX_SLOTS + slot]);
+        for (i, b) in settings.iter().enumerate() {
+            if b.curve != entry.settings[i].curve {
+                entry.tables[i] = Arc::new(b.curve.bake());
+            }
+        }
+        entry.settings = settings;
+    }
     pub fn slot(&self, bus: usize, slot: usize) -> &TransferCurve {
         &self.slots[bus * crate::NUM_FX_SLOTS + slot]
     }
@@ -195,32 +273,43 @@ impl<const N: usize> CurveBank<N> {
 impl<const N: usize> Serialize for CurveBank<N> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let default = TransferCurve::default();
-        s.collect_map(
-            self.slots
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| **c != default)
-                .map(|(i, c)| {
-                    (
-                        format!("{}:{}", i / crate::NUM_FX_SLOTS, i % crate::NUM_FX_SLOTS),
-                        c,
-                    )
-                }),
-        )
+        use serde::ser::SerializeMap;
+        let default_bands = [MbBandSettings::default(); 5];
+        let mut map = s.serialize_map(None)?;
+        for (i, c) in self.slots.iter().enumerate() {
+            let (bus, slot) = (i / crate::NUM_FX_SLOTS, i % crate::NUM_FX_SLOTS);
+            if *c != default {
+                map.serialize_entry(&format!("{bus}:{slot}"), c)?;
+            }
+            let bands = &self.mb[i].settings;
+            if *bands != default_bands {
+                map.serialize_entry(&format!("mb:{bus}:{slot}"), bands)?;
+            }
+        }
+        map.end()
     }
 }
 impl<'de, const N: usize> Deserialize<'de> for CurveBank<N> {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let map = std::collections::BTreeMap::<String, TransferCurve>::deserialize(d)?;
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Entry {
+            Bands(Box<[MbBandSettings; 5]>),
+            Single(Box<TransferCurve>),
+        }
+        let map = std::collections::BTreeMap::<String, Entry>::deserialize(d)?;
         let mut bank = Self::default();
         for (key, curve) in map {
-            if let Some((b, s)) = key.split_once(':')
+            if let Some((b, s)) = key.trim_start_matches("mb:").split_once(':')
                 && let (Ok(b), Ok(s)) = (b.parse::<usize>(), s.parse::<usize>())
                 && b < N.div_ceil(crate::NUM_FX_SLOTS)
                 && s < crate::NUM_FX_SLOTS
                 && b * crate::NUM_FX_SLOTS + s < N
             {
-                bank.set(b, s, curve);
+                match curve {
+                    Entry::Single(c) => bank.set(b, s, *c),
+                    Entry::Bands(bands) => bank.set_bands(b, s, *bands),
+                }
             }
         }
         Ok(bank)

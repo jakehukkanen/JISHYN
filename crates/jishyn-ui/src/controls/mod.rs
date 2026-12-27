@@ -50,6 +50,23 @@ where
     S: Res<Text> + Clone + 'static,
     Text: ToStringLocalized,
 {
+    build_named_segmented_tab_bar(cx, tabs, selected, label, select, |_| None)
+}
+
+pub(crate) fn build_named_segmented_tab_bar<'a, T, L, S, Text>(
+    cx: &'a mut Context,
+    tabs: &[T],
+    selected: L,
+    label: impl Fn(T) -> S,
+    select: impl Fn(&mut EventContext, T) + Clone + 'static,
+    name: impl Fn(T) -> Option<&'static str>,
+) -> Handle<'a, HStack>
+where
+    T: Copy + PartialEq + 'static,
+    L: Lens<Target = T> + Clone,
+    S: Res<Text> + Clone + 'static,
+    Text: ToStringLocalized,
+{
     HStack::new(cx, move |cx| {
         for (index, &tab) in tabs.iter().enumerate() {
             if index > 0 {
@@ -61,7 +78,7 @@ where
             }
             let select = select.clone();
             let text = label(tab);
-            Button::new(
+            let button = Button::new(
                 cx,
                 move |cx| select(cx, tab),
                 move |cx| bold_label(cx, text, "seg-tab-label").hoverable(false),
@@ -75,6 +92,9 @@ where
             )
             .width(Stretch(1.0))
             .height(Stretch(1.0));
+            if let Some(id) = name(tab) {
+                button.name(id);
+            }
         }
         // Equal stretch widths can round up by a device pixel. Paint the
         // frame last so even a rounded-up final tab cannot cover the edge.

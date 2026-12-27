@@ -242,6 +242,9 @@ fn fx_param_name(ty: FxType, mode: FilterMode, p: usize) -> Option<String> {
     if ty == FxType::ParametricEq {
         return (p < 51).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
     }
+    if ty == FxType::MultibandComp {
+        return (p < 12).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
+    }
     if ty == FxType::Comp {
         return (p < 11).then(|| fx_slot_param_label(ty, false, false, 0, p).to_owned());
     }
@@ -881,6 +884,7 @@ mod tests {
                 FxType::Reverb => 12,
                 FxType::ParametricEq => 51,
                 FxType::Comp => 11,
+                FxType::MultibandComp => 12,
                 FxType::Color => 13,
                 FxType::MultibandDist => 16,
             };

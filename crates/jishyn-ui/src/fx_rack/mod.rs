@@ -90,6 +90,7 @@ pub trait FxRackParams: Sized + Send + Sync + 'static {
     fn scope_rate(&self) -> f32;
     fn reconciled_fx_rack_order(&self) -> FxRackOrder;
     fn fx_curve_bank(&self) -> Arc<jishyn_dsp::FxCurveBank>;
+    fn store_fx_bands(&self, bus: usize, slot: usize, bands: [jishyn_dsp::MbBandSettings; 5]);
     fn store_fx_curve(&self, bus: usize, slot: usize, curve: jishyn_dsp::TransferCurve);
     fn default_curve_floor(&self) -> jishyn_dsp::CurveFloorDb {
         Default::default()
@@ -99,6 +100,14 @@ pub trait FxRackParams: Sized + Send + Sync + 'static {
         if ty == params::FxTypeParam::Comp {
             curve.floor = self.default_curve_floor();
         }
+        let mut bands = [jishyn_dsp::MbBandSettings::default(); 5];
+        if ty == params::FxTypeParam::MultibandComp {
+            let floor = self.default_curve_floor();
+            for band in &mut bands {
+                band.curve.floor = floor;
+            }
+        }
+        self.store_fx_bands(bus, slot, bands);
         self.store_fx_curve(bus, slot, curve);
     }
     fn fx_eq_bank(&self) -> Arc<jishyn_dsp::FxEqBank>;

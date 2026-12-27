@@ -26,7 +26,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 18;
+pub const CURRENT_PATCH_VERSION: u32 = 19;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -216,7 +216,11 @@ fn parse_fx_slot_param_coords(id: &str) -> Option<(usize, usize)> {
     } else {
         (0usize, id)
     };
-    if !rest.starts_with("fx_") && !rest.starts_with("mb_") && !rest.starts_with("cmp_") {
+    if !rest.starts_with("fx_")
+        && !rest.starts_with("mb_")
+        && !rest.starts_with("cmp_")
+        && !rest.starts_with("mbc_")
+    {
         return None;
     }
     let idx_str = rest.rsplit('_').next()?;

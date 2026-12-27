@@ -229,7 +229,8 @@ pub(super) fn eq_destination_label(bus: &str, index: usize) -> String {
 }
 fn fx_range(f: &FxSlotPluginParams, index: usize, db: bool, slot: ModSlot) -> String {
     let ty = FxType::from(f.fx_type.value());
-    if (ty == FxType::Comp && index < 11)
+    if (ty == FxType::MultibandComp && index < 12)
+        || (ty == FxType::Comp && index < 11)
         || (ty == FxType::Color && index < 13)
         || (ty == FxType::ParametricEq && index < 3)
     {

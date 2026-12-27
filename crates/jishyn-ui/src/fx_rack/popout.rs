@@ -184,6 +184,28 @@ pub fn build_fx_popout_overlay<P: FxRackParams>(
                     })
                     .position_type(PositionType::SelfDirected)
                     .size(Percentage(100.));
+                } else if fx_type == FxType::MultibandComp {
+                    let panel = super::adapters::mb_comp_panel(
+                        host.clone(),
+                        gui.clone(),
+                        bus,
+                        slot,
+                        POPOUT_MOD_TAG,
+                    );
+                    let size = (MBCOMP_POPOUT_W, MBCOMP_POPOUT_H);
+                    shell::<P>(
+                        cx,
+                        target,
+                        "J-MBCOMP",
+                        size,
+                        |_| {},
+                        |cx| {
+                            crate::fx_units::multiband_comp::build_mb_comp_workstation_body(
+                                cx, &panel,
+                            )
+                        },
+                    );
+                    host.build_popout_sources(cx, size);
                 } else if fx_type == FxType::Comp {
                     let panel = super::adapters::comp_panel(
                         host.clone(),

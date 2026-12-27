@@ -41,10 +41,11 @@ pub enum FxType {
     Color = 18,
     ParametricEq = 19,
     Comp = 20,
+    MultibandComp = 21,
 }
 
 impl FxType {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -66,6 +67,7 @@ impl FxType {
         Self::Color,
         Self::ParametricEq,
         Self::Comp,
+        Self::MultibandComp,
     ];
 
     #[inline]
@@ -91,6 +93,7 @@ impl FxType {
             18 => Self::Color,
             19 => Self::ParametricEq,
             20 => Self::Comp,
+            21 => Self::MultibandComp,
             _ => Self::Off,
         }
     }
@@ -127,6 +130,7 @@ impl FxType {
             Self::Color => "Color",
             Self::ParametricEq => "Parametric EQ",
             Self::Comp => "Comp",
+            Self::MultibandComp => "MB Comp",
         }
     }
 
@@ -153,6 +157,7 @@ impl FxType {
             Self::Color => "COLOR",
             Self::ParametricEq => "EQ",
             Self::Comp => "COMP",
+            Self::MultibandComp => "MBCMP",
         }
     }
 
@@ -226,6 +231,9 @@ pub struct FxSlotParams {
     pub color_active_mask: u16,
     pub color_formant_snap: bool,
     pub color_gate_mute: bool,
+    pub mbc_band_count: crate::MbBandCount,
+    /// Per-stage samples computed from the same curve bank snapshot used for rendering.
+    pub mbc_latency: u32,
     pub comp_mode: crate::CurveDynamicsMode,
     pub comp_polarity: crate::CurvePolarityMode,
     pub comp_dc_block: bool,
@@ -290,6 +298,8 @@ impl Default for FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            mbc_band_count: crate::MbBandCount::Three,
+            mbc_latency: 0,
             comp_mode: crate::CurveDynamicsMode::Comp,
             comp_polarity: crate::CurvePolarityMode::Sym,
             comp_dc_block: true,
@@ -337,6 +347,7 @@ impl FxSlotParams {
     pub const fn default_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
             FxType::ParametricEq => [0.75, 0.5, 1., 0.],
+            FxType::MultibandComp => [0.430677, 0.473197, 0.542481, 1.],
             FxType::Comp => [0.5, 0.588_592, 0.5, 1.],
             FxType::Color => [1., 0.3, 0., 1.],
             FxType::Off => [0.5, 0.5, 0.5, 1.0],
@@ -389,6 +400,7 @@ impl FxSlotParams {
     /// Default normalized secondary `[P5, P6, P7, P8]` (`EQ` / `MOD` / `LFO` / `ADV`) knob positions for `fx_type`.
     pub const fn default_eq_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::MultibandComp => [0.5; 4],
             FxType::Comp => [0.5, 0., 0.5, 0.5],
             FxType::Color => [0., 0., 0., 0.5],
             // OTT BANDS: Upwd 100% (0.50), Dnwd 100% (0.50), Low 0 dB (0.50), Mid 0 dB (0.50)
@@ -426,6 +438,7 @@ impl FxSlotParams {
     /// Default normalized extended `[P9, P10, P11, P12]` parameters for `fx_type` (e.g. `Reverb` `TANK`).
     pub const fn default_extra_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::MultibandComp => [0.5, 0.5, 0.5, 1.],
             FxType::Comp => [0., 0.259_384, 1., 0.],
             FxType::Color => [0.5, 0.5, 0., 0.],
             // OTT BANDS: High 0 dB (0.50)
@@ -478,6 +491,8 @@ impl FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            mbc_band_count: crate::MbBandCount::Three,
+            mbc_latency: 0,
             comp_mode: crate::CurveDynamicsMode::Comp,
             comp_polarity: crate::CurvePolarityMode::Sym,
             comp_dc_block: true,
@@ -655,6 +670,7 @@ impl FxSlotParams {
         }
         let stage = match self.fx_type {
             FxType::ParametricEq => self.eq_phase.latency_samples(),
+            FxType::MultibandComp => self.mbc_latency,
             FxType::Comp if self.comp_mode == crate::CurveDynamicsMode::Comp => {
                 crate::CurveBandParams {
                     lookahead_ms: crate::curve_lookahead_ms(self.extra_params[0]),

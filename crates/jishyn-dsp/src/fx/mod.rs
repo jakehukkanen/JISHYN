@@ -123,7 +123,8 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 /// Lazy single 30-slot serial FX Bus (`Bus A`, `Bus B`, or `Bus C`).
 struct FxBusState {
     sample_rate: f32,
-    curves: Box<[crate::BakedTransferLut]>,
+    curves: Box<[[crate::BakedTransferLut; 5]]>,
+    mbc: Box<[crate::MbCurveCompParams]>,
     eq: Box<[crate::EqSlotConfig; NUM_FX_SLOTS]>,
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
@@ -141,7 +142,12 @@ impl FxBusState {
         Self {
             bus_idx,
             sample_rate: sr,
-            curves: vec![crate::TransferCurve::default().bake(); NUM_FX_SLOTS].into(),
+            curves: vec![
+                std::array::from_fn(|_| crate::TransferCurve::default().bake());
+                NUM_FX_SLOTS
+            ]
+            .into(),
+            mbc: vec![Default::default(); NUM_FX_SLOTS].into(),
             eq: Box::new([Default::default(); NUM_FX_SLOTS]),
             stages,
             last_stack_count: [0; NUM_FX_SLOTS],
@@ -234,7 +240,11 @@ impl FxBusState {
                     eff_extra[p] = slot.extra_params[p];
                 } else if matches!(
                     slot.fx_type,
-                    FxType::Reverb | FxType::Ott | FxType::Color | FxType::Comp
+                    FxType::Reverb
+                        | FxType::Ott
+                        | FxType::Color
+                        | FxType::Comp
+                        | FxType::MultibandComp
                 ) {
                     let extra_mod = mod_offsets
                         [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
@@ -343,6 +353,13 @@ impl FxBusState {
                                 None
                             },
                             &self.curves[slot_idx],
+                            &self.mbc[slot_idx],
+                            telemetry
+                                .filter(|_| {
+                                    slot.fx_type == FxType::MultibandComp
+                                        && index + 1 == stack_count
+                                })
+                                .map(|t| t.mbc_telemetry(self.bus_idx, slot_idx).as_ref()),
                             telemetry
                                 .filter(|_| {
                                     slot.fx_type == FxType::Comp && index + 1 == stack_count
@@ -687,12 +704,22 @@ impl FxRackState {
     pub fn load_curve_bank(
         &mut self,
         bank: &crate::FxCurveBank,
-        buses: [&FxBusParams; NUM_FX_BUSES],
+        buses: [&mut FxBusParams; NUM_FX_BUSES],
     ) {
         for (bus, params) in buses.into_iter().enumerate() {
-            for (slot, p) in params.slots.iter().enumerate() {
+            for (slot, p) in params.slots.iter_mut().enumerate() {
                 if p.fx_type == FxType::Comp {
-                    self.buses[bus].curves[slot].clone_from(bank.table(bus, slot));
+                    self.buses[bus].curves[slot][0].clone_from(bank.table(bus, slot));
+                } else if p.fx_type == FxType::MultibandComp {
+                    let settings = bank.bands(bus, slot);
+                    let config = &mut self.buses[bus].mbc[slot];
+                    config.count = p.mbc_band_count;
+                    config.bands = std::array::from_fn(|i| settings[i].params());
+                    config.master = settings[4].params();
+                    p.mbc_latency = config.latency_samples(self.sample_rate);
+                    for (i, lut) in self.buses[bus].curves[slot].iter_mut().enumerate() {
+                        lut.clone_from(bank.band_table(bus, slot, i));
+                    }
                 }
             }
         }
@@ -826,6 +853,9 @@ impl FxRackState {
                         && let Some(tel) = telemetry
                     {
                         tel.fx_scope(b, s).clear();
+                        if prev_ty == FxType::MultibandComp {
+                            tel.mbc_telemetry(b, s).clear();
+                        }
                         if prev_ty == FxType::Comp {
                             tel.comp_telemetry(b, s).clear();
                         }
@@ -1065,6 +1095,61 @@ fn limiter_lookahead_ignores_matrix_offsets_but_tracks_automation() {
 }
 
 #[test]
+fn multiband_stacked_latency_and_meters_follow_active_bands() {
+    let mut rack = FxRackParams::default();
+    assert!(rack.order.insert_at(0, 0, 0));
+    let ty = FxType::MultibandComp;
+    rack.buses[0].slots[0] = FxSlotParams {
+        fx_type: ty,
+        enabled: true,
+        stack: 2,
+        params: FxSlotParams::default_params_for_type(ty),
+        eq_params: FxSlotParams::default_eq_params_for_type(ty),
+        extra_params: FxSlotParams::default_extra_params_for_type(ty),
+        ..Default::default()
+    };
+    let mut state = FxRackState::new(48000.);
+    let mut bank = crate::FxCurveBank::default();
+    let mut bands = [crate::MbBandSettings::default(); 5];
+    bands[0].values[8] = 0.5;
+    bands[1].values[8] = 1.;
+    bands[1].mode = crate::CurveDynamicsMode::Shape;
+    bands[3].values[8] = 1.;
+    bands[4].values[8] = 0.25;
+    bands[4].curve = crate::TransferCurvePreset::Brickwall.to_curve(Default::default());
+    bank.set_bands(0, 0, bands);
+    state.load_curve_bank(&bank, rack.buses.each_mut());
+    assert_eq!(state.latency_samples(&rack), 720);
+    rack.buses[0].slots[0].mbc_band_count = crate::MbBandCount::Four;
+    state.load_curve_bank(&bank, rack.buses.each_mut());
+    assert_eq!(state.latency_samples(&rack), 1200);
+    rack.buses[0].slots[0].stack = 1;
+    state.prepare_for_params(&rack);
+    let tel = ModUiTelemetry::default();
+    for i in 0..8192 {
+        let x = (i as f32 * 0.1).sin();
+        state.process_buses_sample(
+            (x, x),
+            (0., 0.),
+            (0., 0.),
+            &rack,
+            &[0.; NUM_MOD_DESTS],
+            120.,
+            Some(&tel),
+        );
+    }
+    let meters = tel.mbc_telemetry(0, 0);
+    assert!(meters.bands[4].levels_db()[3] > 1.);
+    assert!(
+        meters
+            .spectrum
+            .post_bins
+            .iter()
+            .any(|bin| f32::from_bits(bin.load(std::sync::atomic::Ordering::Relaxed)) > -90.)
+    );
+}
+
+#[test]
 fn comp_lookahead_and_curve_follow_slot_state() {
     let mut rack = FxRackParams::default();
     assert!(rack.order.insert_at(0, 0, 0));
@@ -1086,7 +1171,7 @@ fn comp_lookahead_and_curve_follow_slot_state() {
     );
     let mut state = FxRackState::new(48000.);
     state.prepare_for_params(&rack);
-    state.load_curve_bank(&bank, rack.buses.each_ref());
+    state.load_curve_bank(&bank, rack.buses.each_mut());
     let mut offsets = [0.; NUM_MOD_DESTS];
     offsets[ModDestination::fx_bus_slot_param(0, 0, 8).index()] = 0.5;
     let tel = ModUiTelemetry::default();

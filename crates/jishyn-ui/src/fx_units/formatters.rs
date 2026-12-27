@@ -130,6 +130,15 @@ pub fn format_fx_slot_param_value(
     param_idx: usize,
     norm: f32,
 ) -> String {
+    if fx_ty == FxType::MultibandComp {
+        return match param_idx {
+            0 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover1_hz(norm)),
+            1 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover2_hz(norm)),
+            2 => format!("{:.2} Hz", jishyn_dsp::mb_comp_xover3_hz(norm)),
+            3 | 11 => format!("{:.1}%", norm.clamp(0., 1.) * 100.),
+            _ => format!("{:+.2} dB", jishyn_dsp::curve_gain_db(norm)),
+        };
+    }
     if fx_ty == FxType::Comp {
         let n = norm.clamp(0., 1.);
         return match param_idx {
@@ -409,9 +418,11 @@ pub fn format_fx_slot_param_value(
             2 => format!("{:.1} ms", conv_predelay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
-        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => {
-            String::new()
-        }
+        FxType::MultibandComp
+        | FxType::Comp
+        | FxType::ParametricEq
+        | FxType::Color
+        | FxType::MultibandDist => String::new(),
     }
 }
 
@@ -597,6 +608,15 @@ pub fn parse_fx_slot_param_value(
     param_idx: usize,
     text: &str,
 ) -> Option<f32> {
+    if fx_ty == FxType::MultibandComp {
+        return Some(match param_idx {
+            0 => jishyn_dsp::mb_comp_xover1_to_norm(parse_hz(text)?),
+            1 => jishyn_dsp::mb_comp_xover2_to_norm(parse_hz(text)?),
+            2 => jishyn_dsp::mb_comp_xover3_to_norm(parse_hz(text)?),
+            3 | 11 => (parse_pct(text)? / 100.).clamp(0., 1.),
+            _ => jishyn_dsp::curve_gain_to_norm(parse_db(text)?),
+        });
+    }
     if fx_ty == FxType::Comp {
         return Some(match param_idx {
             0 | 4 | 7 => jishyn_dsp::curve_gain_to_norm(parse_db(text)?),
@@ -886,7 +906,11 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(conv_predelay_ms_to_norm),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
-        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => None,
+        FxType::MultibandComp
+        | FxType::Comp
+        | FxType::ParametricEq
+        | FxType::Color
+        | FxType::MultibandDist => None,
     }
 }
 

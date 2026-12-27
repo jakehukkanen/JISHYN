@@ -258,6 +258,14 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
     const BAND_SHORT_LABELS: [&str; 3] = ["L", "M", "H"];
     const MAIN_DRV_LABELS: [&str; 3] = ["LOW DRV", "MID DRV", "HI DRV"];
     const TAB_LABELS: [&str; 5] = ["MAIN", "LOW", "MID", "HI", "XOV"];
+    // A type change can leave MB Comp's XOV tab in the shared slot state.
+    fn dist_tab(tab: u8) -> u8 {
+        if (tab as usize) < TAB_LABELS.len() {
+            tab
+        } else {
+            0
+        }
+    }
 
     let scope_h = tokens::fx_unit_scope_height(FxType::MultibandDist);
     let global_defs = jishyn_dsp::FxSlotParams::default_params_for_type(FxType::MultibandDist);
@@ -474,7 +482,7 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
         crate::controls::build_segmented_tab_bar(
             cx,
             &[0, 1, 2, 3, 4],
-            rev_tabs.map(move |_| current.mb_tab()),
+            rev_tabs.map(move |_| dist_tab(current.mb_tab())),
             |tab| TAB_LABELS[tab as usize],
             move |cx, tab| {
                 tab_bar_host.set_mb_tab(tab);
@@ -485,7 +493,7 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
         // 5. Constant-height 20 px context strip: live crossover readout on MAIN/XOV, or Mode ▼ on LOW/MID/HI
         Binding::new(
             cx,
-            rev_ctx.map(move |_| tab_ctx.mb_tab()),
+            rev_ctx.map(move |_| dist_tab(tab_ctx.mb_tab())),
             move |cx, tab_lens| {
                 let mb_tab = tab_lens.get(cx);
                 let lens_row = lens_ctx.clone();
@@ -530,7 +538,7 @@ pub fn build_multiband_dist_fx_unit_body<L, R, Params, U, FScope>(
         // 6. Constant 150 px knob grid: 3-over-2 on MAIN, 2×2 on LOW/MID/HI/XOV
         Binding::new(
             cx,
-            rev_grid.map(move |_| tab_grid.mb_tab()),
+            rev_grid.map(move |_| dist_tab(tab_grid.mb_tab())),
             move |cx, tab_lens| {
                 let mb_tab = tab_lens.get(cx);
                 let lens_g = params_lens.clone();

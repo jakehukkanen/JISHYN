@@ -398,6 +398,7 @@ fn fx_type_steps(version: u32) -> f32 {
         0..=14 => 17.,
         15..=16 => 18.,
         17 => 19.,
+        18 => 20.,
         _ => (jishyn_dsp::FxType::ALL.len() - 1) as f32,
     }
 }
@@ -625,8 +626,8 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                 return migrated;
                             }
                         }
-                        // v15 appends Color, v17 Parametric EQ and v18 Comp. Earlier name/plain entries were resolved above.
-                        if (2..18).contains(&patch.version)
+                        // v15 appends Color, v17 Parametric EQ, v18 Comp and v19 MB Comp. Earlier name/plain entries were resolved above.
+                        if (2..19).contains(&patch.version)
                             && super::parse_fx_type_param_coords(id).is_some()
                         {
                             return clamp_finite_norm(

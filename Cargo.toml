@@ -24,6 +24,7 @@ members = [
     "crates/plugins/j-color",
     "crates/plugins/j-eq",
     "crates/plugins/j-comp",
+    "crates/plugins/j-mbcomp",
     "crates/plugins/shynkick",
     "crates/plugins/j-tuberes",
     "crates/plugins/j-utility",

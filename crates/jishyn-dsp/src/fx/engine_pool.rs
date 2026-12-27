@@ -43,6 +43,7 @@ pub enum ActiveFxEngine {
     Flanger(Box<FlangerStereo>),
     FreqShifter(Box<FreqShifterStereo>),
     TalkWah(Box<TalkWahStereo>),
+    MultibandComp(Box<crate::MultibandCurveComp>),
     Comp(Box<crate::CurveCompBand>),
     Color(Box<crate::ColorStereo>),
     ParametricEq(Box<crate::ParametricEqStereo>),
@@ -71,6 +72,9 @@ impl ActiveFxEngine {
             FxType::Flanger => Self::Flanger(Box::new(FlangerStereo::new(sr))),
             FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
             FxType::TalkWah => Self::TalkWah(Box::new(TalkWahStereo::new(sr))),
+            FxType::MultibandComp => {
+                Self::MultibandComp(Box::new(crate::MultibandCurveComp::new(sr)))
+            }
             FxType::Comp => Self::Comp(Box::new(crate::CurveCompBand::new(sr))),
             FxType::Color => Self::Color(Box::new(crate::ColorStereo::new(sr))),
             FxType::ParametricEq => {
@@ -100,6 +104,7 @@ impl ActiveFxEngine {
             Self::Flanger(_) => FxType::Flanger,
             Self::FreqShifter(_) => FxType::FreqShifter,
             Self::TalkWah(_) => FxType::TalkWah,
+            Self::MultibandComp(_) => FxType::MultibandComp,
             Self::Comp(_) => FxType::Comp,
             Self::Color(_) => FxType::Color,
             Self::ParametricEq(_) => FxType::ParametricEq,
@@ -132,6 +137,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.set_sample_rate(sr),
             Self::FreqShifter(e) => e.set_sample_rate(sr),
             Self::TalkWah(e) => e.set_sample_rate(sr),
+            Self::MultibandComp(e) => e.set_sample_rate(sr),
             Self::Comp(e) => e.set_sample_rate(sr),
             Self::Color(e) => e.set_sample_rate(sr),
             Self::ParametricEq(e) => e.set_sample_rate(sr),
@@ -158,6 +164,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.reset(),
             Self::FreqShifter(e) => e.reset(),
             Self::TalkWah(e) => e.reset(),
+            Self::MultibandComp(e) => e.reset(),
             Self::Comp(e) => e.reset(),
             Self::Color(e) => e.reset(),
             Self::ParametricEq(e) => e.reset(),
@@ -182,7 +189,9 @@ impl ActiveFxEngine {
         color_out_offset: f32,
         midi: (u16, u16),
         meters: Option<&crate::ColorTelemetry>,
-        curve: &crate::BakedTransferLut,
+        curves: &[crate::BakedTransferLut; 5],
+        mbc: &crate::MbCurveCompParams,
+        mbc_meters: Option<&crate::MbCompTelemetry>,
         comp_meters: Option<&crate::CurveBandTelemetry>,
         eq_config: &crate::EqSlotConfig,
         eq_offsets: &[f32],
@@ -190,10 +199,30 @@ impl ActiveFxEngine {
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
+            Self::MultibandComp(e) => {
+                let mut params = *mbc;
+                params.xover_hz = [
+                    crate::mb_comp_xover1_hz(p[0]),
+                    crate::mb_comp_xover2_hz(p[1]),
+                    crate::mb_comp_xover3_hz(p[2]),
+                ];
+                params.mix = p[3];
+                for (band, v) in params.bands.iter_mut().zip([eq[1], eq[2], eq[3], extra[0]]) {
+                    band.out_gain_db = crate::curve_gain_db(v);
+                }
+                params.master.in_gain_db = crate::curve_gain_db(extra[1]);
+                params.master.out_gain_db = crate::curve_gain_db(extra[2]);
+                params.master.mix = extra[3];
+                let input = [in_l, in_r];
+                let gain = 10f32.powf(crate::curve_gain_db(eq[0]) / 20.);
+                let (l, r) =
+                    e.process_metered(input, input, &params, curves.each_ref(), gain, mbc_meters);
+                (l, r, (l - in_l).abs().max((r - in_r).abs()))
+            }
             Self::Comp(e) => {
                 let input = [in_l, in_r];
                 let params = slot.comp_params(p, eq, extra);
-                let (l, r) = e.process_metered(input, input, &params, curve, comp_meters);
+                let (l, r) = e.process_metered(input, input, &params, &curves[0], comp_meters);
                 (l, r, (l - in_l).abs().max((r - in_r).abs()))
             }
             Self::ParametricEq(e) => {

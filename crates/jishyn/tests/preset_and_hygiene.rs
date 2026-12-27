@@ -283,6 +283,7 @@ fn canonical_parameter_ids_are_unique_and_stable() {
         "sub_drive",
         "sub_lvl",
         "fx_type_1",
+        "mbc_n_1",
         "fx_en_1",
         "fx_stack_1",
         "fx_p1_1",
@@ -1596,7 +1597,7 @@ fn eq_patch_preserves_band_config_and_modulation_and_legacy_type_indices() {
     }
     p.mod_matrix.store_value(matrix);
     let patch = JishynPatch::capture("EQ", &Arc::new(p));
-    assert_eq!(patch.version, 18);
+    assert_eq!(patch.version, jishyn::presets::CURRENT_PATCH_VERSION);
     assert_eq!(patch.fx_eq_configs.len(), 1);
     let decoded: JishynPatch =
         serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
@@ -1635,8 +1636,21 @@ fn comp_patch_roundtrip_and_v1_reset() {
     use jishyn_dsp::{CurveFloorDb, FxType, TransferCurvePreset};
     let mut p = JishynPluginParams::default();
     p.fx_slots[0].fx_type = nih_plug::prelude::EnumParam::new("Type", FxType::Comp.into());
+    p.fx_slots[1].fx_type = nih_plug::prelude::EnumParam::new("Type", FxType::MultibandComp.into());
+    p.fx_slots[1].mbc_n = nih_plug::prelude::EnumParam::new(
+        "Bands",
+        jishyn_ui::fx_units::params::MbBandCountParam::Four,
+    );
+    jishyn_ui::fx_units::assert_all_params_text_roundtrip(p.fx_slots[1].as_ref());
     let mut curves = p.fx_curve_bank.snapshot();
     curves.set(0, 0, TransferCurvePreset::Gate.to_curve(CurveFloorDb::Db60));
+    let mut bands = [jishyn_dsp::MbBandSettings::default(); 5];
+    for (i, b) in bands.iter_mut().enumerate() {
+        b.curve = jishyn_dsp::TransferCurvePreset::ALL[i].to_curve(jishyn_dsp::CurveFloorDb::Db72);
+        b.values[1] = i as f32 / 5.;
+        b.solo = i == 2;
+    }
+    curves.set_bands(0, 1, bands);
     p.fx_curve_bank.store_value(curves.clone());
     let patch = JishynPatch::capture("Comp", &Arc::new(p));
     let decoded: JishynPatch =
@@ -1647,7 +1661,14 @@ fn comp_patch_roundtrip_and_v1_reset() {
     let wt = Arc::new(WavetableBank::new());
     decoded.apply(&p, &gui, &wt);
     assert_eq!(rec.written_label(&p, "fx_type_1"), "Comp");
+    assert_eq!(rec.written_label(&p, "fx_type_2"), "MB Comp");
+    assert_eq!(rec.written_label(&p, "mbc_n_2"), "4-BAND");
     assert_eq!(p.fx_curve_bank.snapshot(), curves);
+    let v18: JishynPatch =
+        serde_json::from_str(r#"{"version":18,"params":{"fx_type_1":1.0}}"#).unwrap();
+    v18.apply(&p, &gui, &wt);
+    assert_eq!(rec.written_label(&p, "fx_type_1"), "Comp");
+    assert_eq!(p.fx_curve_bank.snapshot(), Default::default());
     let legacy: JishynPatch =
         serde_json::from_str(r#"{"version":1,"params":{"fx_type_1":1.0,"fx_diop_s_1":0.0}}"#)
             .unwrap();

@@ -229,6 +229,7 @@ pub struct ModUiTelemetry {
     pub filter_live: [[AtomicU32; 5]; 2],
     /// Lock-free FX scopes for `Bus A` (`0..30`), `Bus B` (`30..60`), and `Bus C` (`60..90`).
     pub color_telemetry: Box<[crate::ColorTelemetry]>,
+    pub mbc_telemetry: Box<[std::sync::Arc<crate::MbCompTelemetry>]>,
     pub comp_telemetry: Box<[std::sync::Arc<crate::CurveBandTelemetry>]>,
     pub eq_telemetry: Box<[crate::EqTelemetry]>,
     pub fx_scopes: Box<[FxScopeRing]>,
@@ -272,6 +273,9 @@ impl ModUiTelemetry {
             }),
             color_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
                 .map(|_| crate::ColorTelemetry::default())
+                .collect(),
+            mbc_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
+                .map(|_| Default::default())
                 .collect(),
             comp_telemetry: (0..FX_MOD_BUSES * FX_MOD_SLOTS_PER_BUS)
                 .map(|_| Default::default())
@@ -410,6 +414,13 @@ impl ModUiTelemetry {
         &self.color_telemetry[Self::fx_index(bus, slot)]
     }
     #[inline]
+    pub fn mbc_telemetry(
+        &self,
+        bus: usize,
+        slot: usize,
+    ) -> &std::sync::Arc<crate::MbCompTelemetry> {
+        &self.mbc_telemetry[Self::fx_index(bus, slot)]
+    }
     pub fn comp_telemetry(
         &self,
         bus: usize,
