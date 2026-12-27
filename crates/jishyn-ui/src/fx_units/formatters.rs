@@ -130,6 +130,18 @@ pub fn format_fx_slot_param_value(
     param_idx: usize,
     norm: f32,
 ) -> String {
+    if fx_ty == FxType::Comp {
+        let n = norm.clamp(0., 1.);
+        return match param_idx {
+            0 | 4 | 7 => format!("{:+.2} dB", jishyn_dsp::curve_gain_db(n)),
+            1 => format!("{:.3} ms", jishyn_dsp::curve_attack_ms(n)),
+            2 => format!("{:.2} ms", jishyn_dsp::curve_release_ms(n)),
+            6 => format!("{:.1}%", jishyn_dsp::curve_width_pct(n)),
+            8 => format!("{:.2} ms", jishyn_dsp::curve_lookahead_ms(n)),
+            9 => format!("{:.1} Hz", jishyn_dsp::curve_sc_freq_hz(n)),
+            _ => format!("{:.1}%", 100. * n),
+        };
+    }
     if fx_ty == FxType::ParametricEq {
         let n = norm.clamp(0., 1.);
         return match param_idx {
@@ -397,7 +409,9 @@ pub fn format_fx_slot_param_value(
             2 => format!("{:.1} ms", conv_predelay_ms(n)),
             _ => format!("{:.0}%", n * 100.0),
         },
-        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => String::new(),
+        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => {
+            String::new()
+        }
     }
 }
 
@@ -583,6 +597,17 @@ pub fn parse_fx_slot_param_value(
     param_idx: usize,
     text: &str,
 ) -> Option<f32> {
+    if fx_ty == FxType::Comp {
+        return Some(match param_idx {
+            0 | 4 | 7 => jishyn_dsp::curve_gain_to_norm(parse_db(text)?),
+            1 => jishyn_dsp::curve_attack_to_norm(parse_ms(text)?),
+            2 => jishyn_dsp::curve_release_to_norm(parse_ms(text)?),
+            6 => jishyn_dsp::curve_width_to_norm(parse_pct(text)?),
+            8 => jishyn_dsp::curve_lookahead_to_norm(parse_ms(text)?),
+            9 => jishyn_dsp::curve_sc_freq_to_norm(parse_hz(text)?),
+            _ => (parse_pct(text)? / 100.).clamp(0., 1.),
+        });
+    }
     if fx_ty == FxType::ParametricEq {
         let t = text.trim();
         return Some(
@@ -861,7 +886,7 @@ pub fn parse_fx_slot_param_value(
             2 => parse_ms(text).map(conv_predelay_ms_to_norm),
             _ => parse_pct(text).map(|p| (p / 100.0).clamp(0.0, 1.0)),
         },
-        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => None,
+        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => None,
     }
 }
 

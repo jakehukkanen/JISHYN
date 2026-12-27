@@ -70,6 +70,20 @@ impl FxRackParams for JishynPluginParams {
     fn reconciled_fx_rack_order(&self) -> FxRackOrder {
         self.reconciled_fx_rack_order()
     }
+    fn default_curve_floor(&self) -> jishyn_dsp::CurveFloorDb {
+        crate::presets::JishynConfig::load().default_curve_floor_db
+    }
+    fn fx_curve_bank(&self) -> std::sync::Arc<jishyn_dsp::FxCurveBank> {
+        self.fx_curve_bank.0.load_full()
+    }
+    fn store_fx_curve(&self, bus: usize, slot: usize, curve: jishyn_dsp::TransferCurve) {
+        let current = self.fx_curve_bank();
+        if *current.slot(bus, slot) != curve {
+            let mut bank = (*current).clone();
+            bank.set(bus, slot, curve);
+            self.fx_curve_bank.store_value(bank);
+        }
+    }
     fn fx_eq_bank(&self) -> std::sync::Arc<jishyn_dsp::FxEqBank> {
         self.fx_eq_bank.0.load_full()
     }

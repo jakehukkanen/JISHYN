@@ -1,0 +1,180 @@
+name = "j_comp_smoke"
+description = "Curve editing, polarity, external detector and stereo audio."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/j-comp.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 760
+height = 480
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "assert_ui_node"
+# The standalone inspector has no parameter map. Match the lookahead knob title.
+selector = "role:label&text:LOOK"
+expect_visible = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:SHP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3357091" # mode
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:ASYM[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "111181" # pol
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MIRROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:SYM[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "111181" # pol
+expected = 0.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "role:label&text:COMP[1]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "3357091" # mode
+expected = 0.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:EXT SC[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "858433838" # ext_sc
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:EXT SC[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "858433838" # ext_sc
+expected = 0.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:1:1[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:4:1[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:4:1[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "set_input_signal"
+kind = "noise"
+level_db = -18.0
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_audio"
+expect_finite = true
+expect_silent = false
+min_rms_db = -65.0

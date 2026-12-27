@@ -15,6 +15,7 @@ use crate::tokens;
 pub mod chorus;
 pub mod color;
 pub mod color_scales;
+pub mod comp;
 pub mod convolution;
 pub mod filter;
 pub mod formatters;
@@ -78,6 +79,14 @@ pub fn fx_slot_param_label(
     mb_tab: u8,
     param_idx: usize,
 ) -> &'static str {
+    if fx_ty == FxType::Comp {
+        return [
+            "IN", "ATK", "REL", "MIX", "OUT", "RMS", "WIDTH", "SC GAIN", "LOOK", "SC FREQ", "LINK",
+        ]
+        .get(param_idx)
+        .copied()
+        .unwrap_or("--");
+    }
     if fx_ty == FxType::ParametricEq {
         return [
             "SCALE", "GAIN", "MIX", "B1 FREQ", "B1 GAIN", "B1 Q", "B2 FREQ", "B2 GAIN", "B2 Q",
@@ -317,7 +326,7 @@ pub fn fx_slot_param_label(
             2 => "PRE-DLY",
             _ => "MIX",
         },
-        FxType::ParametricEq | FxType::Color | FxType::MultibandDist => "--",
+        FxType::Comp | FxType::ParametricEq | FxType::Color | FxType::MultibandDist => "--",
     }
 }
 

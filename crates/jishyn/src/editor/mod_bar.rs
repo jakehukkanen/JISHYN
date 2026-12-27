@@ -551,6 +551,10 @@ impl ModUiState {
                     Self::fnv1a_mix(&mut h, 0);
                     continue;
                 }
+                if ty == FxType::Comp {
+                    Self::fnv1a_mix(&mut h, fx.comp_mode.value() as u64);
+                    Self::fnv1a_mix(&mut h, fx.comp_polarity.value() as u64);
+                }
                 if ty == FxType::ParametricEq {
                     let eq = params.fx_eq_bank.load();
                     let used = eq

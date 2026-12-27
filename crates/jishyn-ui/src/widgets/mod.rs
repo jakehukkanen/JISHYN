@@ -305,7 +305,7 @@ mod ratio;
 mod switch;
 mod transfer_curve;
 
-pub(crate) use transfer_curve::build_curve_floor_picker;
+pub use transfer_curve::build_curve_floor_picker;
 pub use transfer_curve::{TransferCurveEditor, TransferCurveEvent};
 
 pub use knob::{KnobDimExt, RotaryKnob};

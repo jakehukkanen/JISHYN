@@ -1,5 +1,8 @@
 //! Parallel Dual-Bus FX, Sub Bus, and FX slot parameters.
 
+use crate::fx_units::params::{
+    CurveDynamicsModeParam, CurvePolarityModeParam, DetectorFilterModeParam,
+};
 use crate::fx_units::{ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam};
 use std::sync::Arc;
 
@@ -189,6 +192,8 @@ pub enum FxTypeParam {
     Color,
     #[name = "Parametric EQ"]
     ParametricEq,
+    #[name = "Comp"]
+    Comp,
 }
 
 impl From<jishyn_dsp::FxType> for FxTypeParam {
@@ -212,6 +217,7 @@ impl From<jishyn_dsp::FxType> for FxTypeParam {
             jishyn_dsp::FxType::FreqShifter => Self::FreqShifter,
             jishyn_dsp::FxType::Convolution => Self::Convolution,
             jishyn_dsp::FxType::TalkWah => Self::TalkWah,
+            jishyn_dsp::FxType::Comp => Self::Comp,
             jishyn_dsp::FxType::Color => Self::Color,
             jishyn_dsp::FxType::ParametricEq => Self::ParametricEq,
         }
@@ -239,6 +245,7 @@ impl From<FxTypeParam> for jishyn_dsp::FxType {
             FxTypeParam::FreqShifter => Self::FreqShifter,
             FxTypeParam::Convolution => Self::Convolution,
             FxTypeParam::TalkWah => Self::TalkWah,
+            FxTypeParam::Comp => Self::Comp,
             FxTypeParam::Color => Self::Color,
             FxTypeParam::ParametricEq => Self::ParametricEq,
         }
@@ -384,6 +391,14 @@ pub struct FxSlotPluginParams {
     pub p12: FloatParam,
     #[id = "fx_p13"]
     pub p13: FloatParam,
+    #[id = "cmp_m"]
+    pub comp_mode: EnumParam<CurveDynamicsModeParam>,
+    #[id = "cmp_p"]
+    pub comp_polarity: EnumParam<CurvePolarityModeParam>,
+    #[id = "cmp_dc"]
+    pub comp_dc_block: BoolParam,
+    #[id = "cmp_scf"]
+    pub comp_sc_filter: EnumParam<DetectorFilterModeParam>,
     #[id = "fx_clr_mode"]
     pub color_mode: EnumParam<ColorModeParam>,
     #[id = "fx_clr_res"]
@@ -525,6 +540,10 @@ impl FxSlotPluginParams {
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             ),
             p13: FloatParam::new("Param 13", 0.5, FloatRange::Linear { min: 0., max: 1. }),
+            comp_mode: EnumParam::new("Comp Mode", CurveDynamicsModeParam::Comp),
+            comp_polarity: EnumParam::new("Comp Polarity", CurvePolarityModeParam::Sym),
+            comp_dc_block: BoolParam::new("Comp DC Block", true),
+            comp_sc_filter: EnumParam::new("Comp SC Filter", DetectorFilterModeParam::Off),
             color_mode: EnumParam::new("Color Mode", ColorModeParam::Remap),
             color_res: EnumParam::new("Color Res", ColorResParam::High),
             color_midi: EnumParam::new("Color Midi", ColorMidiModeParam::Off),
@@ -642,6 +661,10 @@ impl FxSlotPluginParams {
             chorus_sync: self.chorus_sync.value(),
             talk_wah_bright: self.talk_wah_bright.value(),
             eq_phase: jishyn_dsp::EqPhaseMode::ZeroLatency,
+            comp_mode: self.comp_mode.value().into(),
+            comp_polarity: self.comp_polarity.value().into(),
+            comp_dc_block: self.comp_dc_block.value(),
+            comp_sc_filter: self.comp_sc_filter.value().into(),
             color_mode: self.color_mode.value().into(),
             color_resolution: self.color_res.value().into(),
             color_midi_mode: self.color_midi.value().into(),

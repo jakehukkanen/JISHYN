@@ -103,6 +103,10 @@ impl ShynkickPlugin {
             }
         }
         self.fx.order.reconcile_with_active_mask(masks);
+        self.rack.load_curve_bank(
+            &nih_plug::util::permit_alloc(|| self.params.fx_curve_bank.current.load()),
+            self.fx.buses.each_ref(),
+        );
         self.rack.load_eq_bank(
             &nih_plug::util::permit_alloc(|| self.params.fx_eq_bank.current.load()),
             self.fx.buses.each_mut(),

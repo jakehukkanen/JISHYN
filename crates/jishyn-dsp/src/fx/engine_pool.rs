@@ -43,6 +43,7 @@ pub enum ActiveFxEngine {
     Flanger(Box<FlangerStereo>),
     FreqShifter(Box<FreqShifterStereo>),
     TalkWah(Box<TalkWahStereo>),
+    Comp(Box<crate::CurveCompBand>),
     Color(Box<crate::ColorStereo>),
     ParametricEq(Box<crate::ParametricEqStereo>),
     Convolution(Box<ConvolutionStereo>),
@@ -70,6 +71,7 @@ impl ActiveFxEngine {
             FxType::Flanger => Self::Flanger(Box::new(FlangerStereo::new(sr))),
             FxType::FreqShifter => Self::FreqShifter(Box::new(FreqShifterStereo::new(sr))),
             FxType::TalkWah => Self::TalkWah(Box::new(TalkWahStereo::new(sr))),
+            FxType::Comp => Self::Comp(Box::new(crate::CurveCompBand::new(sr))),
             FxType::Color => Self::Color(Box::new(crate::ColorStereo::new(sr))),
             FxType::ParametricEq => {
                 Self::ParametricEq(Box::new(crate::ParametricEqStereo::new(sr)))
@@ -98,6 +100,7 @@ impl ActiveFxEngine {
             Self::Flanger(_) => FxType::Flanger,
             Self::FreqShifter(_) => FxType::FreqShifter,
             Self::TalkWah(_) => FxType::TalkWah,
+            Self::Comp(_) => FxType::Comp,
             Self::Color(_) => FxType::Color,
             Self::ParametricEq(_) => FxType::ParametricEq,
             Self::Convolution(_) => FxType::Convolution,
@@ -129,6 +132,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.set_sample_rate(sr),
             Self::FreqShifter(e) => e.set_sample_rate(sr),
             Self::TalkWah(e) => e.set_sample_rate(sr),
+            Self::Comp(e) => e.set_sample_rate(sr),
             Self::Color(e) => e.set_sample_rate(sr),
             Self::ParametricEq(e) => e.set_sample_rate(sr),
             Self::Convolution(e) => e.set_sample_rate(sr),
@@ -154,6 +158,7 @@ impl ActiveFxEngine {
             Self::Flanger(e) => e.reset(),
             Self::FreqShifter(e) => e.reset(),
             Self::TalkWah(e) => e.reset(),
+            Self::Comp(e) => e.reset(),
             Self::Color(e) => e.reset(),
             Self::ParametricEq(e) => e.reset(),
             Self::Convolution(e) => e.reset(),
@@ -177,12 +182,20 @@ impl ActiveFxEngine {
         color_out_offset: f32,
         midi: (u16, u16),
         meters: Option<&crate::ColorTelemetry>,
+        curve: &crate::BakedTransferLut,
+        comp_meters: Option<&crate::CurveBandTelemetry>,
         eq_config: &crate::EqSlotConfig,
         eq_offsets: &[f32],
         eq_meters: Option<&crate::EqTelemetry>,
     ) -> (f32, f32, f32) {
         match self {
             Self::Off => (in_l, in_r, 0.0),
+            Self::Comp(e) => {
+                let input = [in_l, in_r];
+                let params = slot.comp_params(p, eq, extra);
+                let (l, r) = e.process_metered(input, input, &params, curve, comp_meters);
+                (l, r, (l - in_l).abs().max((r - in_r).abs()))
+            }
             Self::ParametricEq(e) => {
                 let params = crate::apply_eq_mod_offsets(
                     eq_config,

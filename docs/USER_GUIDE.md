@@ -130,3 +130,11 @@ Right-click a node or click the red × to delete it. Select a node to change sha
 **SCALE** multiplies band gains. Negative values reverse boosts and cuts. **OUT GAIN** trims the wet signal before **MIX** blends it with the dry signal. **LIN PHASE** delays both paths by 2,048 samples. **ZERO LAT** removes that delay. The footer shows the latency reported to the host. In J-EQ, **BYPASS** beside the latency readout lights up when processing is bypassed.
 
 **PRE** and **POST** show the input and output spectra. **PEAK** holds output peaks and **FREEZE** pauses the display. The footer menus set the spectral tilt (default 3 dB per octave) and graph range (default ±30 dB, up to ±60 dB).
+
+## 9. Comp and J-COMP
+
+Choose **Comp** under **DYNAMICS**. Click **EDIT** or double-click the preview to open the full curve and level history. Start with **4:1** for compression, or drag the curve to set how input levels map to output levels. **RESET** restores a straight line. The floor belongs to the curve. **Default Curve Floor** in Settings applies to new curves.
+
+**COMP** follows the detector envelope. **ATK** and **REL** control its response, **RMS** blends peak and averaged detection, and **LINK** couples the channels. **LOOK** adds up to 10 ms of lookahead and supports automation. **SHP** shapes individual samples with zero reported latency. Choose **ASYM** to edit the negative and positive halves separately. **MIRROR** copies the positive half to the negative half.
+
+In J-COMP, route a mono or stereo key signal to the auxiliary input and enable **EXT SC** to duck the main input. Use **SC LISTEN** to audition the detector while adjusting **SC GAIN**, the filter and **SC FREQ**.

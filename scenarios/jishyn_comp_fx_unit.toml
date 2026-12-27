@@ -1,0 +1,175 @@
+name = "jishyn_comp_fx_unit"
+description = "Comp rack preview, dual curve editor and both modal close gestures."
+
+[[steps]]
+action = "load_plugin"
+path = "target/inspect/bundled/jishyn.clap"
+
+[[steps]]
+action = "open_gui"
+scale = 1.0
+
+[[steps]]
+action = "step"
+ms = 800.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_window_size"
+width = 1568
+height = 882
+
+[[steps]]
+action = "mouse_click"
+x = 1440
+y = 160
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "role:label&text:Comp[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "id:comp-preview"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p1_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "param:bus_c_fx_p6_1"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:SHP[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1958555531" # bus_c_cmp_m_1
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:ASYM[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1958558414" # bus_c_cmp_p_1
+expected = 1.0
+tolerance = 0.01
+
+[[steps]]
+action = "ui_click"
+selector = "text:EDIT[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:J-COMP[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MIRROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:fx-popout-close"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "id:comp-preview"
+button = "left"
+
+[[steps]]
+action = "ui_click"
+selector = "id:comp-preview"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_ui_node"
+selector = "text:MIRROR[0]"
+expect_visible = true
+
+[[steps]]
+action = "key_press"
+key = "escape"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "ui_click"
+selector = "text:SYM[0]"
+button = "left"
+
+[[steps]]
+action = "step"
+ms = 300.0
+realtime_pacing = true
+
+[[steps]]
+action = "assert_param"
+param_id = "1958558414" # bus_c_cmp_p_1
+expected = 0.0
+tolerance = 0.01
+
+[[steps]]
+action = "assert_ui_lint_clean"
+fail_on_warnings = true

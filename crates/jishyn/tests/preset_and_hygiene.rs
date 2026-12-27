@@ -1425,6 +1425,7 @@ fn v13_defaults_and_legacy_gate_and_routing_recall() {
     assert_all_params_text_roundtrip(&params.noise);
     assert_all_params_text_roundtrip(&params.modseqs[0]);
     assert_all_params_text_roundtrip(&params.routing);
+    assert_all_params_text_roundtrip(params.fx_slots[0].as_ref());
     let init = JishynPatch::capture("Init", &params);
     for i in 1..=8 {
         assert_eq!(init.enum_names[&format!("ms_play_{i}")], "Gate Loop");
@@ -1595,7 +1596,7 @@ fn eq_patch_preserves_band_config_and_modulation_and_legacy_type_indices() {
     }
     p.mod_matrix.store_value(matrix);
     let patch = JishynPatch::capture("EQ", &Arc::new(p));
-    assert_eq!(patch.version, 17);
+    assert_eq!(patch.version, 18);
     assert_eq!(patch.fx_eq_configs.len(), 1);
     let decoded: JishynPatch =
         serde_json::from_str(&serde_json::to_string(&patch).unwrap()).unwrap();
@@ -1617,6 +1618,7 @@ fn eq_patch_preserves_band_config_and_modulation_and_legacy_type_indices() {
         (1, 1., "Dispersion"),
         (15, 1., "Color"),
         (16, 17. / 18., "Talk-Wah"),
+        (17, 1., "Parametric EQ"),
     ] {
         let mut old = JishynPatch::default();
         old.version = version;
@@ -1626,4 +1628,30 @@ fn eq_patch_preserves_band_config_and_modulation_and_legacy_type_indices() {
         assert_eq!(rec.written_label(&p, "fx_type_1"), label);
         assert_eq!(p.fx_eq_bank.snapshot(), Default::default());
     }
+}
+
+#[test]
+fn comp_patch_roundtrip_and_v1_reset() {
+    use jishyn_dsp::{CurveFloorDb, FxType, TransferCurvePreset};
+    let mut p = JishynPluginParams::default();
+    p.fx_slots[0].fx_type = nih_plug::prelude::EnumParam::new("Type", FxType::Comp.into());
+    let mut curves = p.fx_curve_bank.snapshot();
+    curves.set(0, 0, TransferCurvePreset::Gate.to_curve(CurveFloorDb::Db60));
+    p.fx_curve_bank.store_value(curves.clone());
+    let patch = JishynPatch::capture("Comp", &Arc::new(p));
+    let decoded: JishynPatch =
+        serde_json::from_slice(&serde_json::to_vec(&patch).unwrap()).unwrap();
+    let p = Arc::new(JishynPluginParams::default());
+    let rec = Arc::new(RecordingGuiContext::default());
+    let gui: Arc<dyn GuiContext> = rec.clone();
+    let wt = Arc::new(WavetableBank::new());
+    decoded.apply(&p, &gui, &wt);
+    assert_eq!(rec.written_label(&p, "fx_type_1"), "Comp");
+    assert_eq!(p.fx_curve_bank.snapshot(), curves);
+    let legacy: JishynPatch =
+        serde_json::from_str(r#"{"version":1,"params":{"fx_type_1":1.0,"fx_diop_s_1":0.0}}"#)
+            .unwrap();
+    legacy.apply(&p, &gui, &wt);
+    assert_eq!(rec.written_label(&p, "fx_type_1"), "Dispersion");
+    assert_eq!(p.fx_curve_bank.snapshot(), Default::default());
 }

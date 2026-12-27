@@ -392,6 +392,16 @@ fn is_legacy_reverb_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> b
     is_legacy_fx_slot_of_type(patch, bus_idx, suffix, "Reverb", 5)
 }
 
+// v1 uses feature markers to distinguish the original seven through ten steps.
+fn fx_type_steps(version: u32) -> f32 {
+    match version {
+        0..=14 => 17.,
+        15..=16 => 18.,
+        17 => 19.,
+        _ => (jishyn_dsp::FxType::ALL.len() - 1) as f32,
+    }
+}
+
 fn is_legacy_limiter_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> bool {
     let type_id = format!("{}fx_type_{suffix}", fx_slot_prefix(bus_idx));
     if patch.version >= 2
@@ -399,7 +409,7 @@ fn is_legacy_limiter_slot(patch: &JishynPatch, bus_idx: usize, suffix: &str) -> 
         && !patch.plain_params.contains_key(&type_id)
     {
         // Match normalized FX type decoding in resolve_patch_param_norm.
-        let steps = if patch.version < 15 { 17. } else { 18. };
+        let steps = fx_type_steps(patch.version);
         return patch
             .params
             .get(&type_id)
@@ -615,14 +625,12 @@ pub(super) fn resolve_patch_param_norm(patch: &JishynPatch, id: &str, ptr: Param
                                 return migrated;
                             }
                         }
-                        // v15 appends Color and v17 appends Parametric EQ. Earlier name/plain entries were resolved above.
-                        if (2..17).contains(&patch.version)
+                        // v15 appends Color, v17 Parametric EQ and v18 Comp. Earlier name/plain entries were resolved above.
+                        if (2..18).contains(&patch.version)
                             && super::parse_fx_type_param_coords(id).is_some()
                         {
                             return clamp_finite_norm(
-                                ptr.preview_normalized(
-                                    (n * if patch.version < 15 { 17. } else { 18. }).round(),
-                                ),
+                                ptr.preview_normalized((n * fx_type_steps(patch.version)).round()),
                                 ptr,
                             );
                         }

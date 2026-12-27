@@ -184,6 +184,18 @@ fn display_settings(cx: &mut Context) {
             );
         },
     );
+    build_setting_row(
+        cx,
+        "DEFAULT CURVE FLOOR",
+        "Set the dB floor for new Comp FX Units.",
+        |cx| {
+            jishyn_ui::widgets::build_curve_floor_picker(
+                cx,
+                UiData::default_curve_floor_db,
+                |cx, floor| cx.emit(UiEvent::SetCurveFloor(floor)),
+            );
+        },
+    );
 }
 
 fn directory_settings(cx: &mut Context) {

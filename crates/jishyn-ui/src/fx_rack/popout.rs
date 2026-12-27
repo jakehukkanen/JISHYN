@@ -105,6 +105,7 @@ fn shell<P: FxRackParams>(
             header(cx);
             CrossButton::new(cx, |cx| cx.emit(FxRackEvent::CloseFxPopout))
                 .id("fx-popout-close")
+                .name("fx-popout-close")
                 .size(Pixels(CONTROL_H))
                 .top(Stretch(1.))
                 .bottom(Stretch(1.));
@@ -183,6 +184,24 @@ pub fn build_fx_popout_overlay<P: FxRackParams>(
                     })
                     .position_type(PositionType::SelfDirected)
                     .size(Percentage(100.));
+                } else if fx_type == FxType::Comp {
+                    let panel = super::adapters::comp_panel(
+                        host.clone(),
+                        gui.clone(),
+                        bus,
+                        slot,
+                        POPOUT_MOD_TAG,
+                    );
+                    let size = (COMP_POPOUT_W, COMP_POPOUT_H);
+                    shell::<P>(
+                        cx,
+                        target,
+                        "J-COMP",
+                        size,
+                        |_| {},
+                        |cx| crate::fx_units::comp::build_comp_workstation_body(cx, &panel),
+                    );
+                    host.build_popout_sources(cx, size);
                 } else if fx_type == FxType::Color {
                     let panel = color_panel(host.clone(), gui.clone(), bus, slot, POPOUT_MOD_TAG);
                     shell::<P>(

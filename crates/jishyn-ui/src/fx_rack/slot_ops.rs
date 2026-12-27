@@ -3,6 +3,9 @@
 //! reset, and lane bulk actions.
 
 use super::{FxRackHost, FxRackParams};
+use crate::fx_units::params::{
+    CurveDynamicsModeParam, CurvePolarityModeParam, DetectorFilterModeParam,
+};
 use crate::fx_units::{ColorMidiModeParam, ColorModeParam, ColorResParam, ColorRootKeyParam};
 use std::sync::Arc;
 
@@ -23,7 +26,11 @@ pub(crate) struct FxPickerCategory {
 pub(crate) const FX_PICKER_LEFT_COL: &[FxPickerCategory] = &[
     FxPickerCategory {
         title: "DYNAMICS",
-        items: &[("OTT", FxTypeParam::Ott), ("Limiter", FxTypeParam::Limiter)],
+        items: &[
+            ("OTT", FxTypeParam::Ott),
+            ("Limiter", FxTypeParam::Limiter),
+            ("Comp", FxTypeParam::Comp),
+        ],
     },
     FxPickerCategory {
         title: "DISTORTION",
@@ -112,6 +119,10 @@ struct SlotSnapshot {
     ch_sync: bool,
     fs_kt: bool,
     p13: f32,
+    comp_mode: CurveDynamicsModeParam,
+    comp_polarity: CurvePolarityModeParam,
+    comp_dc_block: bool,
+    comp_sc_filter: DetectorFilterModeParam,
     color_mode: ColorModeParam,
     color_res: ColorResParam,
     color_midi: ColorMidiModeParam,
@@ -152,6 +163,10 @@ fn capture_slot(s: &FxSlotPluginParams) -> SlotSnapshot {
         dist_m: s.distortion_mode.value(),
         ch_sync: s.chorus_sync.value(),
         p13: s.p13.value(),
+        comp_mode: s.comp_mode.value(),
+        comp_polarity: s.comp_polarity.value(),
+        comp_dc_block: s.comp_dc_block.value(),
+        comp_sc_filter: s.comp_sc_filter.value(),
         color_mode: s.color_mode.value(),
         color_res: s.color_res.value(),
         color_midi: s.color_midi.value(),
@@ -284,6 +299,10 @@ fn write_slot(setter: &ParamSetter, s: &FxSlotPluginParams, snap: SlotSnapshot) 
     setter.set_parameter(&s.freq_shift_keytrack, snap.fs_kt);
     setter.end_set_parameter(&s.freq_shift_keytrack);
     write_param(setter, &s.p13, snap.p13);
+    write_param(setter, &s.comp_mode, snap.comp_mode);
+    write_param(setter, &s.comp_polarity, snap.comp_polarity);
+    write_param(setter, &s.comp_dc_block, snap.comp_dc_block);
+    write_param(setter, &s.comp_sc_filter, snap.comp_sc_filter);
     write_param(setter, &s.color_mode, snap.color_mode);
     write_param(setter, &s.color_res, snap.color_res);
     write_param(setter, &s.color_midi, snap.color_midi);
@@ -399,6 +418,10 @@ fn write_slot_defaults_for_type(
     setter.set_parameter(&slot.freq_shift_keytrack, false);
     setter.end_set_parameter(&slot.freq_shift_keytrack);
     write_param(setter, &slot.p13, 0.5);
+    write_param(setter, &slot.comp_mode, CurveDynamicsModeParam::Comp);
+    write_param(setter, &slot.comp_polarity, CurvePolarityModeParam::Sym);
+    write_param(setter, &slot.comp_dc_block, true);
+    write_param(setter, &slot.comp_sc_filter, DetectorFilterModeParam::Off);
     write_param(setter, &slot.color_mode, ColorModeParam::Remap);
     write_param(setter, &slot.color_res, ColorResParam::High);
     write_param(setter, &slot.color_midi, ColorMidiModeParam::Off);
@@ -580,6 +603,7 @@ pub(crate) fn add_fx_at<P: FxRackParams>(
     let mut order = params.reconciled_fx_rack_order();
     let slot_idx = order.first_free_slot(bus)?;
     let setter = ParamSetter::new(gui_context);
+    params.reset_fx_curve(bus, slot_idx, val);
     params.store_fx_eq_slot(bus, slot_idx, Default::default());
     write_slot_defaults_for_type(&setter, &params.fx_bus_slots(bus)[slot_idx], val, true);
     clear_mod_routes_for_slot(params, bus, slot_idx);
@@ -617,6 +641,7 @@ pub(crate) fn replace_fx_slot<P: FxRackParams>(
     }
     let setter = ParamSetter::new(gui_context);
     let slot_params = &params.fx_bus_slots(bus)[slot];
+    params.reset_fx_curve(bus, slot, val);
     params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(&setter, slot_params, val, true);
     clear_mod_routes_for_slot(params, bus, slot);
@@ -654,6 +679,7 @@ pub(crate) fn reset_fx_slot_defaults<P: FxRackParams>(
         return;
     }
     let setter = ParamSetter::new(gui_context);
+    params.reset_fx_curve(bus, slot, cur);
     params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(&setter, slot_params, cur, false);
     mod_ui.set_fx_eq_subtab(bus, slot, false);
@@ -676,6 +702,7 @@ pub(crate) fn remove_fx_slot<P: FxRackParams>(
     params.store_order(order);
 
     let setter = ParamSetter::new(gui_context);
+    params.reset_fx_curve(bus, slot, FxTypeParam::Off);
     params.store_fx_eq_slot(bus, slot, Default::default());
     write_slot_defaults_for_type(
         &setter,
@@ -743,6 +770,11 @@ pub(crate) fn move_fx_across_lanes<P: FxRackParams>(
     let stk = snap.stk.clamp(1, 4) as usize;
 
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_curve(
+        to_bus,
+        dst_slot,
+        *params.fx_curve_bank().slot(from_bus, from_slot),
+    );
     params.store_fx_eq_slot(
         to_bus,
         dst_slot,
@@ -768,6 +800,7 @@ pub(crate) fn move_fx_across_lanes<P: FxRackParams>(
     order.insert_at(to_bus, to_pos, dst_slot);
     params.store_order(order);
 
+    params.store_fx_curve(from_bus, from_slot, Default::default());
     params.store_fx_eq_slot(from_bus, from_slot, Default::default());
     write_slot_defaults_for_type(
         &setter,
@@ -815,6 +848,11 @@ pub(crate) fn duplicate_fx_unit<P: FxRackParams>(
     let stk = snap.stk.clamp(1, 4) as usize;
 
     let setter = ParamSetter::new(gui_context);
+    params.store_fx_curve(
+        to_bus,
+        dst_slot,
+        *params.fx_curve_bank().slot(from_bus, from_slot),
+    );
     params.store_fx_eq_slot(
         to_bus,
         dst_slot,

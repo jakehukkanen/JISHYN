@@ -1,0 +1,21 @@
+[package]
+name = "j-comp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "J-COMP curve dynamics workstation"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = []
+ui-inspector = ["jishyn-ui/ui-inspector"]
+
+[dependencies]
+jishyn-dsp = { path = "../../jishyn-dsp" }
+jishyn-ui = { path = "../../jishyn-ui" }
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs", "standalone"] }
+nih_plug_vizia = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+arc-swap = "1.7"

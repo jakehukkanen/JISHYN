@@ -95,6 +95,7 @@ impl TransferCurvePreset {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct BakedTransferLut {
     pub floor: CurveFloorDb,
     pub lut_pos: [f32; 512],
@@ -163,13 +164,18 @@ impl CurveReader {
 /// Sparse bus:slot JSON. N is the total slot count across buses.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurveBank<const N: usize> {
-    slots: [TransferCurve; N],
+    slots: Box<[TransferCurve]>,
+    tables: Box<[Arc<BakedTransferLut>]>,
 }
 pub type FxCurveBank = CurveBank<{ crate::NUM_FX_BUSES * crate::NUM_FX_SLOTS }>;
 impl<const N: usize> Default for CurveBank<N> {
     fn default() -> Self {
+        // All untouched slots share one immutable table. Edits replace only the selected entry.
+        let curve = TransferCurve::default();
+        let table = Arc::new(curve.bake());
         Self {
-            slots: [TransferCurve::default(); N],
+            slots: vec![curve; N].into(),
+            tables: vec![table; N].into(),
         }
     }
 }
@@ -177,8 +183,13 @@ impl<const N: usize> CurveBank<N> {
     pub fn slot(&self, bus: usize, slot: usize) -> &TransferCurve {
         &self.slots[bus * crate::NUM_FX_SLOTS + slot]
     }
+    pub(crate) fn table(&self, bus: usize, slot: usize) -> &BakedTransferLut {
+        &self.tables[bus * crate::NUM_FX_SLOTS + slot]
+    }
     pub fn set(&mut self, bus: usize, slot: usize, curve: TransferCurve) {
-        self.slots[bus * crate::NUM_FX_SLOTS + slot] = curve;
+        let i = bus * crate::NUM_FX_SLOTS + slot;
+        self.slots[i] = curve;
+        self.tables[i] = Arc::new(curve.bake());
     }
 }
 impl<const N: usize> Serialize for CurveBank<N> {

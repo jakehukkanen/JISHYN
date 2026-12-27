@@ -163,6 +163,7 @@ pub const fn fx_unit_scope_height(fx_type: FxType) -> f32 {
         | FxType::Distortion
         | FxType::TubeResonator
         | FxType::Diopser
+        | FxType::Comp
         | FxType::ParametricEq
         | FxType::Color
         | FxType::TalkWah
@@ -187,6 +188,7 @@ pub const fn standalone_fx_window_size(fx_type: FxType) -> (u32, u32) {
         (FX_UNIT_KNOB_ROW_2X2_H * 2.0 + SPACE_MD + FX_UNIT_2X2_TOP_PAD + FX_UNIT_2X2_BOTTOM_PAD
             - FX_UNIT_KNOB_ROW_H) as u32;
     let extra_h = match fx_type {
+        FxType::Comp => return (COMP_WINDOW_W, COMP_WINDOW_H),
         FxType::ParametricEq => return (EQ_WINDOW_W, EQ_WINDOW_H),
         FxType::Color => return (COLOR_WINDOW_W, COLOR_WINDOW_H),
         // 4-knob 2x2 or 5-knob 3-over-2 grid + 20 px context/toggle strip (20 + 4 + 110 = 134)
@@ -272,6 +274,8 @@ mod tests {
 
     #[test]
     fn standalone_fx_window_sizes_match_spec() {
+        assert_eq!(standalone_fx_window_size(FxType::Comp), (760, 480));
+        assert_eq!(fx_unit_scope_height(FxType::Comp), 80.);
         assert_eq!(standalone_fx_window_size(FxType::Ott), (224, 334));
         assert_eq!(standalone_fx_window_size(FxType::Convolution), (224, 398));
         assert_eq!(standalone_fx_window_size(FxType::JSatClipper), (224, 352));
