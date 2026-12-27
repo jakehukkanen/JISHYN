@@ -635,7 +635,7 @@ fn parametric_eq_no_allocation_or_drop() {
 }
 
 #[test]
-fn rack_eq_provision_modulate_and_retire_without_allocation() {
+fn rack_eq_and_comp_provision_modulate_and_retire_without_allocation() {
     use jishyn_dsp::{
         EqPhaseMode, EqSlotConfig, FxEqBank, FxRackParams, FxRackState,
         mod_matrix::{ModDestination, ModUiTelemetry, NUM_MOD_DESTS},
@@ -649,7 +649,15 @@ fn rack_eq_provision_modulate_and_retire_without_allocation() {
     let mut offsets = [0.; NUM_MOD_DESTS];
     offsets[ModDestination::fx_bus_slot_param(0, 0, 49).index()] = 0.1;
     let queue = state.swap_queue();
-    for ty in [FxType::ParametricEq, FxType::Off] {
+    assert!(rack.order.insert_at(0, 0, 0));
+    let mut curves = jishyn_dsp::FxCurveBank::default();
+    curves.set(
+        0,
+        0,
+        jishyn_dsp::TransferCurvePreset::Glue4to1.to_curve(Default::default()),
+    );
+    offsets[ModDestination::fx_bus_slot_param(0, 0, 8).index()] = 1.;
+    for ty in [FxType::ParametricEq, FxType::Comp, FxType::Off] {
         queue.provision_slot(0, 0, ty, 1);
         rack.buses[0].slots[0] = FxSlotParams {
             fx_type: ty,
@@ -661,6 +669,7 @@ fn rack_eq_provision_modulate_and_retire_without_allocation() {
             for phase in [EqPhaseMode::ZeroLatency, EqPhaseMode::LinearPhase] {
                 config.phase_mode = phase;
                 bank.set(0, 0, config);
+                state.load_curve_bank(&curves, rack.buses.each_ref());
                 state.load_eq_bank(&bank, rack.buses.each_mut());
                 for _ in 0..4096 {
                     let out = state.process_buses_sample(

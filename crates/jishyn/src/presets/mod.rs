@@ -26,7 +26,7 @@ use self::config::scan_extension;
 use self::migrate::{migrate_mod_matrix_for_patch, resolve_patch_param_norm};
 use crate::{JishynPluginParams, WavetableChoice};
 
-pub const CURRENT_PATCH_VERSION: u32 = 17;
+pub const CURRENT_PATCH_VERSION: u32 = 18;
 pub const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub type ParamIndex = Vec<(String, ParamPtr)>;
@@ -82,6 +82,8 @@ pub struct JishynPatch {
     pub fx_rack_order: FxRackOrder,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fx_eq_configs: BTreeMap<String, jishyn_dsp::EqSlotConfig>,
+    #[serde(default)]
+    pub fx_curve_bank: jishyn_dsp::FxCurveBank,
     #[serde(
         default = "default_macro_names",
         deserialize_with = "deserialize_macro_names"
@@ -109,6 +111,7 @@ impl Default for JishynPatch {
             mod_matrix: ModMatrixState::default(),
             modseq_steps: ModSeqStepBank::default(),
             fx_rack_order: FxRackOrder::default(),
+            fx_curve_bank: Default::default(),
             fx_eq_configs: Default::default(),
             macro_names: default_macro_names(),
             wavetable_paths: Default::default(),
@@ -213,7 +216,7 @@ fn parse_fx_slot_param_coords(id: &str) -> Option<(usize, usize)> {
     } else {
         (0usize, id)
     };
-    if !rest.starts_with("fx_") && !rest.starts_with("mb_") {
+    if !rest.starts_with("fx_") && !rest.starts_with("mb_") && !rest.starts_with("cmp_") {
         return None;
     }
     let idx_str = rest.rsplit('_').next()?;
@@ -345,6 +348,7 @@ impl JishynPatch {
             mod_matrix: params.mod_matrix.snapshot(),
             modseq_steps: params.modseq_steps.snapshot(),
             fx_rack_order: params.reconciled_fx_rack_order(),
+            fx_curve_bank: params.fx_curve_bank.snapshot(),
             fx_eq_configs: params.fx_eq_bank.snapshot().into(),
             macro_names,
             wavetable_paths,
@@ -461,6 +465,7 @@ impl JishynPatch {
             .mod_matrix
             .store_value(migrate_mod_matrix_for_patch(self));
         params.modseq_steps.store_value(self.modseq_steps);
+        params.fx_curve_bank.store_value(self.fx_curve_bank.clone());
         params
             .fx_eq_bank
             .store_value(self.fx_eq_configs.clone().into());
@@ -537,6 +542,7 @@ pub fn init_patch_with_param_index(
     params.fx_collapsed_mask.store_value([0; NUM_FX_BUSES]);
     params.mod_matrix.store_value(ModMatrixState::default());
     params.modseq_steps.store_value(ModSeqStepBank::default());
+    params.fx_curve_bank.store_value(Default::default());
     params.fx_eq_bank.store_value(Default::default());
     params
         .fx_rack_order

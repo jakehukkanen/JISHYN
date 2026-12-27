@@ -20,6 +20,8 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JishynConfig {
     #[serde(default)]
+    pub default_curve_floor_db: jishyn_dsp::CurveFloorDb,
+    #[serde(default)]
     pub presets_dir: Option<String>,
     #[serde(default)]
     pub wavetables_dir: Option<String>,
@@ -47,6 +49,7 @@ impl Default for JishynConfig {
             presets_dir: None,
             wavetables_dir: None,
             impulses_dir: None,
+            default_curve_floor_db: Default::default(),
             theme: default_theme_name(),
             ui_scale: default_ui_scale(),
             folders_initialized: false,

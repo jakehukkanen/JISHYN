@@ -148,6 +148,13 @@ impl Default for CurveBandTelemetry {
     }
 }
 impl CurveBandTelemetry {
+    pub(crate) fn clear(&self) {
+        for (meter, db) in self.meters.iter().zip([-160_f32, -160., -160., 0.]) {
+            meter.store(db.to_bits(), Ordering::Relaxed);
+        }
+        self.history.written.store(0, Ordering::Release);
+    }
+
     /// Positive (or linked) input, negative input, output and gain reduction in dB.
     pub fn levels_db(&self) -> [f32; 4] {
         std::array::from_fn(|i| f32::from_bits(self.meters[i].load(Ordering::Relaxed)))
@@ -354,7 +361,14 @@ impl CurveCompBand {
         self.window = 0;
         self.peaks = [0.; 3];
     }
-    fn meter(&mut self, input: Stereo, out: Stereo, asym: bool, gr: f32) {
+    fn meter(
+        &mut self,
+        meters: Option<&CurveBandTelemetry>,
+        input: Stereo,
+        out: Stereo,
+        asym: bool,
+        gr: f32,
+    ) {
         let [l, r] = input;
         let positive = if asym {
             l.max(r).max(0.)
@@ -371,10 +385,11 @@ impl CurveCompBand {
         self.window += 1;
         if self.window >= (self.sr * 0.01).round() as u32 {
             let [pos, neg, output] = self.peaks.map(db);
-            for (meter, value) in self.telemetry.meters.iter().zip([pos, neg, output, gr]) {
+            let telemetry = meters.unwrap_or(&self.telemetry);
+            for (meter, value) in telemetry.meters.iter().zip([pos, neg, output, gr]) {
                 meter.store(value.to_bits(), Ordering::Relaxed);
             }
-            self.telemetry.history.push(pos.max(neg), output, gr);
+            telemetry.history.push(pos.max(neg), output, gr);
             self.window = 0;
             self.peaks = [0.; 3];
         }
@@ -388,8 +403,18 @@ impl CurveCompBand {
         p: &CurveBandParams,
         lut: &BakedTransferLut,
     ) -> (f32, f32) {
-        let input = [in_l, in_r].map(clean);
-        let key = [det_l, det_r].map(clean);
+        self.process_metered([in_l, in_r], [det_l, det_r], p, lut, None)
+    }
+    pub(crate) fn process_metered(
+        &mut self,
+        input: Stereo,
+        key: Stereo,
+        p: &CurveBandParams,
+        lut: &BakedTransferLut,
+        meters: Option<&CurveBandTelemetry>,
+    ) -> (f32, f32) {
+        let input = input.map(clean);
+        let key = key.map(clean);
         let lat = p.latency_samples(self.sr);
         let dry = self.delay.tap(input, lat);
         if self.mode != p.mode {
@@ -408,7 +433,7 @@ impl CurveCompBand {
                 self.controls = None;
             }
             self.listen_delay.tap([0.; 2], lat);
-            self.meter([0.; 2], [0.; 2], false, 0.);
+            self.meter(meters, [0.; 2], [0.; 2], false, 0.);
             return (0., 0.);
         }
         // Seed at the initial setting, then smooth continuous controls over 1 ms.
@@ -482,6 +507,7 @@ impl CurveCompBand {
         };
         let shaping = p.mode == CurveDynamicsMode::Shape;
         self.meter(
+            meters,
             if shaping { driven } else { det },
             out,
             shaping && p.polarity == CurvePolarityMode::Asym,

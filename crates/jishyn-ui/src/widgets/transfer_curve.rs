@@ -36,7 +36,7 @@ fn button<'a>(
     .height(Pixels(tokens::CONTROL_H))
 }
 
-pub(crate) fn build_curve_floor_picker<L: Lens<Target = CurveFloorDb>>(
+pub fn build_curve_floor_picker<L: Lens<Target = CurveFloorDb>>(
     cx: &mut Context,
     selected: L,
     set: impl Fn(&mut EventContext, CurveFloorDb) + Copy + 'static,
@@ -246,6 +246,12 @@ impl TransferCurveEditor {
             editor.height(Stretch(1.))
         } else {
             editor.height(Pixels(tokens::CURVE_PREVIEW_H))
+        }
+    }
+
+    pub(crate) fn sync_curve(&mut self, curve: TransferCurve) {
+        if self.drag.is_none() {
+            self.curve = curve;
         }
     }
 

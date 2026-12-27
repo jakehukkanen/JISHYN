@@ -62,6 +62,11 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
     g_unit: Arc<dyn GuiContext>,
     m_unit: Arc<dyn FxRackHost<Params = P>>,
 ) {
+    if fx_type == FxType::Comp {
+        let panel = comp_panel(m_unit, g_unit, bus_idx, slot_idx, 0);
+        crate::fx_units::comp::build_comp_fx_unit(cx, &panel, bus_idx, slot_idx);
+        return;
+    }
     if fx_type == FxType::ParametricEq {
         VStack::new(cx, |cx| {
             let panel = eq_panel(cx, m_unit, g_unit, bus_idx, slot_idx, 0);
@@ -816,11 +821,53 @@ pub(super) fn build_fx_unit_body<P: FxRackParams>(
     }
 }
 
+use crate::fx_units::comp::{CompControls, CompPanel, CompUnitParams};
 use crate::fx_units::{
     PitchClassStateParam as State,
     color::{ColorControls, ColorMeterSource, ColorPanel, ColorUnitParams},
     color_scales::{self, Notes},
 };
+#[derive(Clone, Copy)]
+pub(super) struct CompSlot(usize, usize);
+pub(super) fn comp_panel<P: FxRackParams>(
+    host: Arc<dyn FxRackHost<Params = P>>,
+    gui: Arc<dyn GuiContext>,
+    bus: usize,
+    slot: usize,
+    tag: u8,
+) -> Arc<CompPanel<P, CompSlot>> {
+    Arc::new(CompPanel {
+        params: host.params(),
+        gui,
+        adapter: CompSlot(bus, slot),
+        meters: host.telemetry().comp_telemetry(bus, slot).clone(),
+        targets: slot_mod_targets(host.as_ref(), bus, slot).map(|(d, h, _)| (d, h, tag)),
+    })
+}
+impl<P: FxRackParams> CompUnitParams<P> for CompSlot {
+    fn lens() -> impl Lens<Target = Arc<P>> + Clone {
+        P::params_lens()
+    }
+    fn controls(self, p: &P) -> CompControls<'_> {
+        let s = &p.fx_bus_slots(self.0)[self.1];
+        CompControls {
+            enabled: &s.enabled,
+            mode: &s.comp_mode,
+            polarity: &s.comp_polarity,
+            dc: &s.comp_dc_block,
+            filter: &s.comp_sc_filter,
+            external: None,
+            values: std::array::from_fn(|i| s.param_at(i)),
+        }
+    }
+    fn curve(self, p: &P) -> jishyn_dsp::TransferCurve {
+        *p.fx_curve_bank().slot(self.0, self.1)
+    }
+    fn write(self, p: &P, curve: jishyn_dsp::TransferCurve) {
+        p.store_fx_curve(self.0, self.1, curve)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ColorSlot(usize, usize);
 struct RackMeters<P: FxRackParams>(Arc<dyn FxRackHost<Params = P>>, ColorSlot);

@@ -123,6 +123,7 @@ pub(crate) fn butterworth_allpass_coeffs(sample_rate: f64, freq_hz: f64) -> Biqu
 /// Lazy single 30-slot serial FX Bus (`Bus A`, `Bus B`, or `Bus C`).
 struct FxBusState {
     sample_rate: f32,
+    curves: Box<[crate::BakedTransferLut]>,
     eq: Box<[crate::EqSlotConfig; NUM_FX_SLOTS]>,
     bus_idx: usize,
     stages: Box<[[ActiveFxEngine; MAX_FX_STACK]]>,
@@ -140,6 +141,7 @@ impl FxBusState {
         Self {
             bus_idx,
             sample_rate: sr,
+            curves: vec![crate::TransferCurve::default().bake(); NUM_FX_SLOTS].into(),
             eq: Box::new([Default::default(); NUM_FX_SLOTS]),
             stages,
             last_stack_count: [0; NUM_FX_SLOTS],
@@ -230,7 +232,10 @@ impl FxBusState {
                 eff_eq[p] = (slot.eq_params[p] + eq_mod).clamp(0.0, 1.0);
                 if slot.fx_type.is_lookahead_param(8 + p) {
                     eff_extra[p] = slot.extra_params[p];
-                } else if matches!(slot.fx_type, FxType::Reverb | FxType::Ott | FxType::Color) {
+                } else if matches!(
+                    slot.fx_type,
+                    FxType::Reverb | FxType::Ott | FxType::Color | FxType::Comp
+                ) {
                     let extra_mod = mod_offsets
                         [ModDestination::fx_bus_slot_param(self.bus_idx, slot_idx, 8 + p).index()];
                     eff_extra[p] = (slot.extra_params[p] + extra_mod).clamp(0.0, 1.0);
@@ -337,6 +342,12 @@ impl FxBusState {
                             } else {
                                 None
                             },
+                            &self.curves[slot_idx],
+                            telemetry
+                                .filter(|_| {
+                                    slot.fx_type == FxType::Comp && index + 1 == stack_count
+                                })
+                                .map(|t| t.comp_telemetry(self.bus_idx, slot_idx).as_ref()),
                             &self.eq[slot_idx],
                             &mod_offsets[ModDestination::fx_bus_slot_param(
                                 self.bus_idx,
@@ -672,6 +683,21 @@ impl FxRackState {
         rack.total_latency_samples(self.sample_rate)
     }
 
+    /// Copy only active, pre-baked tables. No shared ownership changes on the render thread.
+    pub fn load_curve_bank(
+        &mut self,
+        bank: &crate::FxCurveBank,
+        buses: [&FxBusParams; NUM_FX_BUSES],
+    ) {
+        for (bus, params) in buses.into_iter().enumerate() {
+            for (slot, p) in params.slots.iter().enumerate() {
+                if p.fx_type == FxType::Comp {
+                    self.buses[bus].curves[slot].clone_from(bank.table(bus, slot));
+                }
+            }
+        }
+    }
+
     /// Snapshot only active EQs once per block. The latency path sees the same phase as the engine.
     pub fn load_eq_bank(
         &mut self,
@@ -800,6 +826,9 @@ impl FxRackState {
                         && let Some(tel) = telemetry
                     {
                         tel.fx_scope(b, s).clear();
+                        if prev_ty == FxType::Comp {
+                            tel.comp_telemetry(b, s).clear();
+                        }
                         if prev_ty == FxType::ParametricEq {
                             tel.eq_telemetry(b, s).clear();
                         }
@@ -1033,6 +1062,54 @@ fn limiter_lookahead_ignores_matrix_offsets_but_tracks_automation() {
     assert_eq!(latency, 144);
     assert!(delayed[..latency].iter().all(|&v| v == 0.0));
     assert_eq!(&delayed[latency..], &direct[..256 - latency]);
+}
+
+#[test]
+fn comp_lookahead_and_curve_follow_slot_state() {
+    let mut rack = FxRackParams::default();
+    assert!(rack.order.insert_at(0, 0, 0));
+    let ty = FxType::Comp;
+    rack.buses[0].slots[0] = FxSlotParams {
+        enabled: true,
+        fx_type: ty,
+        stack: 1,
+        params: FxSlotParams::default_params_for_type(ty),
+        eq_params: FxSlotParams::default_eq_params_for_type(ty),
+        extra_params: [0.5, 0., 1., 0.],
+        ..Default::default()
+    };
+    let mut bank = crate::FxCurveBank::default();
+    bank.set(
+        0,
+        0,
+        crate::TransferCurvePreset::Brickwall.to_curve(Default::default()),
+    );
+    let mut state = FxRackState::new(48000.);
+    state.prepare_for_params(&rack);
+    state.load_curve_bank(&bank, rack.buses.each_ref());
+    let mut offsets = [0.; NUM_MOD_DESTS];
+    offsets[ModDestination::fx_bus_slot_param(0, 0, 8).index()] = 0.5;
+    let tel = ModUiTelemetry::default();
+    assert_eq!(rack.total_latency_samples(48000.), 240);
+    for i in 0..4800 {
+        let (l, _) = state.process_buses_sample(
+            (1., 1.),
+            (0., 0.),
+            (0., 0.),
+            &rack,
+            &offsets,
+            120.,
+            Some(&tel),
+        );
+        if i < 240 {
+            assert_eq!(l, 0.);
+        } else if i == 240 {
+            assert!(l > 0.);
+        }
+    }
+    assert!(tel.comp_telemetry(0, 0).levels_db()[3] > 10.);
+    rack.buses[0].slots[0].comp_mode = crate::CurveDynamicsMode::Shape;
+    assert_eq!(rack.total_latency_samples(48000.), 0);
 }
 
 #[cfg(test)]

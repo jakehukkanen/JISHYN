@@ -418,6 +418,8 @@ pub struct ShynkickParams {
     pub rate: std::sync::atomic::AtomicU32,
     #[persist = "fx_order"]
     pub order: PersistedArcSwap<jishyn_dsp::FxRackOrder>,
+    #[persist = "fx_curve_bank"]
+    pub fx_curve_bank: PersistedArcSwap<jishyn_dsp::FxCurveBank>,
     #[persist = "fx_eq_bank"]
     pub fx_eq_bank: PersistedArcSwap<jishyn_dsp::FxEqBank>,
     #[persist = "fx_ir"]
@@ -472,6 +474,7 @@ impl ShynkickParams {
             audition_vel: float(Unit::Percent, "Audition velocity", 1., 0.01, 1.),
             rate: std::sync::atomic::AtomicU32::new(44100f32.to_bits()),
             order: Default::default(),
+            fx_curve_bank: Default::default(),
             fx_eq_bank: Default::default(),
             ir: Default::default(),
             len_ms: float(Unit::Ms, "Length ms", 420., 20., 4000.),
@@ -532,10 +535,10 @@ impl<T: Default> Default for PersistedArcSwap<T> {
         }
     }
 }
-impl<T: Copy> PersistedArcSwap<T> {
+impl<T: Clone> PersistedArcSwap<T> {
     #[inline]
     pub fn snapshot(&self) -> T {
-        **self.current.load()
+        (**self.current.load()).clone()
     }
     pub fn store(&self, order: T) {
         let prev = self.current.swap(std::sync::Arc::new(order));
@@ -544,7 +547,7 @@ impl<T: Copy> PersistedArcSwap<T> {
         retired.retain(|o| std::sync::Arc::strong_count(o) > 1);
     }
 }
-impl<'a, T: Copy + Send + Sync + serde::Serialize + serde::de::DeserializeOwned + 'static>
+impl<'a, T: Clone + Send + Sync + serde::Serialize + serde::de::DeserializeOwned + 'static>
     nih_plug::params::persist::PersistentField<'a, T> for PersistedArcSwap<T>
 {
     fn set(&self, order: T) {

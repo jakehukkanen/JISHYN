@@ -76,6 +76,8 @@ if [[ ${#SCENARIOS[@]} -eq 0 ]]; then
         "scenarios/j_freqshift_smoke.toml"
         "scenarios/j_talkwah_smoke.toml"
         "scenarios/henshyn_smoke.toml"
+        "scenarios/j_comp_smoke.toml"
+        "scenarios/jishyn_comp_fx_unit.toml"
         "scenarios/j_color_smoke.toml"
         "scenarios/j_eq_smoke.toml"
         "scenarios/jishyn_color_fx_unit.toml"

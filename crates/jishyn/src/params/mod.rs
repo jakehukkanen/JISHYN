@@ -42,7 +42,7 @@ impl<T: Default> Default for PersistedArcSwap<T> {
     }
 }
 
-impl<T: Copy> PersistedArcSwap<T> {
+impl<T: Clone> PersistedArcSwap<T> {
     #[inline]
     pub fn load(&self) -> arc_swap::Guard<Arc<T>> {
         self.0.load()
@@ -51,7 +51,7 @@ impl<T: Copy> PersistedArcSwap<T> {
     #[inline]
     pub fn snapshot(&self) -> T {
         let guard = self.0.load();
-        **guard
+        (**guard).clone()
     }
 
     #[inline]
@@ -66,7 +66,7 @@ impl<T: Copy> PersistedArcSwap<T> {
 
 impl<'a, T> PersistentField<'a, T> for PersistedArcSwap<T>
 where
-    T: Copy + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
+    T: Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     fn set(&self, new_value: T) {
         self.store_value(new_value);
@@ -202,6 +202,8 @@ pub struct JishynPluginParams {
     #[persist = "modseq_steps"]
     pub modseq_steps: PersistedArcSwap<ModSeqStepBank>,
 
+    #[persist = "fx_curve_bank"]
+    pub fx_curve_bank: PersistedArcSwap<jishyn_dsp::FxCurveBank>,
     #[persist = "fx_eq_bank"]
     pub fx_eq_bank: PersistedArcSwap<jishyn_dsp::FxEqBank>,
     #[persist = "fx_rack_order"]
@@ -441,6 +443,7 @@ impl Default for JishynPluginParams {
                 String::new(),
             ])),
             fx_conv_ir_paths: Arc::new(Mutex::new(BTreeMap::new())),
+            fx_curve_bank: Default::default(),
             fx_eq_bank: Default::default(),
             mod_matrix: PersistedArcSwap::default(),
             modseq_steps: PersistedArcSwap::default(),

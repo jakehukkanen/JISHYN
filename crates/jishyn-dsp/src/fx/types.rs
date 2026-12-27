@@ -40,10 +40,11 @@ pub enum FxType {
     TalkWah = 17,
     Color = 18,
     ParametricEq = 19,
+    Comp = 20,
 }
 
 impl FxType {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Off,
         Self::Ott,
         Self::Distortion,
@@ -64,6 +65,7 @@ impl FxType {
         Self::TalkWah,
         Self::Color,
         Self::ParametricEq,
+        Self::Comp,
     ];
 
     #[inline]
@@ -88,6 +90,7 @@ impl FxType {
             17 => Self::TalkWah,
             18 => Self::Color,
             19 => Self::ParametricEq,
+            20 => Self::Comp,
             _ => Self::Off,
         }
     }
@@ -95,7 +98,10 @@ impl FxType {
     /// LOOK controls the delay reported to the host. Its value must stay
     /// independent of the audio-rate modulation matrix.
     pub const fn is_lookahead_param(self, slot_param: usize) -> bool {
-        matches!((self, slot_param), (Self::Limiter, 2) | (Self::Ott, 9))
+        matches!(
+            (self, slot_param),
+            (Self::Limiter, 2) | (Self::Ott, 9) | (Self::Comp, 8)
+        )
     }
 
     pub const fn label(self) -> &'static str {
@@ -120,6 +126,7 @@ impl FxType {
             Self::TalkWah => "Talk-Wah",
             Self::Color => "Color",
             Self::ParametricEq => "Parametric EQ",
+            Self::Comp => "Comp",
         }
     }
 
@@ -145,6 +152,7 @@ impl FxType {
             Self::TalkWah => "TALK",
             Self::Color => "COLOR",
             Self::ParametricEq => "EQ",
+            Self::Comp => "COMP",
         }
     }
 
@@ -218,6 +226,10 @@ pub struct FxSlotParams {
     pub color_active_mask: u16,
     pub color_formant_snap: bool,
     pub color_gate_mute: bool,
+    pub comp_mode: crate::CurveDynamicsMode,
+    pub comp_polarity: crate::CurvePolarityMode,
+    pub comp_dc_block: bool,
+    pub comp_sc_filter: crate::DetectorFilterMode,
     pub eq_phase: crate::EqPhaseMode,
     pub color_midi_mode: crate::ColorMidiMode,
     pub color_resolution: crate::ColorResolution,
@@ -278,6 +290,10 @@ impl Default for FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            comp_mode: crate::CurveDynamicsMode::Comp,
+            comp_polarity: crate::CurvePolarityMode::Sym,
+            comp_dc_block: true,
+            comp_sc_filter: crate::DetectorFilterMode::Off,
             eq_phase: crate::EqPhaseMode::ZeroLatency,
             color_midi_mode: crate::ColorMidiMode::Off,
             color_resolution: crate::ColorResolution::High,
@@ -321,6 +337,7 @@ impl FxSlotParams {
     pub const fn default_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
             FxType::ParametricEq => [0.75, 0.5, 1., 0.],
+            FxType::Comp => [0.5, 0.588_592, 0.5, 1.],
             FxType::Color => [1., 0.3, 0., 1.],
             FxType::Off => [0.5, 0.5, 0.5, 1.0],
             // OTT: Depth 100%, Time 1.00x (0.50), In Gain 0 dB (0.50), Out Gain 0 dB (0.50)
@@ -372,6 +389,7 @@ impl FxSlotParams {
     /// Default normalized secondary `[P5, P6, P7, P8]` (`EQ` / `MOD` / `LFO` / `ADV`) knob positions for `fx_type`.
     pub const fn default_eq_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::Comp => [0.5, 0., 0.5, 0.5],
             FxType::Color => [0., 0., 0., 0.5],
             // OTT BANDS: Upwd 100% (0.50), Dnwd 100% (0.50), Low 0 dB (0.50), Mid 0 dB (0.50)
             FxType::Ott => [0.50, 0.50, 0.50, 0.50],
@@ -408,12 +426,40 @@ impl FxSlotParams {
     /// Default normalized extended `[P9, P10, P11, P12]` parameters for `fx_type` (e.g. `Reverb` `TANK`).
     pub const fn default_extra_params_for_type(fx_type: FxType) -> [f32; 4] {
         match fx_type {
+            FxType::Comp => [0., 0.259_384, 1., 0.],
             FxType::Color => [0.5, 0.5, 0., 0.],
             // OTT BANDS: High 0 dB (0.50)
             FxType::Ott => [0.50, 0.0, 0.0, 0.0],
             // Reverb TANK: Diffuse 65%, Mod 25%, Lo Damp 15%, Hi Damp ~7.1 kHz (0.72)
             FxType::Reverb => [0.65, 0.25, 0.15, 0.72],
             _ => [0.0; 4],
+        }
+    }
+
+    pub fn comp_params(
+        &self,
+        p: [f32; 4],
+        eq: [f32; 4],
+        extra: [f32; 4],
+    ) -> crate::CurveBandParams {
+        crate::CurveBandParams {
+            enabled: self.enabled,
+            mode: self.comp_mode,
+            polarity: self.comp_polarity,
+            dc_block: self.comp_dc_block,
+            sc_filter: self.comp_sc_filter,
+            in_gain_db: crate::curve_gain_db(p[0]),
+            attack_ms: crate::curve_attack_ms(p[1]),
+            release_ms: crate::curve_release_ms(p[2]),
+            mix: p[3],
+            out_gain_db: crate::curve_gain_db(eq[0]),
+            rms_blend: eq[1],
+            width_pct: crate::curve_width_pct(eq[2]),
+            sc_gain_db: crate::curve_gain_db(eq[3]),
+            lookahead_ms: crate::curve_lookahead_ms(extra[0]),
+            sc_freq_hz: crate::curve_sc_freq_hz(extra[1]),
+            stereo_link: extra[2],
+            ..Default::default()
         }
     }
 
@@ -432,6 +478,10 @@ impl FxSlotParams {
             color_active_mask: 1453,
             color_formant_snap: false,
             color_gate_mute: true,
+            comp_mode: crate::CurveDynamicsMode::Comp,
+            comp_polarity: crate::CurvePolarityMode::Sym,
+            comp_dc_block: true,
+            comp_sc_filter: crate::DetectorFilterMode::Off,
             eq_phase: crate::EqPhaseMode::ZeroLatency,
             color_midi_mode: crate::ColorMidiMode::Off,
             color_resolution: crate::ColorResolution::High,
@@ -605,6 +655,13 @@ impl FxSlotParams {
         }
         let stage = match self.fx_type {
             FxType::ParametricEq => self.eq_phase.latency_samples(),
+            FxType::Comp if self.comp_mode == crate::CurveDynamicsMode::Comp => {
+                crate::CurveBandParams {
+                    lookahead_ms: crate::curve_lookahead_ms(self.extra_params[0]),
+                    ..Default::default()
+                }
+                .latency_samples(sample_rate)
+            }
             FxType::Color => self.color_resolution.latency_samples(),
             FxType::Ott => super::ott_lookahead_samples(sample_rate, self.extra_params[1]),
             FxType::Limiter => super::limiter_lookahead_samples(sample_rate, self.params[2]),

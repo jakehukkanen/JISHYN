@@ -165,6 +165,7 @@ pub(crate) enum UiEvent {
     SelectTab(BottomTab),
     SelectModSeqSubTab(ModSeqSubTab),
     SelectOscTab(usize, OscCardTab),
+    SetCurveFloor(jishyn_dsp::CurveFloorDb),
     SetOscWtTab(bool),
     ToggleHeaderOscScopes(bool),
     SetFilterDriveDb(bool),
@@ -218,6 +219,7 @@ pub(crate) struct UiData {
     pub modseq_subtab: ModSeqSubTab,
     pub center_tab: CenterStageTab,
     pub osc_tabs: [OscCardTab; 4],
+    pub default_curve_floor_db: jishyn_dsp::CurveFloorDb,
     pub show_osc_wt_tab: bool,
     pub show_header_osc_scopes: bool,
     pub filter_drive_db: bool,
@@ -388,6 +390,12 @@ impl Model for UiData {
                 cfg.show_header_osc_scopes = *value;
                 let _ = cfg.save();
                 meta.consume();
+            }
+            UiEvent::SetCurveFloor(floor) => {
+                self.default_curve_floor_db = *floor;
+                let mut cfg = crate::presets::JishynConfig::load();
+                cfg.default_curve_floor_db = *floor;
+                let _ = cfg.save();
             }
             UiEvent::SetOscWtTab(value) => {
                 self.show_osc_wt_tab = *value;
@@ -1106,6 +1114,7 @@ fn build_jishyn_ui_inner(
         modseq_subtab: ModSeqSubTab::MSeq(0),
         center_tab: CenterStageTab::Mod(ModSeqSubTab::MSeq(0)),
         osc_tabs: [OscCardTab::Main; 4],
+        default_curve_floor_db: initial_cfg.default_curve_floor_db,
         show_osc_wt_tab: initial_cfg.show_osc_wt_tab,
         show_header_osc_scopes: initial_cfg.show_header_osc_scopes,
         filter_drive_db: initial_cfg.filter_drive_db,

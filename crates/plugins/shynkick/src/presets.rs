@@ -33,6 +33,8 @@ pub struct ShynkickPreset {
     fx_order: FxRackOrder,
     #[serde(default)]
     fx_eq_bank: jishyn_dsp::FxEqBank,
+    #[serde(default)]
+    fx_curve_bank: jishyn_dsp::FxCurveBank,
     fx_ir: BTreeMap<String, String>,
     sample_paths: [PathBuf; 6],
     #[serde(default, skip_serializing_if = "empty")]
@@ -58,6 +60,7 @@ impl ShynkickPreset {
                 .collect(),
             mseg_bank: p.mseg_bank.map(Clone::clone),
             fx_order: p.order.snapshot(),
+            fx_curve_bank: p.fx_curve_bank.snapshot(),
             fx_eq_bank: p.fx_eq_bank.snapshot(),
             fx_ir: p.ir.lock().unwrap().clone(),
             sample_paths: p.sample_paths.lock().unwrap().clone(),
@@ -123,6 +126,7 @@ impl ShynkickPreset {
     fn restore_fields(&self, p: &ShynkickParams) {
         *p.preset_name.lock().unwrap() = self.name.clone();
         p.order.store(self.fx_order);
+        p.fx_curve_bank.store(self.fx_curve_bank.clone());
         p.fx_eq_bank.store(self.fx_eq_bank);
         *p.ir.lock().unwrap() = self.fx_ir.clone();
         p.mseg_bank.set(self.mseg_bank.clone());
@@ -142,6 +146,7 @@ impl ShynkickPreset {
             let changed = watch.iter().any(|(ptr, v)| unsafe {
                 (ptr.unmodulated_plain_value() - v).abs() > 1e-5 * v.abs().max(1.)
             }) || p.order.snapshot() != baseline.fx_order
+                || **p.fx_curve_bank.current.load() != baseline.fx_curve_bank
                 || p.fx_eq_bank.snapshot() != baseline.fx_eq_bank
                 || *p.sample_paths.lock().unwrap() != baseline.sample_paths
                 || *p.ir.lock().unwrap() != baseline.fx_ir
@@ -293,6 +298,13 @@ fn portable_preset_roundtrip() {
         ..Default::default()
     };
     let p = factory(2);
+    let mut curves = jishyn_dsp::FxCurveBank::default();
+    curves.set(
+        0,
+        0,
+        jishyn_dsp::TransferCurvePreset::Glue4to1.to_curve(jishyn_dsp::CurveFloorDb::Db72),
+    );
+    p.fx_curve_bank.store(curves.clone());
     p.sample_paths.lock().unwrap()[1] = "old/hit.wav".into();
     let preset = ShynkickPreset::capture(&p);
     preset.save(&file, &config).unwrap();
@@ -301,6 +313,15 @@ fn portable_preset_roundtrip() {
     assert_eq!(loaded.fx_order, preset.fx_order);
     assert!(empty(&loaded.embedded_wav));
     let restored = Arc::new(ShynkickParams::default());
+    loaded.restore_fields(&restored);
+    assert_eq!(restored.fx_curve_bank.snapshot(), curves);
+    let mut old = serde_json::to_value(&loaded).unwrap();
+    old.as_object_mut().unwrap().remove("fx_curve_bank");
+    fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    ShynkickPreset::load(&file)
+        .unwrap()
+        .restore_fields(&restored);
+    assert_eq!(restored.fx_curve_bank.snapshot(), Default::default());
     loaded.restore_fields(&restored);
     assert_eq!(restored.serialize_fields(), p.serialize_fields());
     assert_eq!(
